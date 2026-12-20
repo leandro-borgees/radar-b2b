@@ -38,10 +38,10 @@ export async function setupOp(runId: string, key: "a" | "b", roles: [string, Rol
     await must(admin.from("memberships").insert({ workspace_id: ws, user_id: u[label].id, role, partner_id: partnerId }));
   }
 
-  // Canal fictício: status "demo", sem token. Nada é enviado.
+  // Canal fictício sem token (o webhook só aceita conexão verificada pelo servidor). Nada é enviado.
   const phoneNumberId = digits();
-  await wrote(u.owner.db.from("connections").insert({
-    workspace_id: ws, provider: "whatsapp", external_account_id: phoneNumberId, display_name: "WhatsApp E2E", status: "demo",
+  await wrote(admin.from("connections").insert({
+    workspace_id: ws, provider: "whatsapp", external_account_id: phoneNumberId, display_name: "WhatsApp E2E", status: "connected",
   }).select("id"));
 
   for (const [kind, category] of [["briefing_ack", "utility"], ["proposal_followup", "utility"], ["reactivation", "marketing"]]) {

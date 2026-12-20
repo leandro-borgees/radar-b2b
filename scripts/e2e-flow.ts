@@ -82,9 +82,9 @@ export async function commercialFlow(op: Op, other: Op): Promise<Flow> {
 
   const opp = await oneRow<{ company_id: string; contact_id: string; first_origin: { channel: string } }>("opportunities", { id: f.oppId });
   f.companyId = opp.company_id; f.contactId = opp.contact_id;
-  await check(t("3 consentimento vira permissão transacional e sequência de confirmação"), async () => {
+  await check(t("3 consentimento vira permissão transacional; automação espera o número escrever"), async () => {
     eq((await oneRow<{ whatsapp_permission: string }>("contacts", { id: f.contactId })).whatsapp_permission, "transactional");
-    eq(await count(admin, "sequences", { workspace_id: ws, dedupe_key: `briefing:${f.requestId}` }), 1, "sequências");
+    eq(await count(admin, "sequences", { workspace_id: ws, dedupe_key: `briefing:${f.requestId}` }), 0, "sequências antes da conversa");
   });
 
   await check(t("3 assinatura inválida do webhook é recusada"), async () => {
@@ -102,6 +102,7 @@ export async function commercialFlow(op: Op, other: Op): Promise<Flow> {
     eq(await count(admin, "messages", { workspace_id: ws, provider_message_id: first.id }), 1, "mensagens");
     eq((await oneRow<{ opportunity_id: string }>("conversations", { workspace_id: ws, phone: google.phone })).opportunity_id, f.oppId);
     ok((await oneRow<{ conversation_at: string | null }>("quote_requests", { id: f.requestId })).conversation_at, "conversation_at vazio");
+    eq(await count(admin, "sequences", { workspace_id: ws, dedupe_key: `briefing:${f.requestId}` }), 1, "sequência após a conversa");
   });
   await check(t("3 clique no WhatsApp registrado só quando a rota é chamada"), async () => {
     eq((await publicPost(op, clickPost, "wa-click", { ref: f.publicRef })).status, 200);

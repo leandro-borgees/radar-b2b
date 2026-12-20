@@ -98,7 +98,7 @@ export async function campaigns(op: Op) {
   for (const channel of ["google_search", "instagram"] as const) {
     const t = (name: string) => `4 [${channel}] ${name}`;
     // "connected" sem token: o único bloqueio restante deve ser ALLOW_LIVE_ADS.
-    const connection = await wrote(owner.db.from("connections").insert({
+    const connection = await wrote(admin.from("connections").insert({
       workspace_id: ws, provider: channel === "google_search" ? "google_ads" : "instagram_ads",
       external_account_id: digits(), display_name: `Conta E2E ${channel}`, status: "connected",
     }).select("id"));

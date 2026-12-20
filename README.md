@@ -41,7 +41,7 @@ Dependências principais: Next.js 16.5.3, React 19.3.1, `@supabase/ssr`, `@supab
    cp .env.example .env.local
    ```
 
-3. Aplicar as migrações de `supabase/migrations` no projeto Supabase, em ordem (0001 a 0005). Ver a seção de migrações abaixo antes de aplicar a 0005.
+3. Aplicar as migrações de `supabase/migrations` no projeto Supabase, em ordem (0001 a 0006).
 
 4. Criar a operação e, se necessário, convidar o proprietário (ver "Primeiro acesso do proprietário"):
 
@@ -90,14 +90,12 @@ Arquivos em `supabase/migrations`. Não há migração de desfazer (rollback) no
 | `0003_sales_production.sql` | Domínios, catálogo, páginas, pedidos de cotação, cotações e versões, custos, links e decisões de proposta, artes, ordens de produção e financeiro. Inclui `respond_proposal`. |
 | `0004_channels.sql` | Conexões e segredos, conversas, mensagens, modelos, automações, sequências, eventos de webhook, campanhas, métricas, conversões, importações, pedidos passados e uso de IA. |
 | `0005_hardening.sql` | Endurecimento de regras (gatilhos e políticas) e tabela de rascunhos de reativação. |
+| `0006_security_review.sql` | Correções da revisão de segurança: exclusões bloqueadas pela API, caminhos de arquivo, conexões, arte, margem, descadastro, convites e fila. |
 
 **Estado das migrações (informação a confirmar):**
 
 - O responsável informou que as migrações estão aplicadas no projeto Radar B2B. Esta documentação não tem acesso ao Supabase e não confirmou isso.
-- `docs/contratos.md` registra 0001 a 0004 como aplicadas.
-- O próprio cabeçalho de `0005_hardening.sql` diz "NÃO APLICADO e não testado" e, em outras seções, "pendente" e "opcional". Antes de considerar o banco de produção completo, confirme no banco se a 0005 foi aplicada. Se não foi, decida se ela entra.
-- O arquivo usa `create function`, `create trigger` e `create policy` sem `if not exists` nem `or replace`. Aplicar duas vezes falha.
-- Itens da 0005 que dependem de código ou que o código já contorna estão marcados nos comentários do próprio arquivo.
+As migrações 0001 a 0006 estão aplicadas no projeto Supabase Radar B2B (2026-12-20).
 
 ## Comandos
 

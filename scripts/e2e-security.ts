@@ -300,6 +300,16 @@ export async function roles(a: Op, f: Flow) {
     await raised(sales.db.from("messages").insert({ ...base, direction: "note", status: "recorded", provider_message_id: "falso" }), msg);
     await raised(sales.db.from("messages").update({ status: "read" }).eq("id", note.id).select("id"), msg);
   });
+  await check("8 vendedor não apaga orçamento nem empresa (0006)", async () => {
+    for (const table of ["quotes", "companies"]) {
+      const before = await count(admin, table, { workspace_id: ws });
+      await noRows(sales.db.from(table).delete().eq("workspace_id", ws).select("id"));
+      eq(await count(admin, table, { workspace_id: ws }), before, table);
+    }
+  });
+  await check("8 usuário não marca conexão como verificada (0006)", () => raised(sales.db.from("connections").insert({
+    workspace_id: ws, provider: "whatsapp", external_account_id: "000000000001", display_name: "x", status: "connected",
+  }), "servidor"));
   await check("8 margem, custos e aceite protegidos (0003 e 0005)", async () => {
     const quote = await wrote(sales.db.from("quotes").insert({ workspace_id: ws, opportunity_id: f.instaOppId, billed_by: "E2E" }).select("id"));
     const draft = { workspace_id: ws, quote_id: quote.id, valid_until: isoIn(5).slice(0, 10), total_cents: 10000 };

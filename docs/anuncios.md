@@ -94,3 +94,5 @@ O worker (`npm run worker`) importa métricas (últimos 7 dias, uma vez por dia)
 - Com várias contas conectadas do mesmo provedor, a conversão usa a primeira (não há vínculo oportunidade-conta).
 - `conversion_events.sent_at` de um evento pendente guarda a última tentativa.
 - Termos e conversões não têm paginação (limites de 100 e 50).
+
+> Pendência: `docs/integracoes.md` registra que o developer token do Google Ads teria sido descontinuado em 09/09/2026. Confirme na conta antes de tratar `GOOGLE_ADS_DEVELOPER_TOKEN` como obrigatório.

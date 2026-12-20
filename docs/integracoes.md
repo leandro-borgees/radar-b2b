@@ -5,7 +5,7 @@ Levantado por três subagentes de leitura web. É um resumo do que eles relatara
 ## Alvo Supabase (conferido por leitura)
 
 - Organização: Saas. Projeto: **Radar B2B**, ref `yodayfgscugxkakkmvcp`, região us-east-2.
-- Estado: sem migrações, schema `public` vazio, sem usuários e sem buckets.
+- Estado antes da implementação: sem migrações, schema `public` vazio, sem usuários e sem buckets. Depois: migrações 0001 a 0006 aplicadas.
 
 ## Google Ads API
 
