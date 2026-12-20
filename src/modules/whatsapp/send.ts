@@ -1,0 +1,124 @@
+import type { SupabaseClient } from "@supabase/supabase-js";
+import { flag } from "@/lib/env";
+import { TEMPLATE_COLS, checkEligibility, must, type Template } from "./context";
+import { MetaError, getConnection, getToken, graph } from "./meta";
+
+export const SIMULATED = "SIMULADO: nenhuma mensagem foi enviada.";
+export const SENDING = "Enviando";
+export const UNKNOWN = "Resultado desconhecido: confira no WhatsApp antes de reenviar.";
+export const CANCELLED = "Cancelado";
+
+export type SendSpec = {
+  params?: string[]; automated?: boolean; marketing?: boolean; fromHour?: number; toHour?: number; templateId?: string;
+};
+export type OutMedia = { kind: "image" | "document"; id: string; filename?: string; mime?: string };
+export type Message = {
+  id: string; conversation_id: string; body: string | null; status: string; status_detail: string | null;
+  media: { send?: SendSpec; file?: OutMedia } | null; template_id: string | null; idempotency_key: string | null;
+};
+const COLS = "id, conversation_id, body, status, status_detail, media, template_id, idempotency_key";
+
+export const renderTemplate = (body: string, params: string[] = []) =>
+  body.replace(/\{\{(\d+)\}\}/g, (m, n) => params[Number(n) - 1] ?? m);
+export const placeholderCount = (body: string) => new Set(body.match(/\{\{\d+\}\}/g) ?? []).size;
+
+/** Registra a intenção de envio. Mesma idempotencyKey devolve a mesma mensagem. */
+export async function queueMessage(admin: SupabaseClient, workspaceId: string, m: {
+  conversationId: string; body: string; idempotencyKey: string; spec?: SendSpec; file?: OutMedia;
+  actorId?: string | null; scheduledFor?: Date;
+}): Promise<Message> {
+  const { error } = await admin.from("messages").insert({
+    workspace_id: workspaceId, conversation_id: m.conversationId, direction: "out", body: m.body,
+    idempotency_key: m.idempotencyKey, status: "queued", template_id: m.spec?.templateId ?? null,
+    actor_id: m.actorId ?? null, media: { send: m.spec ?? {}, ...(m.file ? { file: m.file } : {}) },
+    status_detail: m.scheduledFor ? `Agendado para ${m.scheduledFor.toISOString()}` : null,
+  });
+  if (error && error.code !== "23505") throw new Error(error.message);
+  return must(await admin.from("messages").select(COLS).eq("workspace_id", workspaceId)
+    .eq("idempotency_key", m.idempotencyKey).single()) as Message;
+}
+
+const claimable = (m: Message) =>
+  m.status === "failed"
+  || (m.status === "blocked" && m.status_detail !== CANCELLED)
+  || (m.status === "queued" && (!m.status_detail || m.status_detail.startsWith("Agendado")));
+
+/**
+ * Único ponto de envio. Só quem reivindica a linha envia, então repetir nunca duplica.
+ * Envio real exige ALLOW_LIVE_SEND=true e conexão conectada; senão simula.
+ * A autorização do operador é conferida por quem chama (requireContext).
+ */
+export async function dispatch(admin: SupabaseClient, workspaceId: string, messageId: string): Promise<Message> {
+  const load = async () =>
+    must(await admin.from("messages").select(COLS).eq("workspace_id", workspaceId).eq("id", messageId).single()) as Message;
+  const msg = await load();
+  if (!claimable(msg)) return msg;
+  const claim = admin.from("messages").update({ status: "queued", status_detail: SENDING, provider_message_id: null })
+    .eq("workspace_id", workspaceId).eq("id", messageId).eq("status", msg.status);
+  const claimed = must(await (msg.status_detail === null ? claim.is("status_detail", null) : claim.eq("status_detail", msg.status_detail)).select("id"));
+  if (!claimed?.length) return load();
+
+  const finish = async (patch: Record<string, unknown>) => {
+    must(await admin.from("messages").update(patch).eq("workspace_id", workspaceId).eq("id", messageId));
+    return load();
+  };
+  const block = (reason: string) => finish({ status: "blocked", status_detail: reason });
+
+  let request: { token: string; phoneNumberId: string; payload: Record<string, unknown> };
+  try {
+    const conversation = must(await admin.from("conversations").select("contact_id, phone")
+      .eq("workspace_id", workspaceId).eq("id", msg.conversation_id).single())!;
+    if (!conversation.contact_id) return await block("Conversa sem contato associado.");
+    if (String(conversation.phone).startsWith("bsuid:")) return await block("Usuário sem telefone visível: responda pelo aplicativo.");
+    const spec = msg.media?.send ?? {};
+    const template = msg.template_id
+      ? (must(await admin.from("message_templates").select(TEMPLATE_COLS)
+          .eq("workspace_id", workspaceId).eq("id", msg.template_id).maybeSingle()) as Template | null)
+      : null;
+    if (msg.template_id && !template) return await block("Modelo removido.");
+    const refusal = await checkEligibility(admin, workspaceId, {
+      contactId: conversation.contact_id, template, automated: !!spec.automated, marketing: !!spec.marketing,
+      fromHour: spec.fromHour, toHour: spec.toHour, excludeMessageId: messageId,
+    });
+    if (refusal) return await block(refusal.reason);
+
+    const connection = await getConnection(admin, workspaceId);
+    const token = flag("ALLOW_LIVE_SEND") && connection?.status === "connected" ? await getToken(admin, connection.id) : null;
+    if (!token || !connection) return await finish({ status: "recorded", status_detail: SIMULATED });
+
+    const file = msg.media?.file;
+    if (file?.id.startsWith("sim:")) return await block("Anexo registrado em simulação: anexe o arquivo novamente.");
+    const content = template?.kind === "provider_template"
+      ? {
+          type: "template",
+          template: {
+            name: template.name, language: { code: template.language },
+            ...(spec.params?.length ? { components: [{ type: "body", parameters: spec.params.map((text) => ({ type: "text", text })) }] } : {}),
+          },
+        }
+      : file
+        ? { type: file.kind, [file.kind]: { id: file.id, ...(msg.body ? { caption: msg.body } : {}), ...(file.kind === "document" ? { filename: file.filename } : {}) } }
+        : { type: "text", text: { body: msg.body } };
+    request = {
+      token, phoneNumberId: connection.external_account_id,
+      payload: { messaging_product: "whatsapp", recipient_type: "individual", to: `+${conversation.phone}`, ...content },
+    };
+  } catch (e) {
+    // Nada saiu ainda: pode ser repetido.
+    await finish({ status: "failed", status_detail: (e instanceof Error ? e.message : String(e)).slice(0, 300) });
+    throw e;
+  }
+
+  let providerId: string;
+  try {
+    const r = await graph<{ messages?: { id?: string }[] }>(request.token, `${request.phoneNumberId}/messages`, {
+      method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(request.payload),
+    });
+    if (!r.messages?.[0]?.id) throw new MetaError("Resposta sem identificador.", false);
+    providerId = r.messages[0].id;
+  } catch (e) {
+    if (e instanceof MetaError && e.definitive) return finish({ status: "failed", status_detail: e.message });
+    return finish({ status: "queued", status_detail: UNKNOWN });
+  }
+  return finish({ status: "accepted", status_detail: null, provider_message_id: providerId });
+}
