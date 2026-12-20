@@ -57,7 +57,3 @@ export function rowsToExhibitors(rows: string[][]) {
   return { items, errors };
 }
 
-/** Ponto único para XLSX. Falta a dependência (ex.: exceljs); deve devolver as mesmas linhas do CSV. */
-export function parseXlsx(): string[][] {
-  throw new Error("XLSX ainda não é lido por aqui. No Excel, use Salvar como > CSV e envie o CSV.");
-}

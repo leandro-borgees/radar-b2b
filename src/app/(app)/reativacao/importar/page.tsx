@@ -27,7 +27,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<Sea
       <Card title="Novo arquivo">
         <form action={uploadFile} className="grid gap-3 md:grid-cols-3 md:items-end">
           <Field label="Tipo"><select name="kind" className={inputCls}>{KINDS.map((k) => <option key={k} value={k}>{KIND_LABEL[k]}</option>)}</select></Field>
-          <Field label="Arquivo CSV (até 2000 linhas, 4 MB)"><input type="file" name="file" accept=".csv,text/csv" required className={inputCls} /></Field>
+          <Field label="Arquivo CSV ou XLSX (até 2000 linhas, 4 MB)"><input type="file" name="file" accept=".csv,.xlsx,text/csv" required className={inputCls} /></Field>
           <button className={buttonCls}>Ver prévia</button>
         </form>
       </Card>

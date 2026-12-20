@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { adequacy, approachBy } from "@/modules/radar/deadline";
-import { parseCsv, parseXlsx, rowsToExhibitors } from "@/modules/radar/csv";
+import { parseCsv, rowsToExhibitors } from "@/modules/radar/csv";
 import { fetchAllowed } from "@/modules/radar/collect";
 import { eventKeys, matchCompany, type Candidate } from "@/modules/radar/match";
 import { BlockedError, checkUrl, guardedLookup, isBlockedIp, safeFetch, type Transport } from "@/modules/radar/net";
@@ -79,7 +79,6 @@ describe("conectores", () => {
     const out = rowsToExhibitors(rows);
     expect(out.items).toEqual([{ company: 'Acme; Filial "A"', document: null, domain: null, booth: "A1", role: null, evidenceUrl: null }]);
     expect(out.errors).toHaveLength(2);
-    expect(() => parseXlsx()).toThrow(/CSV/);
   });
 });
 

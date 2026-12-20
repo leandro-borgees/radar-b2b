@@ -19,7 +19,7 @@ export async function uploadFile(form: FormData) {
   if (f.size > MAX_BYTES) fail(HOME, "Arquivo acima de 4 MB. Divida em partes.");
   const bytes = new Uint8Array(await f.arrayBuffer());
   let table: string[][] = [], problem = "";
-  try { table = readSpreadsheet(f.name, bytes); } catch (e) { problem = (e as Error).message; }
+  try { table = await readSpreadsheet(f.name, bytes); } catch (e) { problem = (e as Error).message; }
   if (problem) fail(HOME, problem);
   if (table.length < 2) fail(HOME, "O arquivo precisa de cabeçalho e ao menos uma linha.");
   const [header, ...rows] = table;

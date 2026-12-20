@@ -9,9 +9,10 @@ describe("CSV", () => {
     expect(parseCsv("a,b\n1,2")).toEqual([["a", "b"], ["1", "2"]]);
     expect(() => parseCsv('a\n"x')).toThrow();
   });
-  it("aceita Windows-1252 e recusa XLSX", () => {
+  it("aceita Windows-1252 e recusa arquivo inválido", async () => {
     expect(decodeText(new Uint8Array([0x41, 0xe7, 0xe3, 0x6f]))).toBe("Ação");
-    expect(() => readSpreadsheet("a.xlsx", new Uint8Array())).toThrow(/CSV/);
+    await expect(readSpreadsheet("a.xlsx", new Uint8Array([1, 2, 3]))).rejects.toThrow(/CSV/);
+    await expect(readSpreadsheet("a.xls", new Uint8Array())).rejects.toThrow(/xlsx/);
   });
 });
 

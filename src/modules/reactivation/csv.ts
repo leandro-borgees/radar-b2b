@@ -1,3 +1,4 @@
+import { parseXlsx } from "@/lib/xlsx";
 export const MAX_ROWS = 2000;
 export const MAX_BYTES = 4 * 1024 * 1024;
 
@@ -30,8 +31,9 @@ export function decodeText(bytes: Uint8Array) {
   catch { return new TextDecoder("windows-1252").decode(bytes); }
 }
 
-/** Único ponto de leitura de arquivos. XLSX depende de biblioteca ainda não aprovada. */
-export function readSpreadsheet(fileName: string, bytes: Uint8Array): string[][] {
-  if (/\.xlsx?$/i.test(fileName)) throw new Error("XLSX ainda não é aceito. No Excel, salve como CSV e envie novamente.");
+/** Único ponto de leitura de arquivos (CSV ou XLSX). */
+export async function readSpreadsheet(fileName: string, bytes: Uint8Array): Promise<string[][]> {
+  if (/\.xls$/i.test(fileName)) throw new Error("Formato .xls antigo não é aceito. Salve como .xlsx ou CSV.");
+  if (/\.xlsx$/i.test(fileName)) return parseXlsx(bytes);
   return parseCsv(decodeText(bytes));
 }

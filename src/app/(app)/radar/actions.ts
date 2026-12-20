@@ -7,7 +7,8 @@ import { COMMERCIAL, type Role } from "@/lib/roles";
 import { adminClient } from "@/lib/supabase/admin";
 import { isProtected, upsertCompany } from "@/modules/crm/service";
 import { COLLECTABLE, runSource } from "@/modules/radar/collect";
-import { MAX_IMPORT, parseCsv, parseXlsx, rowsToExhibitors } from "@/modules/radar/csv";
+import { MAX_IMPORT, parseCsv, rowsToExhibitors } from "@/modules/radar/csv";
+import { parseXlsx } from "@/lib/xlsx";
 import { addParticipation, emptyStats, ingestExhibitors, loadCandidates, recalcDeadlines, saveOpportunity, upsertEvent, type EventRow, type Scope, type Stats } from "@/modules/radar/ingest";
 import { normalizeDocument, normalizeDomain } from "@/modules/radar/match";
 import { checkUrl, decodeBody } from "@/modules/radar/net";
@@ -179,7 +180,8 @@ export async function previewImport(_: Preview, form: FormData): Promise<Preview
   if (!(file instanceof File) || !file.size) return { error: "Escolha um arquivo CSV." };
   if (file.size > 1_000_000) return { error: "Arquivo acima de 1 MB." };
   try {
-    const rows = /\.xlsx?$/i.test(file.name) ? parseXlsx() : parseCsv(decodeBody(Buffer.from(await file.arrayBuffer())));
+    const bytes = Buffer.from(await file.arrayBuffer());
+    const rows = /\.xlsx$/i.test(file.name) ? await parseXlsx(bytes) : parseCsv(decodeBody(bytes));
     return rowsToExhibitors(rows);
   } catch (e) {
     return { error: e instanceof Error ? e.message : "Arquivo inválido." };
