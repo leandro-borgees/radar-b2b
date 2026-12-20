@@ -1,0 +1,188 @@
+"use server";
+import { redirect } from "next/navigation";
+import { requireContext } from "@/lib/auth";
+import { newToken, sha256 } from "@/lib/crypto";
+import { appUrl } from "@/lib/env";
+import { done, fail } from "@/lib/flash";
+import { today } from "@/lib/format";
+import { COMMERCIAL } from "@/lib/roles";
+import { ENTRY_LABEL } from "@/modules/production/finance";
+import { productionSpec } from "@/modules/production/flow";
+import { must, text } from "@/modules/sales/db";
+import { addDays, COST_FIELDS, forecastDays, money, parseItems, priceQuote, publicItems, type Costs, type Item } from "@/modules/sales/pricing";
+
+const MANAGERS = ["owner", "commercial_manager"] as const;
+
+export async function createQuote(form: FormData) {
+  const { supabase, workspace } = await requireContext(COMMERCIAL);
+  const opportunityId = text(form, "opportunity_id");
+  const billedBy = text(form, "billed_by");
+  if (!opportunityId || !billedBy) fail("/cotacoes", "Escolha a oportunidade e informe quem fatura.");
+  const [quote] = await must(supabase.from("quotes")
+    .insert({ workspace_id: workspace.id, opportunity_id: opportunityId, billed_by: billedBy }).select("id"), "/cotacoes");
+  const start = today(workspace.timezone);
+  const rules = workspace.commercial_rules;
+  // Pedido vindo do site já entra como primeira linha, sem preço.
+  const { data: request } = await supabase.from("quote_requests").select("quantity, products(name)")
+    .eq("workspace_id", workspace.id).eq("opportunity_id", opportunityId).order("created_at", { ascending: false }).limit(1).maybeSingle();
+  const product = (request?.products as unknown as { name: string } | null)?.name;
+  const items: Item[] = product ? [{ description: product, variant: "", engraving: "", quantity: request?.quantity ?? 1, unit_price_cents: 0 }] : [];
+  await must(supabase.from("quote_versions").insert({
+    workspace_id: workspace.id, quote_id: quote.id, version: 1, items,
+    valid_until: addDays(start, rules.quote_days ?? 2), delivery_estimate: addDays(start, forecastDays(rules)), needs_margin_approval: true,
+  }).select("id"), "/cotacoes");
+  redirect(`/cotacoes/${quote.id}`);
+}
+
+export async function saveDraft(form: FormData) {
+  const { supabase, workspace, role } = await requireContext(COMMERCIAL);
+  const quoteId = text(form, "quote_id");
+  const versionId = text(form, "version_id");
+  const back = `/cotacoes/${quoteId}`;
+  const { data: version } = await supabase.from("quote_versions").select("status,margin_approved_by")
+    .eq("workspace_id", workspace.id).eq("id", versionId).eq("quote_id", quoteId).single();
+  if (version?.status !== "draft") fail(back, "Só rascunhos podem ser editados. Crie uma nova versão.");
+  // Alterar números invalida a aprovação de margem; só a gestão consegue removê-la.
+  if (version!.margin_approved_by && role !== "owner" && role !== "commercial_manager") {
+    fail(back, "A margem deste rascunho já foi aprovada. Peça à gestão para alterar.");
+  }
+  let priced: ReturnType<typeof priceQuote>, items: Item[], costs: Costs, freight: number, discount: number;
+  try {
+    items = parseItems((n) => text(form, n), Number(text(form, "rows")) || 0);
+    freight = money(text(form, "freight"), "frete");
+    discount = money(text(form, "discount"), "desconto");
+    costs = Object.fromEntries(COST_FIELDS.map(([k, label]) => [k, money(text(form, k), label)])) as Costs;
+    priced = priceQuote({ items, freightCents: freight, discountCents: discount, costs, minMarginBps: workspace.commercial_rules.min_margin_bps ?? 0 });
+  } catch (e) {
+    return fail(back, (e as Error).message);
+  }
+  const validUntil = text(form, "valid_until");
+  if (!validUntil) fail(back, "Informe a validade.");
+  await must(supabase.from("quote_versions").update({
+    items, freight_cents: freight, discount_cents: discount, total_cents: priced.total, scope: text(form, "scope") || null,
+    delivery_estimate: text(form, "delivery_estimate") || null, valid_until: validUntil,
+    needs_margin_approval: priced.needsApproval, margin_approved_by: null,
+  }).eq("workspace_id", workspace.id).eq("id", versionId).select("id"), back);
+  const { error } = await supabase.from("quote_version_costs")
+    .upsert({ quote_version_id: versionId, workspace_id: workspace.id, ...costs, margin_bps: priced.marginBps });
+  if (error) fail(back, error.message);
+  done(back, "Rascunho salvo.");
+}
+
+export async function approveMargin(form: FormData) {
+  const { supabase, workspace, user } = await requireContext(MANAGERS);
+  const back = `/cotacoes/${text(form, "quote_id")}`;
+  await must(supabase.from("quote_versions").update({ margin_approved_by: user.id })
+    .eq("workspace_id", workspace.id).eq("id", text(form, "version_id")).eq("status", "draft").select("id"), back);
+  done(back, "Margem aprovada.");
+}
+
+export async function publishVersion(form: FormData) {
+  const { supabase, workspace } = await requireContext(COMMERCIAL);
+  const quoteId = text(form, "quote_id");
+  const versionId = text(form, "version_id");
+  const back = `/cotacoes/${quoteId}`;
+  if (form.get("supply_confirmed") !== "on") fail(back, "Confirme insumo, personalização e prazo antes de publicar.");
+  const [{ data: versions }, { data: costs }] = await Promise.all([
+    supabase.from("quote_versions").select("id,version,status,items,freight_cents,discount_cents,valid_until,margin_approved_by")
+      .eq("workspace_id", workspace.id).eq("quote_id", quoteId).order("version", { ascending: false }),
+    supabase.from("quote_version_costs").select("*").eq("workspace_id", workspace.id).eq("quote_version_id", versionId).maybeSingle(),
+  ]);
+  const latest = versions?.[0];
+  if (!latest || latest.id !== versionId || latest.status !== "draft") fail(back, "Publique apenas o rascunho mais recente.");
+  const items = publicItems(latest!.items);
+  if (!items.length || items.some((i) => i.unit_price_cents <= 0)) fail(back, "Todos os itens precisam de preço.");
+  if (!costs) fail(back, "Salve o rascunho com os custos antes de publicar.");
+  if (latest!.valid_until < today(workspace.timezone)) fail(back, "A validade já passou.");
+  const { data: orders } = await supabase.from("production_orders").select("id")
+    .eq("workspace_id", workspace.id).in("quote_version_id", versions!.map((v) => v.id)).neq("status", "cancelled");
+  if (orders?.length) fail(back, "Há ordem de produção ativa. Cancele-a antes de publicar outra versão.");
+  // A exigência de margem é recalculada dos custos gravados, não lida da tela.
+  const priced = priceQuote({
+    items, freightCents: latest!.freight_cents, discountCents: latest!.discount_cents, costs: costs as Costs,
+    minMarginBps: workspace.commercial_rules.min_margin_bps ?? 0,
+  });
+  if (priced.needsApproval && !latest!.margin_approved_by) fail(back, "Margem abaixo do mínimo: peça aprovação à gestão.");
+  await must(supabase.from("quote_versions")
+    .update({ status: "published", supply_confirmed: true, needs_margin_approval: priced.needsApproval, total_cents: priced.total })
+    .eq("workspace_id", workspace.id).eq("id", versionId).select("id"), back);
+  done(back, "Versão publicada. Gere o link para o cliente.");
+}
+
+export async function newVersion(form: FormData) {
+  const { supabase, workspace } = await requireContext(COMMERCIAL);
+  const quoteId = text(form, "quote_id");
+  const back = `/cotacoes/${quoteId}`;
+  const { data: last } = await supabase.from("quote_versions").select("*").eq("workspace_id", workspace.id).eq("quote_id", quoteId)
+    .order("version", { ascending: false }).limit(1).single();
+  if (!last || last.status === "draft") fail(back, "Já existe um rascunho aberto.");
+  const start = today(workspace.timezone);
+  const [row] = await must(supabase.from("quote_versions").insert({
+    workspace_id: workspace.id, quote_id: quoteId, version: last.version + 1, items: last.items,
+    freight_cents: last.freight_cents, discount_cents: last.discount_cents, total_cents: last.total_cents, scope: last.scope,
+    delivery_estimate: last.delivery_estimate, valid_until: addDays(start, workspace.commercial_rules.quote_days ?? 2),
+    needs_margin_approval: true,
+  }).select("id"), back);
+  const { data: costs } = await supabase.from("quote_version_costs").select("*").eq("workspace_id", workspace.id).eq("quote_version_id", last.id).maybeSingle();
+  if (costs) await supabase.from("quote_version_costs").insert({ ...costs, quote_version_id: row.id });
+  done(back, "Nova versão criada como rascunho.");
+}
+
+export type LinkState = { url?: string; error?: string };
+
+/** O token aparece uma única vez, na resposta; o banco guarda só o hash. */
+export async function createProposalLink(_: LinkState, form: FormData): Promise<LinkState> {
+  const { supabase, workspace } = await requireContext(COMMERCIAL);
+  const token = newToken();
+  const { error } = await supabase.from("proposal_links").insert({
+    workspace_id: workspace.id, quote_id: text(form, "quote_id"), token_hash: sha256(token),
+    expires_at: new Date(Date.now() + 15 * 86400_000).toISOString(),
+  });
+  return error ? { error: error.message } : { url: `${appUrl()}/p/${token}` };
+}
+
+export async function revokeLink(form: FormData) {
+  const { supabase, workspace } = await requireContext(COMMERCIAL);
+  const back = `/cotacoes/${text(form, "quote_id")}`;
+  await must(supabase.from("proposal_links").update({ revoked_at: new Date().toISOString() })
+    .eq("workspace_id", workspace.id).eq("id", text(form, "id")).select("id"), back);
+  done(back, "Link revogado.");
+}
+
+export async function createOrder(form: FormData) {
+  const { supabase, workspace } = await requireContext(MANAGERS);
+  const quoteId = text(form, "quote_id");
+  const back = `/cotacoes/${quoteId}`;
+  const [{ data: version }, { data: art }] = await Promise.all([
+    supabase.from("quote_versions").select("id,items,delivery_estimate").eq("workspace_id", workspace.id).eq("quote_id", quoteId).eq("status", "approved").maybeSingle(),
+    supabase.from("art_versions").select("id").eq("workspace_id", workspace.id).eq("quote_id", quoteId).eq("status", "approved")
+      .order("version", { ascending: false }).limit(1).maybeSingle(),
+  ]);
+  if (!version || !art) fail(back, "A ordem exige proposta e arte aprovadas.");
+  const spec = productionSpec(publicItems(version!.items));
+  const [order] = await must(supabase.from("production_orders").insert({
+    workspace_id: workspace.id, partner_id: text(form, "partner_id") || null, quote_version_id: version!.id, art_version_id: art!.id,
+    spec, quantity: spec.items.reduce((s, i) => s + i.quantity, 0), due_on: text(form, "due_on") || version!.delivery_estimate,
+    delivery: text(form, "delivery") || null, instructions: text(form, "instructions") || null,
+  }).select("id"), back);
+  await supabase.from("production_events").insert({ workspace_id: workspace.id, order_id: order.id, status: "awaiting_supply", note: "Ordem criada" });
+  redirect(`/producao/${order.id}`);
+}
+
+export async function addEntry(form: FormData) {
+  const { supabase, workspace } = await requireContext(["owner", "finance"]);
+  const back = `/cotacoes/${text(form, "quote_id")}`;
+  const kind = text(form, "kind");
+  let amount = 0;
+  try {
+    amount = money(text(form, "amount"), "valor");
+  } catch (e) {
+    fail(back, (e as Error).message);
+  }
+  if (!(kind in ENTRY_LABEL) || amount <= 0) fail(back, "Informe tipo e valor.");
+  await must(supabase.from("finance_entries").insert({
+    workspace_id: workspace.id, quote_id: text(form, "quote_id"), kind, amount_cents: amount,
+    occurred_on: text(form, "occurred_on") || today(workspace.timezone), note: text(form, "note") || null,
+  }).select("id"), back);
+  done(back, "Lançamento registrado.");
+}
