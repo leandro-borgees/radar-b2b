@@ -1,0 +1,26 @@
+import Link from "next/link";
+import { Card, PageHeader } from "@/components/ui";
+import { requireContext } from "@/lib/auth";
+
+export default async function Page() {
+  const { role, workspace } = await requireContext(["owner", "commercial_manager"]);
+  const items = [
+    ["equipe", "Equipe e parceiros", "Convites, acessos e parceiros fabricantes"],
+    ["carteira", "Carteira protegida", "Contas reservadas, outros nomes e exceções"],
+    ["etapas", "Etapas do funil", "Nomes, ordem e tipos"],
+    ["operacao", "Operação", "Marca e regras comerciais"],
+    ["conexoes", "Conexões", "Situação das integrações (somente leitura)"],
+    ...(role === "owner" ? [["auditoria", "Auditoria", "Trilha de ações da operação"]] : []),
+  ];
+  return (
+    <>
+      <PageHeader title="Equipe e configurações" hint={workspace.name} />
+      <div className="grid gap-3 sm:grid-cols-2">
+        {items.map(([path, title, hint]) => (
+          <Card key={path}><Link className="font-medium underline" href={`/configuracoes/${path}`}>{title}</Link>
+            <p className="text-sm text-stone-600">{hint}</p></Card>
+        ))}
+      </div>
+    </>
+  );
+}
