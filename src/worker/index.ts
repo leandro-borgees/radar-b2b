@@ -33,9 +33,14 @@ async function tick() {
   for (const m of modules) {
     await m.schedule?.(db).catch((e: Error) => console.error(JSON.stringify({ level: "error", scheduler: e.message })));
   }
-  const { data, error } = await db.rpc("claim_jobs", { batch: 10 });
-  if (error) throw new Error(error.message);
-  for (const job of (data ?? []) as Job[]) await run(job);
+  // Um por vez: um job reivindicado não fica esperando a fila do lote expirar.
+  for (let i = 0; i < 25; i++) {
+    const { data, error } = await db.rpc("claim_jobs", { batch: 1 });
+    if (error) throw new Error(error.message);
+    const [job] = (data ?? []) as Job[];
+    if (!job) break;
+    await run(job);
+  }
 }
 
 async function main() {

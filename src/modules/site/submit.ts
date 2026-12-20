@@ -4,7 +4,6 @@ import { sha256 } from "@/lib/crypto";
 import { today } from "@/lib/format";
 import { createOpportunity, upsertCompany, upsertContact } from "@/modules/crm/service";
 import { MB, readUpload, storagePath, type Upload } from "@/modules/sales/files";
-import { startSequence } from "@/modules/whatsapp/sequences";
 import { publishedProduct } from "./data";
 import { checkAgainstPublished, quoteSchema, type QuoteInput } from "./form";
 import { parseOrigin } from "./origin";
@@ -118,7 +117,6 @@ async function linkToCrm(db: SupabaseClient, workspaceId: string, requestId: str
   await db.from("contacts").update({
     whatsapp_permission: "transactional", permission_source: "formulário do site", permission_at: new Date().toISOString(),
   }).eq("workspace_id", workspaceId).eq("id", contact.id).eq("whatsapp_permission", "unknown");
-  await startSequence(db, workspaceId, {
-    contactId: contact.id, opportunityId: opportunity.id, automationKind: "briefing_ack", dedupeKey: `briefing:${requestId}`,
-  });
+  // A confirmação automática só começa quando o próprio número escreve (ver whatsapp/inbound.ts):
+  // o formulário é anônimo e não prova a posse do telefone.
 }

@@ -47,6 +47,9 @@ export async function revokeMember(form: FormData) {
   // Convites pendentes para o mesmo e-mail permitiriam voltar.
   await ctx.supabase.from("invites").update({ revoked_at: now }).eq("workspace_id", ctx.workspace.id)
     .eq("email", member.email.toLowerCase()).is("accepted_at", null).is("revoked_at", null);
+  // E os convites que a pessoa criou, que poderiam trazê-la de volta por outro e-mail.
+  await ctx.supabase.from("invites").update({ revoked_at: now }).eq("workspace_id", ctx.workspace.id)
+    .eq("created_by", member.userId).is("accepted_at", null).is("revoked_at", null);
   await audit(ctx, "revoke_member", "memberships", id, { papel: member.role });
   done(PATH, "Acesso revogado.");
 }

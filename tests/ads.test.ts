@@ -189,7 +189,7 @@ describe("conversões", () => {
     const from = (table: string) => {
       let rows = tables[table] ?? [];
       const q: Record<string, unknown> = {
-        select: () => q, order: () => q, limit: () => q, in: () => q,
+        select: () => q, order: () => q, limit: () => q, in: () => q, is: () => q,
         eq: (k: string, v: unknown) => { rows = rows.filter((r) => r[k] === v); return q; },
         maybeSingle: async () => ({ data: rows[0] ?? null, error: null }),
         upsert: async (row: Record<string, unknown>) => { writes.push({ table, op: "upsert", row }); return { error: null }; },

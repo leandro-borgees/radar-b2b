@@ -4,7 +4,7 @@ import { must } from "./context";
 import { findOrCreateConversation, phoneVariants } from "./conversations";
 import { isOptOut } from "./eligibility";
 import { CANCELLED } from "./send";
-import { stopSequences } from "./sequences";
+import { stopSequences, startSequence } from "./sequences";
 import { itemKey, nextStatus, type InboundMessage, type PreferenceEvent, type StatusEvent, type WebhookItem } from "./webhook";
 
 type Conn = { id: string; workspace_id: string };
@@ -21,7 +21,7 @@ export async function ingest(admin: SupabaseClient, items: WebhookItem[]) {
   for (const item of items) {
     const conn = must(await admin.from("connections").select("id, workspace_id, status")
       .eq("provider", "whatsapp").eq("external_account_id", item.phoneNumberId).maybeSingle());
-    if (!conn || conn.status === "disabled") continue;
+    if (!conn || conn.status !== "connected") continue;
     const key = itemKey(item);
     const { error } = await admin.from("webhook_events").insert({ provider: "whatsapp", dedupe_key: key, workspace_id: conn.workspace_id, payload: item });
     if (error) {
@@ -95,6 +95,11 @@ async function inboundMessage(admin: SupabaseClient, conn: Conn, m: InboundMessa
     if (quote) {
       if (!quote.conversation_at) must(await admin.from("quote_requests").update({ conversation_at: m.at }).eq("workspace_id", ws).eq("id", quote.id));
       if (quote.opportunity_id) opportunityId = quote.opportunity_id as string;
+      // O próprio número escreveu citando o pedido: agora a confirmação automática é segura.
+      if (!quote.conversation_at) await startSequence(admin, ws, {
+        contactId: who, opportunityId: (quote.opportunity_id as string | null) ?? undefined,
+        automationKind: "briefing_ack", dedupeKey: `briefing:${quote.id}`,
+      });
     }
   }
   if (!opportunityId) {

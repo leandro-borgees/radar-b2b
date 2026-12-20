@@ -20,7 +20,8 @@ export async function proxy(request: NextRequest) {
   });
   await supabase.auth.getUser();
   // Páginas de aprovação não podem ser emolduradas por terceiros.
-  if (/^\/(p|arte)\//.test(request.nextUrl.pathname)) response.headers.set("Content-Security-Policy", "frame-ancestors 'none'");
+  // O app e as páginas de aprovação não podem ser emoldurados por terceiros.
+  response.headers.set("Content-Security-Policy", "frame-ancestors 'none'");
   return response;
 }
 

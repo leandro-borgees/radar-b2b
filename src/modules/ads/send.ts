@@ -70,7 +70,11 @@ export async function sendConversion(db: SupabaseClient, workspaceId: string, id
       if (!dataset) throw new Error("Configure o ID do conjunto de dados (dataset) na conexão.");
       const event = metaEvent(row, conn.config.wabaId);
       const token = await metaToken(db, conn);
-      await patch(db, row, { payload: { ...row.payload, attemptedAt: new Date().toISOString() } });
+      // Marca condicional: dois workers nunca enviam o mesmo evento.
+      const mark = await db.from("conversion_events").update({ payload: { ...row.payload, attemptedAt: new Date().toISOString() } })
+        .eq("workspace_id", workspaceId).eq("id", row.id).is("payload->>attemptedAt", null).select("id");
+      if (mark.error) throw new Error(mark.error.message);
+      if (!mark.data?.length) return;
       attempted = true;
       const res = await json<{ events_received?: number }>(f, metaUrl(`${encodeURIComponent(dataset)}/events`), {
         method: "POST",

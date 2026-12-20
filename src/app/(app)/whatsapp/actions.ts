@@ -215,13 +215,14 @@ export async function saveConnection(f: FormData) {
   const { supabase, workspace } = await requireContext(["owner"]);
   const phoneNumberId = text(f, "phoneNumberId"), wabaId = text(f, "wabaId"), token = text(f, "token");
   if (!/^\d{5,20}$/.test(phoneNumberId) || !/^\d{5,20}$/.test(wabaId) || token.length < 20) fail(CONN, "Preencha os identificadores numéricos e o token.");
-  let status = "connected", lastError: string | null = null, name = text(f, "name");
+  const status = "connected", lastError: string | null = null;
+  let name = text(f, "name");
   try {
     const phone = await checkAssets(token, wabaId, phoneNumberId);
     name ||= phone.verified_name ?? phone.display_phone_number ?? phoneNumberId;
   } catch (e) {
-    status = "error";
-    lastError = message(e);
+    // Sem prova de acesso ao número, nada é gravado.
+    fail(CONN, message(e));
   }
   const row = {
     workspace_id: workspace.id, provider: "whatsapp", external_account_id: phoneNumberId, display_name: name || phoneNumberId,
@@ -231,8 +232,8 @@ export async function saveConnection(f: FormData) {
   const existing = must(await supabase.from("connections").select("id").eq("workspace_id", workspace.id)
     .eq("provider", "whatsapp").eq("external_account_id", phoneNumberId).maybeSingle());
   const saved = existing
-    ? await supabase.from("connections").update(row).eq("workspace_id", workspace.id).eq("id", existing.id).select("id").single()
-    : await supabase.from("connections").insert(row).select("id").single();
+    ? await adminClient().from("connections").update(row).eq("workspace_id", workspace.id).eq("id", existing.id).select("id").single()
+    : await adminClient().from("connections").insert(row).select("id").single();
   if (saved.error) fail(CONN, saved.error.code === "23505" ? "Este número já está conectado a outra operação." : saved.error.message);
   try {
     must(await adminClient().from("connection_secrets").upsert(
@@ -240,7 +241,6 @@ export async function saveConnection(f: FormData) {
   } catch (e) {
     fail(CONN, `Token não salvo: ${message(e)}`);
   }
-  if (lastError) fail(CONN, lastError);
   done(CONN, "Conexão verificada e salva.");
 }
 
@@ -253,7 +253,7 @@ async function ownerConnection() {
 }
 
 export async function checkConnection() {
-  const { supabase, admin, ws, connection } = await ownerConnection();
+  const { admin, ws, connection } = await ownerConnection();
   const token = await getToken(admin, connection.id);
   if (!token) fail(CONN, "Sem token salvo.");
   let error: string | null = null;
@@ -262,7 +262,7 @@ export async function checkConnection() {
   } catch (e) {
     error = message(e);
   }
-  must(await supabase.from("connections").update({
+  must(await admin.from("connections").update({
     status: error ? "error" : "connected", last_error: error, last_checked_at: new Date().toISOString(), api_version: API_VERSION,
   }).eq("workspace_id", ws).eq("id", connection.id));
   if (error) fail(CONN, error);
