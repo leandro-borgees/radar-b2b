@@ -1,0 +1,194 @@
+import Link from "next/link";
+import { notFound } from "next/navigation";
+import { Badge, buttonCls, Card, Field, Flash, ghostCls, inputCls, PageHeader } from "@/components/ui";
+import { requireContext } from "@/lib/auth";
+import { flag } from "@/lib/env";
+import { brl, date } from "@/lib/format";
+import { approvalValid, type CampaignRow } from "@/modules/ads/gate";
+import { ALLOWED_POSITIONS } from "@/modules/ads/placements";
+import { googleSpecSchema, instagramSpecSchema, specHash, SUGGESTED_KEYWORDS, validateCampaign, WHATSAPP_BLOCK_REASON } from "@/modules/ads/spec";
+import { approveBudget, duplicateCampaign, publish, saveCampaign } from "../actions";
+import { CHANNEL, STATUS } from "../labels";
+
+const POSITION: Record<string, string> = { stream: "Feed", story: "Stories", reels: "Reels" };
+const money = (cents: number) => (cents / 100).toFixed(2).replace(".", ",");
+
+function Area({ label, name, value, rows = 4 }: { label: string; name: string; value: string[] | string; rows?: number }) {
+  return (
+    <Field label={label}>
+      <textarea name={name} rows={rows} defaultValue={Array.isArray(value) ? value.join("\n") : value} className={inputCls} />
+    </Field>
+  );
+}
+function Input({ label, name, value }: { label: string; name: string; value: string | number }) {
+  return <Field label={label}><input name={name} defaultValue={value} className={inputCls} /></Field>;
+}
+
+function GoogleFields({ spec }: { spec: unknown }) {
+  const s = googleSpecSchema.parse(spec);
+  const empty = { name: "", keywords: [], negatives: [], finalUrl: "", path1: "", path2: "", headlines: [], descriptions: [] };
+  const groups = [...s.adGroups, empty];
+  return (
+    <>
+      <div className="grid gap-3 md:grid-cols-3">
+        <Input label="Localizações (IDs de geo target; Brasil costuma ser 2076, confira)" name="geo" value={s.geoTargetIds.join(", ")} />
+        <Input label="Idioma (ID; 1014 = português)" name="language" value={s.languageId} />
+        <Input label="CPC máximo (R$)" name="cpc" value={s.cpcBidCents ? money(s.cpcBidCents) : ""} />
+      </div>
+      <label className="flex gap-2 text-sm"><input type="checkbox" name="partners" defaultChecked={s.searchPartners} /> Incluir parceiros de pesquisa do Google</label>
+      <Area label="Negativas da campanha (uma por linha)" name="negatives" value={s.negatives} />
+      <input type="hidden" name="groups" value={groups.length} />
+      {groups.map((g, i) => (
+        <fieldset key={i} className="space-y-3 rounded-md border border-stone-200 p-3">
+          <legend className="px-1 text-sm font-medium">{i < s.adGroups.length ? `Grupo ${i + 1}` : "Novo grupo (opcional)"}</legend>
+          <Input label="Nome do grupo (apague tudo para remover)" name={`g${i}_name`} value={g.name} />
+          <div className="grid gap-3 md:grid-cols-2">
+            <Area label={'Palavras-chave: [exata], "frase", ampla'} name={`g${i}_keywords`} value={g.keywords} />
+            <Area label="Negativas do grupo" name={`g${i}_negatives`} value={g.negatives} />
+            <Area label="Títulos (3 a 15, até 30 caracteres)" name={`g${i}_headlines`} value={g.headlines} rows={6} />
+            <Area label="Descrições (2 a 4, até 90 caracteres)" name={`g${i}_descriptions`} value={g.descriptions} rows={6} />
+          </div>
+          <Input label="Destino (URL https)" name={`g${i}_url`} value={g.finalUrl} />
+          <div className="grid gap-3 md:grid-cols-2">
+            <Input label="Caminho 1 (até 15)" name={`g${i}_path1`} value={g.path1} />
+            <Input label="Caminho 2 (até 15)" name={`g${i}_path2`} value={g.path2} />
+          </div>
+        </fieldset>
+      ))}
+      <p className="text-xs text-stone-600">Sugestões de palavras: {SUGGESTED_KEYWORDS.join("; ")}.</p>
+    </>
+  );
+}
+
+function InstagramFields({ spec }: { spec: unknown }) {
+  const s = instagramSpecSchema.parse(spec);
+  return (
+    <>
+      <Field label="Destino">
+        <select name="destination" defaultValue={s.destination} className={inputCls}>
+          <option value="website">Site</option>
+          <option value="whatsapp">WhatsApp (bloqueado para publicação)</option>
+        </select>
+      </Field>
+      <p className="text-xs text-stone-600">{WHATSAPP_BLOCK_REASON}</p>
+      <Input label="URL do site (https)" name="linkUrl" value={s.linkUrl} />
+      <Area label="Texto principal" name="primaryText" value={s.primaryText} />
+      <Input label="Título" name="headline" value={s.headline} />
+      <div className="grid gap-3 md:grid-cols-2">
+        <Input label="Hash da imagem na conta de anúncios" name="imageHash" value={s.imageHash} />
+        <Input label="ou URL https da imagem" name="imageUrl" value={s.imageUrl} />
+      </div>
+      <div className="grid gap-3 md:grid-cols-3">
+        <Input label="Países (siglas)" name="countries" value={s.countries.join(", ")} />
+        <Input label="Idade mínima" name="ageMin" value={s.ageMin} />
+        <Input label="Idade máxima" name="ageMax" value={s.ageMax} />
+      </div>
+      <fieldset className="text-sm">
+        <legend className="mb-1 text-stone-700">Posições (somente Instagram; posicionamento automático não é permitido)</legend>
+        <div className="flex gap-4">
+          {ALLOWED_POSITIONS.map((p) => (
+            <label key={p} className="flex gap-1">
+              <input type="checkbox" name="positions" value={p} defaultChecked={s.instagram_positions.includes(p)} /> {POSITION[p]}
+            </label>
+          ))}
+        </div>
+      </fieldset>
+    </>
+  );
+}
+
+export default async function Page({ params, searchParams }: {
+  params: Promise<{ id: string }>; searchParams: Promise<{ ok?: string; erro?: string }>;
+}) {
+  const { id } = await params;
+  const sp = await searchParams;
+  const { supabase, workspace, role } = await requireContext(["owner", "commercial_manager", "media"]);
+  const { data } = await supabase.from("campaigns").select("*").eq("workspace_id", workspace.id).eq("id", id).maybeSingle();
+  if (!data) notFound();
+  const c = data as CampaignRow;
+  const [connections, changes] = await Promise.all([
+    supabase.from("connections").select("id,display_name,status").eq("workspace_id", workspace.id)
+      .eq("provider", c.channel === "google_search" ? "google_ads" : "instagram_ads").order("display_name"),
+    supabase.from("campaign_changes").select("id,change,created_at").eq("workspace_id", workspace.id)
+      .eq("campaign_id", id).order("created_at", { ascending: false }).limit(20),
+  ]);
+  const problems = validateCampaign(c);
+  const editable = (role === "owner" || role === "media") && !c.external_id && c.status !== "publishing";
+  const approved = approvalValid(c);
+  const hidden = <input type="hidden" name="id" value={c.id} />;
+  return (
+    <>
+      <PageHeader title={c.name} hint={`${CHANNEL[c.channel]} · ${brl(c.daily_budget_cents)} por dia`}>
+        <Link className={ghostCls} href="/anuncios">Voltar</Link>
+      </PageHeader>
+      <Flash params={sp} />
+      <div className="space-y-4">
+        <Card title="Situação">
+          <p className="flex flex-wrap gap-2">
+            <Badge tone={c.status === "error" ? "bad" : "neutral"}>{STATUS[c.status]}</Badge>
+            <Badge tone={approved ? "good" : "warn"}>{approved ? `Verba aprovada em ${date(c.approved_at, workspace.timezone)}` : "Sem aprovação de verba válida"}</Badge>
+            {!flag("ALLOW_LIVE_ADS") && <Badge tone="warn">Simulação</Badge>}
+          </p>
+          {c.last_error && <p className="mt-2 text-sm text-red-900">{c.last_error}</p>}
+          {c.external_id && <p className="mt-2 text-sm">ID na plataforma: {c.external_id}. Ativação e alterações são feitas no gerenciador da plataforma.</p>}
+          {!!problems.length && <ul className="mt-2 list-disc pl-5 text-sm text-amber-900">{problems.map((p) => <li key={p}>{p}</li>)}</ul>}
+          <div className="mt-3 flex flex-wrap gap-2">
+            {role === "owner" && !c.external_id && !approved && !problems.length && (
+              <form action={approveBudget}>
+                {hidden}<input type="hidden" name="hash" value={specHash(c)} />
+                <button className={buttonCls}>Aprovar verba de {brl(c.daily_budget_cents)} por dia</button>
+              </form>
+            )}
+            {role === "owner" && !c.external_id && (
+              <form action={publish}>
+                {hidden}<button className={buttonCls}>{flag("ALLOW_LIVE_ADS") ? "Criar na plataforma (pausada)" : "Simular publicação"}</button>
+              </form>
+            )}
+            {(role === "owner" || role === "media") && (
+              <form action={duplicateCampaign}>{hidden}<button className={ghostCls}>Duplicar</button></form>
+            )}
+          </div>
+        </Card>
+        <Card title="Conteúdo">
+          <form action={saveCampaign}>
+            {hidden}
+            <fieldset disabled={!editable} className="space-y-3">
+              <div className="grid gap-3 md:grid-cols-3">
+                <Input label="Nome" name="name" value={c.name} />
+                <Input label="Orçamento diário (R$)" name="budget" value={money(Number(c.daily_budget_cents))} />
+                <Field label="Conta de anúncios">
+                  <select name="connection" defaultValue={c.connection_id ?? ""} className={inputCls}>
+                    <option value="">Nenhuma</option>
+                    {connections.data?.map((x) => <option key={x.id} value={x.id}>{x.display_name}</option>)}
+                  </select>
+                </Field>
+              </div>
+              {c.channel === "google_search" ? <GoogleFields spec={c.spec} /> : <InstagramFields spec={c.spec} />}
+              {editable && <button className={buttonCls}>Salvar rascunho</button>}
+            </fieldset>
+          </form>
+        </Card>
+        <Card title="Histórico">
+          {changes.data?.length ? (
+            <ul className="space-y-1 text-sm">
+              {changes.data.map((h) => {
+                const change = h.change as { type?: string; blockers?: string[]; message?: string };
+                return (
+                  <li key={h.id}>
+                    {date(h.created_at, workspace.timezone)} · {HISTORY[change.type ?? ""] ?? change.type}
+                    {change.message ? `: ${change.message}` : ""}{change.blockers ? `: ${change.blockers.join(" ")}` : ""}
+                  </li>
+                );
+              })}
+            </ul>
+          ) : <p className="text-sm text-stone-600">Sem alterações registradas.</p>}
+        </Card>
+      </div>
+    </>
+  );
+}
+
+const HISTORY: Record<string, string> = {
+  created: "Rascunho criado", edited: "Editada", budget_approved: "Verba aprovada", duplicated: "Criada por duplicação",
+  simulation: "Simulação (nada enviado)", published_paused: "Criada pausada na plataforma", publish_error: "Erro ao publicar",
+};
