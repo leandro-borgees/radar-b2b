@@ -4,6 +4,7 @@ import { sha256 } from "@/lib/crypto";
 import { today } from "@/lib/format";
 import { createOpportunity, upsertCompany, upsertContact } from "@/modules/crm/service";
 import { MB, readUpload, storagePath, type Upload } from "@/modules/sales/files";
+import { startSequence } from "@/modules/whatsapp/sequences";
 import { publishedProduct } from "./data";
 import { checkAgainstPublished, quoteSchema, type QuoteInput } from "./form";
 import { parseOrigin } from "./origin";
@@ -88,7 +89,7 @@ export async function submitQuote(db: SupabaseClient, fields: Record<string, str
     }
   }
   try {
-    await linkToCrm(db, ws.id, row.id, input, origin, product?.name ?? null);
+    await linkToCrm(db, ws.id, row.id, input, origin, product?.name ?? null, fields.whatsapp_consent === "on");
   } catch (e) {
     console.error("CRM da cotação", row.id, e instanceof Error ? e.message : e);
   }
@@ -96,7 +97,7 @@ export async function submitQuote(db: SupabaseClient, fields: Record<string, str
 }
 
 async function linkToCrm(db: SupabaseClient, workspaceId: string, requestId: string, input: QuoteInput,
-  origin: ReturnType<typeof parseOrigin>, productName: string | null) {
+  origin: ReturnType<typeof parseOrigin>, productName: string | null, consent: boolean) {
   const document = input.document || null;
   const company = input.company || document
     ? await upsertCompany(db, workspaceId, { name: input.company || input.name, document })
@@ -112,4 +113,12 @@ async function linkToCrm(db: SupabaseClient, workspaceId: string, requestId: str
   if (opportunity.blocked) return;
   await db.from("quote_requests").update({ opportunity_id: opportunity.id }).eq("workspace_id", workspaceId).eq("id", requestId);
   await db.from("attachments").update({ opportunity_id: opportunity.id }).eq("workspace_id", workspaceId).eq("quote_request_id", requestId);
+  if (!consent) return;
+  // Consentimento do próprio cliente vale para avisos deste pedido, não para ofertas, e não reverte descadastro.
+  await db.from("contacts").update({
+    whatsapp_permission: "transactional", permission_source: "formulário do site", permission_at: new Date().toISOString(),
+  }).eq("workspace_id", workspaceId).eq("id", contact.id).eq("whatsapp_permission", "unknown");
+  await startSequence(db, workspaceId, {
+    contactId: contact.id, opportunityId: opportunity.id, automationKind: "briefing_ack", dedupeKey: `briefing:${requestId}`,
+  });
 }

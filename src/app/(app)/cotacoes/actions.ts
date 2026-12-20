@@ -1,4 +1,6 @@
 "use server";
+import { adminClient } from "@/lib/supabase/admin";
+import { startSequence } from "@/modules/whatsapp/sequences";
 import { redirect } from "next/navigation";
 import { requireContext } from "@/lib/auth";
 import { newToken, sha256 } from "@/lib/crypto";
@@ -128,6 +130,18 @@ export async function newVersion(form: FormData) {
   done(back, "Nova versão criada como rascunho.");
 }
 
+/** Agenda o acompanhamento; o envio revalida permissão, janela e horários. */
+async function followUp(workspaceId: string, quoteId: string) {
+  const admin = adminClient();
+  const { data } = await admin.from("quotes").select("opportunity_id, opportunities!inner(contact_id)")
+    .eq("workspace_id", workspaceId).eq("id", quoteId).single();
+  const contactId = (data?.opportunities as unknown as { contact_id: string | null } | null)?.contact_id;
+  if (!data || !contactId) return;
+  await startSequence(admin, workspaceId, {
+    contactId, opportunityId: data.opportunity_id, automationKind: "proposal_followup", dedupeKey: `proposal:${quoteId}`,
+  });
+}
+
 export type LinkState = { url?: string; error?: string };
 
 /** O token aparece uma única vez, na resposta; o banco guarda só o hash. */
@@ -138,7 +152,9 @@ export async function createProposalLink(_: LinkState, form: FormData): Promise<
     workspace_id: workspace.id, quote_id: text(form, "quote_id"), token_hash: sha256(token),
     expires_at: new Date(Date.now() + 15 * 86400_000).toISOString(),
   });
-  return error ? { error: error.message } : { url: `${appUrl()}/p/${token}` };
+  if (error) return { error: error.message };
+  await followUp(workspace.id, text(form, "quote_id")).catch((e: Error) => console.error("acompanhamento da proposta", e.message));
+  return { url: `${appUrl()}/p/${token}` };
 }
 
 export async function revokeLink(form: FormData) {

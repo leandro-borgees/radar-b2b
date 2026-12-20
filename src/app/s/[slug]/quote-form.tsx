@@ -78,6 +78,10 @@ export function QuoteForm(props: {
         </L>
       ))}
       <div className="sm:col-span-2"><L label="O que você precisa?"><textarea className={input} name="description" rows={4} maxLength={2000} /></L></div>
+      <label className="flex gap-2 text-sm sm:col-span-2">
+        <input type="checkbox" name="whatsapp_consent" />
+        Aceito receber pelo WhatsApp mensagens sobre este pedido. Posso cancelar respondendo SAIR.
+      </label>
       <L label="CPF ou CNPJ (opcional)"><input className={input} name="document" inputMode="numeric" /></L>
       <L label="Anexo (opcional, PNG/JPG/WEBP/PDF até 8 MB)"><input className={input} name="attachment" type="file" accept="image/png,image/jpeg,image/webp,application/pdf" /></L>
       {error && <p role="alert" className="bg-red-100 p-3 text-red-900 sm:col-span-2">{error}</p>}

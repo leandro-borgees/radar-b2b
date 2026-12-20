@@ -1,4 +1,5 @@
 "use server";
+import { adminClient } from "@/lib/supabase/admin";
 import { resolveTxt } from "node:dns/promises";
 import { redirect } from "next/navigation";
 import { requireContext } from "@/lib/auth";
@@ -72,7 +73,8 @@ export async function verifyDomain(form: FormData) {
   if (!domain) fail("/site", "Domínio não encontrado.");
   const records = await resolveTxt(txtName(domain!.host)).catch(() => [] as string[][]);
   if (!txtMatches(records, domain!.verification_token)) fail("/site", "Registro TXT ainda não encontrado. A propagação pode levar algumas horas.");
-  await must(supabase.from("domains").update({ verified_at: new Date().toISOString() })
+  // Só o servidor grava a verificação; o acesso do usuário já foi conferido pela leitura acima.
+  await must(adminClient().from("domains").update({ verified_at: new Date().toISOString() })
     .eq("workspace_id", workspace.id).eq("id", domain!.id).select("id"), "/site");
   done("/site", "Domínio verificado.");
 }
