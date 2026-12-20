@@ -25,6 +25,7 @@ export function ImportForm({ events }: { events: { id: string; name: string; edi
           <input type="hidden" name="items" value={JSON.stringify(state.items)} />
           <EventPicker events={events} />
           <Field label="Link de evidência para linhas sem link"><input className={inputCls} type="url" name="evidence_url" /></Field>
+          <label className="flex gap-2 text-sm"><input type="checkbox" name="official_list" /> Este arquivo é a lista oficial de expositores do evento</label>
           <button className={buttonCls}>Confirmar importação</button>
         </form>
       )}

@@ -59,6 +59,13 @@ export async function saveSource(form: FormData) {
       }
     } catch (e) { problem = e instanceof Error ? e.message : "Configuração inválida."; }
   }
+  for (const key of ["startsOn", "endsOn"] as const) {
+    const value = config.event?.[key];
+    if (!value) continue;
+    const iso = isoDate(value);
+    if (iso) config.event![key] = iso;
+    else problem ||= `Data inválida em event.${key}. Use AAAA-MM-DD.`;
+  }
   if (problem) fail(back, problem);
 
   const row = {
@@ -192,7 +199,8 @@ export async function confirmImport(form: FormData) {
   const stats = emptyStats();
   const event = await eventFrom(s, form, back, stats);
   const fallback = httpUrl(text(form, "evidence_url"));
-  await ingestExhibitors(s, event, parsed.data!.map((x) => ({ ...x, evidenceUrl: httpUrl(x.evidenceUrl) ?? fallback })), stats);
+  await ingestExhibitors(s, event, parsed.data!.map((x) => ({ ...x, evidenceUrl: httpUrl(x.evidenceUrl) ?? fallback })), stats,
+    form.get("official_list") === "on");
   done(`/radar/eventos/${event.id}`, summary(stats));
 }
 

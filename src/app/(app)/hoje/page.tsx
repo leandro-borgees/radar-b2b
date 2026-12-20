@@ -35,10 +35,12 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ q
   const { data, error } = await query;
   if (error) throw new Error(error.message);
   const rows = (data as unknown as Row[]).slice(0, SIZE);
+  // Sem linhas, as consultas com .in() vazio não são necessárias.
+  const none = Promise.resolve({ data: [], error: null });
   const [parts, drafts, blocked] = await Promise.all([
-    supabase.from("participations").select("company_id,event_id,evidence_url,verified_at").eq("workspace_id", workspace.id)
+    !rows.length ? none : supabase.from("participations").select("company_id,event_id,evidence_url,verified_at").eq("workspace_id", workspace.id)
       .in("company_id", rows.map((r) => r.company_id)).in("event_id", rows.map((r) => r.event_id)),
-    supabase.from("activities").select("opportunity_id,body").eq("workspace_id", workspace.id).eq("kind", "draft")
+    !rows.length ? none : supabase.from("activities").select("opportunity_id,body").eq("workspace_id", workspace.id).eq("kind", "draft")
       .in("opportunity_id", rows.map((r) => r.id)).order("occurred_at", { ascending: false }),
     Promise.all(rows.map(async (r) => !r.needs_triage && (await isProtected(supabase, workspace.id, r.company_id)))),
   ]);

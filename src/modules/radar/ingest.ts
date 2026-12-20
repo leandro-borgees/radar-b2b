@@ -152,7 +152,7 @@ async function ingestExhibitor(s: Scope, event: EventRow, x: ExhibitorInput, can
   await addParticipation(s, event, id, name, x, stats);
 }
 
-export async function ingestExhibitors(s: Scope, event: EventRow, list: ExhibitorInput[], stats: Stats) {
+export async function ingestExhibitors(s: Scope, event: EventRow, list: ExhibitorInput[], stats: Stats, officialList = false) {
   if (!list.length) return stats;
   const candidates = await loadCandidates(s);
   for (const x of list) {
@@ -160,13 +160,13 @@ export async function ingestExhibitors(s: Scope, event: EventRow, list: Exhibito
     try { await ingestExhibitor(s, event, x, candidates, stats); }
     catch (e) { stats.errors++; stats.first_error ||= (e instanceof Error ? e.message : String(e)).slice(0, 200); }
   }
-  // Só registra "publicada" quando há itens; lista vazia nunca rebaixa nem apaga participações.
-  check(await s.db.from("events").update({ list_status: "published", verified_at: new Date().toISOString() })
+  // Um link avulso não prova lista oficial; lista vazia nunca rebaixa nem apaga participações.
+  if (officialList) check(await s.db.from("events").update({ list_status: "published", verified_at: new Date().toISOString() })
     .eq("workspace_id", s.workspaceId).eq("id", event.id));
   return stats;
 }
 
-export async function ingest(s: Scope, data: Collected, target?: EventInput): Promise<Stats> {
+export async function ingest(s: Scope, data: Collected, target?: EventInput, officialList = false): Promise<Stats> {
   const stats = emptyStats();
   for (const e of data.events) {
     try { await upsertEvent(s, e, stats); }
@@ -174,7 +174,7 @@ export async function ingest(s: Scope, data: Collected, target?: EventInput): Pr
   }
   if (data.exhibitors.length) {
     if (!target?.name) throw new Error("Informe na fonte o evento ao qual a lista pertence.");
-    await ingestExhibitors(s, await upsertEvent(s, target, stats), data.exhibitors, stats);
+    await ingestExhibitors(s, await upsertEvent(s, target, stats), data.exhibitors, stats, officialList);
   }
   return stats;
 }

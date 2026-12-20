@@ -3,7 +3,7 @@ import { adequacy, approachBy } from "@/modules/radar/deadline";
 import { parseCsv, parseXlsx, rowsToExhibitors } from "@/modules/radar/csv";
 import { fetchAllowed } from "@/modules/radar/collect";
 import { eventKeys, matchCompany, type Candidate } from "@/modules/radar/match";
-import { checkUrl, guardedLookup, isBlockedIp, safeFetch, type Transport } from "@/modules/radar/net";
+import { BlockedError, checkUrl, guardedLookup, isBlockedIp, safeFetch, type Transport } from "@/modules/radar/net";
 import { parseIcal, parseJson, parseList, parseRss, parseSource } from "@/modules/radar/parsers";
 import { parseRobots } from "@/modules/radar/robots";
 
@@ -45,9 +45,11 @@ describe("robots e bloqueios", () => {
     expect(r.delay).toBe(5);
     expect(parseRobots("User-agent: *\nDisallow: /\nUser-agent: RadarB2B\nDisallow: /x").allows("/y")).toBe(true);
   });
-  it("não coleta o que o robots proíbe nem insiste em 403/429", async () => {
+  it("não coleta o que o robots proíbe e separa bloqueio definitivo de falha passageira", async () => {
     await expect(fetchAllowed("https://example.com/lista", site("User-agent: *\nDisallow: /lista"))).rejects.toThrow(/robots/);
-    await expect(fetchAllowed("https://example.com/lista", site("", 429))).rejects.toThrow(/recusou/);
+    await expect(fetchAllowed("https://example.com/lista", site("", 403))).rejects.toBeInstanceOf(BlockedError);
+    for (const status of [429, 503])
+      await expect(fetchAllowed("https://example.com/lista", site("", status))).rejects.not.toBeInstanceOf(BlockedError);
     await expect(fetchAllowed("https://example.com/lista", site(""))).resolves.toMatchObject({ text: "ok" });
   });
 });

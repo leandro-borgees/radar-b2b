@@ -15,7 +15,9 @@ export async function fetchAllowed(url: string, transport?: Transport) {
     if (!robots) {
       const r = await safeFetch(`${hop.origin}/robots.txt`, { maxBytes: 500_000, timeoutMs: 10_000, transport });
       // 401/403 ou erro do servidor: sem permissão clara. Outros 4xx: não há robots.
-      if (r.status === 401 || r.status === 403 || r.status >= 500) throw new BlockedError(`robots.txt indisponível (HTTP ${r.status}).`);
+      if (r.status === 401 || r.status === 403) throw new BlockedError(`robots.txt indisponível (HTTP ${r.status}).`);
+      // Falha passageira: não coleta agora, tenta na próxima agenda.
+      if (r.status === 429 || r.status >= 500) throw new Error(`robots.txt indisponível (HTTP ${r.status}).`);
       robots = parseRobots(r.status === 200 ? decodeBody(r.body) : "");
       cache.set(hop.origin, robots);
       // Crawl-delay entre o robots.txt e a página (teto de 10 s).
@@ -24,7 +26,7 @@ export async function fetchAllowed(url: string, transport?: Transport) {
     if (!robots.allows(hop.pathname + hop.search)) throw new BlockedError("O robots.txt do site não permite esta coleta.");
   };
   const res = await safeFetch(url, { beforeHop, transport });
-  if ([401, 403, 407, 429, 451].includes(res.status)) throw new BlockedError(`O site recusou o acesso (HTTP ${res.status}).`);
+  if ([401, 403, 407, 451].includes(res.status)) throw new BlockedError(`O site recusou o acesso (HTTP ${res.status}).`);
   if (res.status !== 200) throw new Error(`Resposta HTTP ${res.status}.`);
   return { url: res.url, text: decodeBody(res.body, String(res.headers["content-type"] ?? "")) };
 }
@@ -55,6 +57,8 @@ export async function runSource(db: SupabaseClient, workspaceId: string, sourceI
   };
   const inHours = (h: number) => new Date(Date.now() + h * 3_600_000).toISOString();
 
+  // Falha do site fica registrada e espera a próxima agenda; só falha nossa (banco) volta à fila.
+  let saving = false;
   try {
     const config = source.config as SourceConfig;
     const page = await fetchAllowed(source.url);
@@ -65,8 +69,9 @@ export async function runSource(db: SupabaseClient, workspaceId: string, sourceI
       throw new Error("Nenhum item encontrado: confira os seletores. Isso não indica ausência de participantes.");
     }
     const ws = source.workspaces as unknown as { timezone: string; commercial_rules: Record<string, unknown> };
+    saving = true;
     const stats = await ingest({ db, workspaceId, sourceId, ownerId, timezone: ws.timezone, rules: ws.commercial_rules },
-      data, config.event);
+      data, config.event, source.kind === "public_list");
     const message = stats.errors ? `${stats.errors} item(ns) com erro: ${stats.first_error}` : null;
     await finish(message ? "error" : "ok", stats, message,
       { health: message ? "error" : "ok", next_run_at: inHours(source.frequency_hours) });
@@ -82,6 +87,7 @@ export async function runSource(db: SupabaseClient, workspaceId: string, sourceI
     const previous = (failures.data ?? []).slice(1).findIndex((r) => r.status !== "error");
     const streak = 1 + (previous < 0 ? (failures.data ?? []).length - 1 : previous);
     await finish("error", {}, message, { health: "error", next_run_at: inHours(Math.min(168, 2 ** streak)) });
-    throw new Error(message);
+    if (saving) throw new Error(message);
+    return { status: "error", message };
   }
 }
