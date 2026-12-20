@@ -21,9 +21,12 @@ export default async function Page({ searchParams }: { searchParams: Promise<Rec
       <PageHeader title="Empresas" hint="Cadastro comercial da operação">
         <div className="flex flex-wrap gap-2">
           <Link className={ghostCls} href="/empresas/contatos">Contatos</Link>
-          {role !== "sales" && <>
-            <a className={ghostCls} href="/empresas/exportar?tipo=empresas">Exportar empresas</a>
-            <a className={ghostCls} href="/empresas/exportar?tipo=contatos">Exportar contatos</a></>}
+          {role !== "sales" && (
+            <form action="/empresas/exportar" className="flex flex-wrap gap-2">
+              <button className={ghostCls} name="tipo" value="empresas">Exportar empresas</button>
+              <button className={ghostCls} name="tipo" value="contatos">Exportar contatos</button>
+            </form>
+          )}
         </div>
       </PageHeader>
       <Flash params={sp} />
