@@ -171,6 +171,6 @@ Levantamento feito pela leitura do código, das migrações e dos documentos do 
   - Não há backup nem rollback de migração no repositório.
   - Não há configuração de hospedagem; o worker depende de `.env.local` e de `tsx`.
   - Não há teste do worker, nem de navegador.
-- **Banco:** migrações 0001 a 0006 aplicadas em 2026-12-20. Teste integrado (`scripts/e2e.ts`, dados descartáveis): 189 de 189 verificações, sem resíduo. Provedores externos não foram testados ao vivo.
+- **Banco:** migrações 0001 a 0006 aplicadas em 2026-12-20. Teste integrado (`scripts/e2e.ts`, dados descartáveis): 189 de 189 verificações, sem resíduo. Navegação conferida no navegador em 1024 px e 375 px com usuário descartável. Provedores externos não foram testados ao vivo.
 - **Nada foi verificado ao vivo** com WhatsApp, Google Ads, Meta, OpenAI, DNS ou Supabase. Nenhuma publicação de anúncio ou envio de mensagem foi feito. As flags `ALLOW_LIVE_*` estão no padrão `false` no modelo de ambiente.
 - **Pendências de provedor** estão em `docs/anuncios.md` (oito itens não confirmados) e em `docs/integracoes.md` (developer token do Google Ads, que a própria documentação do repositório marca como descontinuado em 09/09/2026).
