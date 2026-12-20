@@ -1,6 +1,5 @@
 /** Execução de uma fonte: permissão, limite, robots.txt, busca, leitura e log em source_runs. */
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { backoffSeconds } from "@/lib/jobs";
 import { ingest, type Stats } from "./ingest";
 import { BlockedError, decodeBody, safeFetch, type Transport } from "./net";
 import { parseSource, type SourceConfig } from "./parsers";
@@ -19,6 +18,8 @@ export async function fetchAllowed(url: string, transport?: Transport) {
       if (r.status === 401 || r.status === 403 || r.status >= 500) throw new BlockedError(`robots.txt indisponível (HTTP ${r.status}).`);
       robots = parseRobots(r.status === 200 ? decodeBody(r.body) : "");
       cache.set(hop.origin, robots);
+      // Crawl-delay entre o robots.txt e a página (teto de 10 s).
+      if (robots.delay) await new Promise((done) => setTimeout(done, Math.min(robots!.delay!, 10) * 1000));
     }
     if (!robots.allows(hop.pathname + hop.search)) throw new BlockedError("O robots.txt do site não permite esta coleta.");
   };
@@ -80,7 +81,7 @@ export async function runSource(db: SupabaseClient, workspaceId: string, sourceI
       .order("started_at", { ascending: false }).limit(6);
     const previous = (failures.data ?? []).slice(1).findIndex((r) => r.status !== "error");
     const streak = 1 + (previous < 0 ? (failures.data ?? []).length - 1 : previous);
-    await finish("error", {}, message, { health: "error", next_run_at: inHours(backoffSeconds(streak + 6) / 3600) });
+    await finish("error", {}, message, { health: "error", next_run_at: inHours(Math.min(168, 2 ** streak)) });
     throw new Error(message);
   }
 }

@@ -52,11 +52,11 @@ export function parseJson(text: string, config: SourceConfig, base?: string): Co
 }
 
 export function parseRss(text: string, base?: string): EventInput[] {
-  const blocks = text.match(/<(item|entry)[\s>][\s\S]*?<\/\1>/g) ?? [];
+  const blocks = text.match(/<(item|entry)[\s>][\s\S]*?(?:<\/\1>|$)/g) ?? [];
   return blocks.slice(0, MAX_ITEMS).flatMap((block) => {
     const tag = (name: string) => {
       const raw = new RegExp(`<${name}(?:\\s[^>]*)?>([\\s\\S]*?)</${name}>`).exec(block)?.[1] ?? "";
-      const cdata = /<!\[CDATA\[([\s\S]*?)\]\]>/.exec(raw);
+      const cdata = /<!\[CDATA\[([\s\S]*?)(?:\]\]>|$)/.exec(raw);
       return (cdata ? cdata[1] : decodeEntities(raw)).trim();
     };
     const name = str(tag("title"));
