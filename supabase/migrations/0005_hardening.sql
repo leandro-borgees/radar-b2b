@@ -1,5 +1,4 @@
--- 0005: endurecimento pedido pelas frentes (revisado pelo diretor)
--- Frente CRM. NÃO APLICADO e não testado: revisar antes. Leva ao banco regras que hoje só existem no app
+-- 0005: endurecimento pedido pelas frentes, revisado pelo diretor e aplicado em 2026-12-20.
 -- (o RLS atual permite que um vendedor as contorne chamando a API diretamente).
 
 -- 1. Remover etapa não pode apagar oportunidades. NO ACTION ainda permite excluir o workspace inteiro.
@@ -51,7 +50,6 @@ begin
   return new;
 end $$;
 create trigger guard_opt_out before update on public.contacts for each row execute function private.guard_opt_out();
--- Pendente (frente de anúncios). NÃO aplicado. Endurecimento; o código funciona sem ele.
 -- 1) Aprovação também cai ao trocar conta ou nome (hoje o app recalcula o hash na publicação).
 -- 2) Usuário autenticado não altera o ID externo nem a configuração efetiva.
 create function private.guard_campaign_ads() returns trigger language plpgsql set search_path = '' as $$
@@ -71,7 +69,6 @@ create trigger guard_campaign_ads before update on public.campaigns
 
 -- 3) Um evento de conversão por oportunidade e tipo, mesmo entre provedores.
 create unique index conversion_events_one_per_kind on public.conversion_events (workspace_id, opportunity_id, kind);
--- Pendências da frente de vendas. NÃO aplicado. Revisar antes de virar migração.
 
 -- 1. Aprovação de margem e custos não podem depender só da aplicação (hoje um vendedor
 --    consegue, pela API REST, limpar needs_margin_approval ou editar custos publicados).

@@ -1,8 +1,10 @@
 /**
  * Cria a operação oficial Geobrindes (só configuração, sem dados fictícios) e,
  * opcionalmente, convida o proprietário: npm run bootstrap -- --owner email
- * O convite envia e-mail pelo Supabase; a pessoa define a própria senha.
+ * O comando imprime o link de convite; a pessoa define a própria senha nele.
  */
+import { newToken, sha256 } from "@/lib/crypto";
+import { appUrl } from "@/lib/env";
 import { adminClient } from "@/lib/supabase/admin";
 import { DEFAULT_STAGES } from "@/modules/crm/types";
 
@@ -19,11 +21,15 @@ async function main() {
     must(await db.from("funnel_stages").insert(DEFAULT_STAGES.map((s, i) => ({ ...s, position: i + 1, workspace_id: ws.id }))).select("id"));
     must(await db.from("partners").insert({ workspace_id: ws.id, name: "Print Show" }).select("id"));
   }
-  const email = process.argv[process.argv.indexOf("--owner") + 1];
+  const email = process.argv[process.argv.indexOf("--owner") + 1]?.trim().toLowerCase();
   if (process.argv.includes("--owner") && email) {
-    const { data, error } = await db.auth.admin.inviteUserByEmail(email);
-    if (error) throw new Error(error.message);
-    must(await db.from("memberships").upsert({ workspace_id: ws.id, user_id: data.user.id, role: "owner" }, { onConflict: "workspace_id,user_id" }).select("id"));
+    // Convite do próprio app: a pessoa define a senha em /convite/[token]. Nenhum e-mail é enviado aqui.
+    const token = newToken();
+    must(await db.from("invites").insert({
+      workspace_id: ws.id, email, role: "owner", token_hash: sha256(token),
+      expires_at: new Date(Date.now() + 7 * 86_400_000).toISOString(),
+    }).select("id"));
+    console.log(`Abra este link em até 7 dias (não compartilhe): ${appUrl()}/convite/${token}`);
   }
   console.log(`Workspace Geobrindes pronto: ${ws.id}`);
 }
