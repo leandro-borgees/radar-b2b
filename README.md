@@ -118,8 +118,6 @@ Fluxo previsto pelo código:
 
 1. `npm run bootstrap -- --owner <email>` (com `.env.local` configurado).
 2. O script cria a organização e a operação de slug `geobrindes`, as etapas padrão do funil e o parceiro "Print Show". Esses valores estão fixos em `scripts/bootstrap.ts`. Se a operação já existir, esta etapa é pulada.
-3. Com `--owner`, o script chama `auth.admin.inviteUserByEmail(email)`. O Supabase envia o e-mail de convite e cria o usuário. Em seguida, grava o vínculo `owner` na tabela `memberships`.
-4. Se o e-mail já estiver cadastrado, `inviteUserByEmail` retorna erro e o script para antes de criar o vínculo (leitura do código, não testado).
 
 3. O comando imprime um link `/convite/[token]`, válido por 7 dias. Abra-o e defina a senha. Nenhum e-mail é enviado pelo script.
 
