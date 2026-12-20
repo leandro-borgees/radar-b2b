@@ -1,0 +1,87 @@
+"use client";
+import { useState } from "react";
+import type { CustomField, Variant } from "@/modules/site/form";
+import { readTracking } from "./tracking";
+
+const input = "w-full border-2 border-stone-900 bg-white px-3 py-3 text-base";
+function L({ label, children }: { label: string; children: React.ReactNode }) {
+  return <label className="block"><span className="mb-1 block text-sm font-semibold">{label}</span>{children}</label>;
+}
+
+export function QuoteForm(props: {
+  slug: string; idempotencyKey: string; product?: string; page?: string; variants?: Variant[]; fields?: CustomField[]; minQuantity?: number;
+}) {
+  const [sending, setSending] = useState(false);
+  const [error, setError] = useState("");
+  const [sent, setSent] = useState<{ protocol: string; ref: string; whatsapp: string | null } | null>(null);
+
+  async function submit(e: React.FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    setSending(true);
+    setError("");
+    const body = new FormData(e.currentTarget);
+    for (const [k, v] of Object.entries(readTracking())) body.set(k, v);
+    try {
+      const res = await fetch("/api/public/quote", { method: "POST", body });
+      const data = await res.json();
+      if (res.ok) setSent(data);
+      else setError(data.error);
+    } catch {
+      setError("Não foi possível enviar. Verifique a conexão e tente de novo.");
+    }
+    setSending(false);
+  }
+
+  if (sent) {
+    const text = `Olá! Enviei o pedido de cotação ${sent.protocol} pelo site. Ref: ${sent.ref}`;
+    return (
+      <div role="status" className="border-2 border-stone-900 bg-white p-5">
+        <p className="text-sm">Pedido registrado. Seu protocolo:</p>
+        <p className="my-2 font-mono text-3xl font-bold">{sent.protocol}</p>
+        {sent.whatsapp ? (
+          <a className="mt-3 block bg-emerald-800 px-4 py-3 text-center font-semibold text-white" target="_blank" rel="noopener noreferrer"
+            href={`https://wa.me/${sent.whatsapp}?text=${encodeURIComponent(text)}`}
+            onClick={() => {
+              const body = new FormData();
+              body.set("ref", sent.ref);
+              void fetch("/api/public/whatsapp-click", { method: "POST", body, keepalive: true });
+            }}>Continuar pelo WhatsApp</a>
+        ) : <p className="text-sm">Vamos retornar pelo WhatsApp informado.</p>}
+      </div>
+    );
+  }
+  return (
+    <form onSubmit={submit} className="grid gap-4 sm:grid-cols-2">
+      <input type="hidden" name="slug" value={props.slug} />
+      <input type="hidden" name="idempotency_key" value={props.idempotencyKey} />
+      {props.product && <input type="hidden" name="product" value={props.product} />}
+      {props.page && <input type="hidden" name="page" value={props.page} />}
+      <div aria-hidden="true" className="absolute -left-[9999px]"><input name="website" tabIndex={-1} autoComplete="off" /></div>
+      <L label="Nome"><input className={input} name="name" required minLength={2} autoComplete="name" /></L>
+      <L label="Empresa"><input className={input} name="company" autoComplete="organization" /></L>
+      <L label="WhatsApp com DDD"><input className={input} name="phone" type="tel" required autoComplete="tel" /></L>
+      <L label="Quantidade (deixe vazio se não souber)">
+        <input className={input} name="quantity" type="number" min={1} inputMode="numeric" placeholder={props.minQuantity && props.minQuantity > 1 ? `mínimo ${props.minQuantity}` : ""} />
+      </L>
+      <L label="Cidade ou CEP"><input className={input} name="city" autoComplete="postal-code" /></L>
+      <L label="Prazo (deixe vazio se indefinido)"><input className={input} name="needed_by" type="date" /></L>
+      {!!props.variants?.length && (
+        <L label="Variação">
+          <select className={input} name="variant"><option value="">Ainda não sei</option>{props.variants.map((v) => <option key={v.name}>{v.name}</option>)}</select>
+        </L>
+      )}
+      {props.fields?.map((f) => (
+        <L key={f.key} label={f.required ? f.label : `${f.label} (opcional)`}>
+          {f.type === "select"
+            ? <select className={input} name={`cf_${f.key}`} required={f.required}><option value="">Escolha</option>{f.options.map((o) => <option key={o}>{o}</option>)}</select>
+            : <input className={input} name={`cf_${f.key}`} required={f.required} inputMode={f.type === "number" ? "decimal" : "text"} />}
+        </L>
+      ))}
+      <div className="sm:col-span-2"><L label="O que você precisa?"><textarea className={input} name="description" rows={4} maxLength={2000} /></L></div>
+      <L label="CPF ou CNPJ (opcional)"><input className={input} name="document" inputMode="numeric" /></L>
+      <L label="Anexo (opcional, PNG/JPG/WEBP/PDF até 8 MB)"><input className={input} name="attachment" type="file" accept="image/png,image/jpeg,image/webp,application/pdf" /></L>
+      {error && <p role="alert" className="bg-red-100 p-3 text-red-900 sm:col-span-2">{error}</p>}
+      <button disabled={sending} className="bg-[var(--brand)] px-4 py-4 text-lg font-bold text-white disabled:opacity-60 sm:col-span-2">{sending ? "Enviando..." : "Enviar pedido"}</button>
+    </form>
+  );
+}

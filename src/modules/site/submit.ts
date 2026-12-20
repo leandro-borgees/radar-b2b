@@ -1,0 +1,115 @@
+import { randomInt } from "node:crypto";
+import type { SupabaseClient } from "@supabase/supabase-js";
+import { sha256 } from "@/lib/crypto";
+import { today } from "@/lib/format";
+import { createOpportunity, upsertCompany, upsertContact } from "@/modules/crm/service";
+import { MB, readUpload, storagePath, type Upload } from "@/modules/sales/files";
+import { publishedProduct } from "./data";
+import { checkAgainstPublished, quoteSchema, type QuoteInput } from "./form";
+import { parseOrigin } from "./origin";
+
+export const PUBLIC_UPLOAD_LIMIT = 8 * MB;
+export type Submitted = { protocol: string; ref: string; whatsapp: string | null } | { error: string; status: number };
+
+const protocolFor = (timezone: string) =>
+  `${today(timezone).replace(/-/g, "").slice(2)}-${String(randomInt(1_000_000)).padStart(6, "0")}`;
+
+/** Grava o pedido e só depois liga ao CRM: falha no CRM não perde a cotação. */
+export async function submitQuote(db: SupabaseClient, fields: Record<string, string>, file: File | null): Promise<Submitted> {
+  const parsed = quoteSchema.safeParse(fields);
+  if (!parsed.success) return { error: parsed.error.issues[0].message, status: 400 };
+  const input = parsed.data;
+  const { data: ws } = await db.from("workspaces").select("id,brand,timezone").eq("slug", input.slug).maybeSingle();
+  if (!ws) return { error: "Site não encontrado.", status: 404 };
+  const whatsapp = String((ws.brand as Record<string, string>)?.whatsapp ?? "") || null;
+
+  const replay = async () => {
+    const { data } = await db.from("quote_requests").select("protocol,public_ref")
+      .eq("workspace_id", ws.id).eq("idempotency_key", input.idempotency_key).maybeSingle();
+    return data;
+  };
+  const previous = await replay();
+  if (previous) return { protocol: previous.protocol, ref: previous.public_ref, whatsapp };
+
+  const { data: allowed, error: limitError } = await db.rpc("hit_rate_limit",
+    { p_bucket: `quote-phone:${ws.id}:${sha256(input.phone)}`, p_max: 5, p_window_seconds: 3600 });
+  if (limitError) throw new Error(limitError.message);
+  if (!allowed) return { error: "Muitos pedidos seguidos. Tente novamente mais tarde.", status: 429 };
+
+  if (input.needed_by && input.needed_by < today(ws.timezone)) return { error: "O prazo não pode estar no passado.", status: 400 };
+  const product = input.product ? await publishedProduct(ws.id, input.product) : null;
+  if (input.product && !product) return { error: "Este produto não está mais disponível.", status: 400 };
+  if (input.page) {
+    const { data: page } = await db.from("landing_pages").select("id").eq("workspace_id", ws.id)
+      .eq("slug", input.page).eq("published", true).maybeSingle();
+    if (!page) return { error: "Esta página não está mais disponível.", status: 400 };
+  }
+  const custom = Object.fromEntries(Object.entries(fields).filter(([k]) => k.startsWith("cf_")).map(([k, v]) => [k.slice(3), v]));
+  const extra = checkAgainstPublished(product, input.variant, custom);
+  if ("error" in extra) return { error: extra.error, status: 400 };
+
+  let upload: Upload | null = null;
+  if (file?.size) {
+    const read = await readUpload(file, PUBLIC_UPLOAD_LIMIT);
+    if ("error" in read) return { error: read.error, status: 400 };
+    upload = read;
+  }
+
+  const origin = parseOrigin(fields);
+  const description = [input.description, ...extra, input.page ? `Página: ${input.page}` : ""].filter(Boolean).join("\n") || null;
+  let row: { id: string; protocol: string; public_ref: string } | null = null;
+  for (let attempt = 0; !row && attempt < 5; attempt++) {
+    const { data, error } = await db.from("quote_requests").insert({
+      workspace_id: ws.id, protocol: protocolFor(ws.timezone), idempotency_key: input.idempotency_key,
+      product_id: product?.id ?? null, name: input.name, company_name: input.company || null, phone: input.phone,
+      quantity: input.quantity ? Number(input.quantity) : null, city: input.city || null,
+      needed_by: input.needed_by || null, description, document: input.document || null, origin,
+    }).select("id,protocol,public_ref").single();
+    if (data) row = data;
+    else if (error.code !== "23505") throw new Error(error.message);
+    else {
+      // Envio repetido em paralelo devolve o mesmo pedido; colisão de protocolo tenta outro.
+      const same = await replay();
+      if (same) return { protocol: same.protocol, ref: same.public_ref, whatsapp };
+    }
+  }
+  if (!row) throw new Error("Não foi possível gerar o protocolo.");
+
+  if (upload) {
+    const path = storagePath(ws.id, "quote-requests", row.id, upload.mime);
+    const { error } = await db.storage.from("private-files").upload(path, upload.bytes, { contentType: upload.mime });
+    if (error) console.error("anexo da cotação", row.id, error.message);
+    else {
+      const saved = await db.from("attachments").insert({
+        workspace_id: ws.id, quote_request_id: row.id, storage_path: path, file_name: upload.name,
+        mime_type: upload.mime, size_bytes: upload.size,
+      });
+      if (saved.error) console.error("anexo da cotação", row.id, saved.error.message);
+    }
+  }
+  try {
+    await linkToCrm(db, ws.id, row.id, input, origin, product?.name ?? null);
+  } catch (e) {
+    console.error("CRM da cotação", row.id, e instanceof Error ? e.message : e);
+  }
+  return { protocol: row.protocol, ref: row.public_ref, whatsapp };
+}
+
+async function linkToCrm(db: SupabaseClient, workspaceId: string, requestId: string, input: QuoteInput,
+  origin: ReturnType<typeof parseOrigin>, productName: string | null) {
+  const document = input.document || null;
+  const company = input.company || document
+    ? await upsertCompany(db, workspaceId, { name: input.company || input.name, document })
+    : null;
+  const contact = await upsertContact(db, workspaceId,
+    { name: input.name, phone: input.phone, companyId: company?.id ?? null, source: "site" });
+  const opportunity = await createOpportunity(db, workspaceId, {
+    title: `Cotação: ${productName ?? "brindes para evento"} (${input.company || input.name})`,
+    signal: "quote_received", signalReason: "Pedido de cotação enviado pelo site", signalQuality: "high",
+    companyId: company?.id ?? null, contactId: contact.id, origin,
+    desiredDelivery: input.needed_by || null, dedupeKey: `quote:${requestId}`, inbound: true,
+  });
+  if (opportunity.blocked) return;
+  await db.from("quote_requests").update({ opportunity_id: opportunity.id }).eq("workspace_id", workspaceId).eq("id", requestId);
+  await db.from("attachments").update({ opportunity_id: opportunity.id }).eq("workspace_id", workspaceId).eq("quote_request_id", requestId);
+}

@@ -1,0 +1,151 @@
+import Link from "next/link";
+import { notFound } from "next/navigation";
+import { Badge, buttonCls, Card, Field, Flash, ghostCls, inputCls, PageHeader, Table } from "@/components/ui";
+import { requireContext } from "@/lib/auth";
+import { brl, date } from "@/lib/format";
+import { COMMERCIAL } from "@/lib/roles";
+import { ENTRY_LABEL } from "@/modules/production/finance";
+import { COST_FIELDS, publicItems } from "@/modules/sales/pricing";
+import { addEntry, approveMargin, createOrder, createProposalLink, newVersion, publishVersion, revokeLink, saveDraft } from "../actions";
+import { LinkButton } from "../link-button";
+
+const reais = (cents: number | undefined) => (cents ? (cents / 100).toFixed(2).replace(".", ",") : "");
+
+export default async function Quote({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ ok?: string; erro?: string }> }) {
+  const { supabase, workspace, role } = await requireContext([...COMMERCIAL, "finance"]);
+  const { id } = await params;
+  const { data: quote } = await supabase.from("quotes").select("id,number,billed_by,opportunities(title)").eq("workspace_id", workspace.id).eq("id", id).maybeSingle();
+  if (!quote) notFound();
+  const [{ data: versions }, { data: links }, { data: arts }, { data: entries }, { data: partners }] = await Promise.all([
+    supabase.from("quote_versions").select("*").eq("workspace_id", workspace.id).eq("quote_id", id).order("version", { ascending: false }),
+    supabase.from("proposal_links").select("id,created_at,expires_at,revoked_at").eq("workspace_id", workspace.id).eq("quote_id", id).order("created_at", { ascending: false }),
+    supabase.from("art_versions").select("id,version,status").eq("workspace_id", workspace.id).eq("quote_id", id).order("version", { ascending: false }),
+    supabase.from("finance_entries").select("id,kind,amount_cents,occurred_on,note").eq("workspace_id", workspace.id).eq("quote_id", id).order("occurred_on"),
+    supabase.from("partners").select("id,name").eq("workspace_id", workspace.id).order("name"),
+  ]);
+  const current = versions?.[0];
+  if (!current) notFound();
+  const ids = versions!.map((v) => v.id);
+  const [{ data: costs }, { data: decisions }, { data: orders }] = await Promise.all([
+    supabase.from("quote_version_costs").select("*").eq("workspace_id", workspace.id).eq("quote_version_id", current.id).maybeSingle(),
+    supabase.from("proposal_decisions").select("quote_version_id,decision,decided_by_name,comment,decided_at").eq("workspace_id", workspace.id).in("quote_version_id", ids),
+    supabase.from("production_orders").select("id,status").eq("workspace_id", workspace.id).in("quote_version_id", ids),
+  ]);
+  const manager = role === "owner" || role === "commercial_manager";
+  const sales = role !== "finance";
+  const draft = current.status === "draft" && sales;
+  const items = publicItems(current.items);
+  const rows = draft ? items.length + 3 : items.length;
+  const activeOrder = orders?.find((o) => o.status !== "cancelled");
+  const approved = versions!.some((v) => v.status === "approved") && arts?.some((a) => a.status === "approved");
+  const hidden = <><input type="hidden" name="quote_id" value={id} /><input type="hidden" name="version_id" value={current.id} /></>;
+
+  return (
+    <>
+      <PageHeader title={`Orçamento ${quote.number}`} hint={`${(quote.opportunities as unknown as { title: string } | null)?.title ?? ""}. Faturamento: ${quote.billed_by}`}>
+        <Badge tone={current.status === "approved" ? "good" : "neutral"}>Versão {current.version}</Badge>
+      </PageHeader>
+      <Flash params={await searchParams} />
+      <div className="grid gap-4">
+        <Card title={draft ? "Rascunho" : "Versão vigente"}>
+          {/* key recarrega os valores padrão quando muda a versão */}
+          <form key={current.id} action={saveDraft} className="space-y-4">
+            {hidden}<input type="hidden" name="rows" value={rows} />
+            <fieldset disabled={!draft} className="space-y-4">
+              {Array.from({ length: rows }, (_, i) => (
+                <div key={i} className="grid gap-2 border-b border-stone-100 pb-2 sm:grid-cols-6">
+                  <input className={`${inputCls} sm:col-span-2`} name={`item_desc_${i}`} defaultValue={items[i]?.description} placeholder="Item" aria-label={`Item ${i + 1}`} />
+                  <input className={inputCls} name={`item_variant_${i}`} defaultValue={items[i]?.variant} placeholder="Variante" aria-label="Variante" />
+                  <input className={inputCls} name={`item_engraving_${i}`} defaultValue={items[i]?.engraving} placeholder="Gravação" aria-label="Gravação" />
+                  <input className={inputCls} name={`item_qty_${i}`} defaultValue={items[i]?.quantity} type="number" min={1} placeholder="Qtd." aria-label="Quantidade" />
+                  <input className={inputCls} name={`item_price_${i}`} defaultValue={reais(items[i]?.unit_price_cents)} inputMode="decimal" placeholder="Preço unit." aria-label="Preço unitário" />
+                </div>
+              ))}
+              <div className="grid gap-3 sm:grid-cols-4">
+                <Field label="Frete cobrado"><input className={inputCls} name="freight" defaultValue={reais(current.freight_cents)} inputMode="decimal" /></Field>
+                <Field label="Desconto"><input className={inputCls} name="discount" defaultValue={reais(current.discount_cents)} inputMode="decimal" /></Field>
+                <Field label="Validade"><input className={inputCls} type="date" name="valid_until" defaultValue={current.valid_until} required /></Field>
+                <Field label="Previsão de entrega"><input className={inputCls} type="date" name="delivery_estimate" defaultValue={current.delivery_estimate ?? ""} /></Field>
+              </div>
+              <Field label="Escopo e condições (o cliente vê)"><textarea className={inputCls} name="scope" rows={3} defaultValue={current.scope ?? ""} /></Field>
+              <p className="text-sm font-medium">Custos totais (internos, o cliente não vê)</p>
+              <div className="grid gap-3 sm:grid-cols-5">
+                {COST_FIELDS.map(([k, label]) => <Field key={k} label={label}><input className={inputCls} name={k} defaultValue={reais(costs?.[k])} inputMode="decimal" /></Field>)}
+              </div>
+            </fieldset>
+            <p className="text-sm">Total: <strong>{brl(current.total_cents)}</strong>{costs && <> · Margem: {(costs.margin_bps / 100).toFixed(1)}% (mínimo {((workspace.commercial_rules.min_margin_bps ?? 0) / 100).toFixed(1)}%)</>}
+              {current.needs_margin_approval && <> <Badge tone={current.margin_approved_by ? "good" : "warn"}>{current.margin_approved_by ? "Margem aprovada" : "Exige aprovação de margem"}</Badge></>}</p>
+            {draft && <button className={buttonCls}>Salvar rascunho</button>}
+          </form>
+          {draft && (
+            <div className="mt-3 flex flex-wrap items-center gap-3 border-t border-stone-200 pt-3">
+              {manager && current.needs_margin_approval && !current.margin_approved_by && <form action={approveMargin}>{hidden}<button className={ghostCls}>Aprovar margem</button></form>}
+              <form action={publishVersion} className="flex flex-wrap items-center gap-3">
+                {hidden}
+                <label className="text-sm"><input type="checkbox" name="supply_confirmed" required /> Confirmei insumo, personalização e prazo</label>
+                <button className={buttonCls}>Publicar versão salva</button>
+              </form>
+            </div>
+          )}
+          {!draft && sales && current.status !== "draft" && <form action={newVersion} className="mt-3">{hidden}<button className={ghostCls}>Alterar (criar nova versão)</button></form>}
+        </Card>
+
+        <Card title="Versões e respostas">
+          <ul className="space-y-1 text-sm">
+            {versions!.map((v) => {
+              const d = decisions?.find((x) => x.quote_version_id === v.id);
+              return <li key={v.id}>v{v.version}: {brl(v.total_cents)}, {v.status}{d && ` · ${d.decided_by_name} em ${date(d.decided_at, workspace.timezone)}${d.comment ? `: ${d.comment}` : ""}`}</li>;
+            })}
+          </ul>
+        </Card>
+
+        {sales && (
+          <Card title="Link da proposta">
+            {versions!.some((v) => v.published_at) ? <LinkButton action={createProposalLink} hidden={{ quote_id: id }} label="Gerar link (15 dias)" /> : <p className="text-sm">Publique uma versão primeiro.</p>}
+            <ul className="mt-3 space-y-2 text-sm">
+              {links?.map((l) => (
+                <li key={l.id} className="flex flex-wrap items-center gap-2">
+                  Criado em {date(l.created_at, workspace.timezone)}, expira em {date(l.expires_at, workspace.timezone)}
+                  {l.revoked_at ? <Badge tone="bad">Revogado</Badge> : <form action={revokeLink}><input type="hidden" name="quote_id" value={id} /><input type="hidden" name="id" value={l.id} /><button className={ghostCls}>Revogar</button></form>}
+                </li>
+              ))}
+            </ul>
+          </Card>
+        )}
+
+        <Card title="Arte e produção">
+          <p className="text-sm">{arts?.[0] ? `Arte v${arts[0].version}: ${arts[0].status}` : "Sem arte."} {sales && <Link className="underline" href={`/artes/${id}`}>Gerenciar arte</Link>}</p>
+          {activeOrder ? <Link className="underline" href={`/producao/${activeOrder.id}`}>Ver ordem de produção</Link>
+            : manager && approved ? (
+              <form action={createOrder} className="mt-3 grid gap-3 sm:grid-cols-2">
+                <input type="hidden" name="quote_id" value={id} />
+                <Field label="Parceiro fabricante"><select className={inputCls} name="partner_id"><option value="">Produção própria</option>{partners?.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</select></Field>
+                <Field label="Prazo"><input className={inputCls} type="date" name="due_on" /></Field>
+                <Field label="Entrega (o parceiro vê)"><input className={inputCls} name="delivery" /></Field>
+                <Field label="Instruções (o parceiro vê)"><input className={inputCls} name="instructions" /></Field>
+                <button className={buttonCls}>Criar ordem de produção</button>
+              </form>
+            ) : <p className="text-sm text-stone-600">A ordem é criada pela gestão após proposta e arte aprovadas.</p>}
+        </Card>
+
+        {(manager || role === "finance") && (
+          <Card title="Financeiro">
+            <Table head={["Data", "Tipo", "Valor", "Observação"]}>
+              {entries?.map((e) => <tr key={e.id}><td>{date(e.occurred_on)}</td><td>{ENTRY_LABEL[e.kind as keyof typeof ENTRY_LABEL]}</td><td>{brl(e.amount_cents)}</td><td>{e.note}</td></tr>)}
+            </Table>
+            {(role === "owner" || role === "finance") && (
+              <form action={addEntry} className="mt-3 flex flex-wrap gap-2">
+                <input type="hidden" name="quote_id" value={id} />
+                <select className={`${inputCls} max-w-48`} name="kind" aria-label="Tipo">{Object.entries(ENTRY_LABEL).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select>
+                <input className={`${inputCls} max-w-40`} name="amount" required inputMode="decimal" placeholder="Valor" aria-label="Valor" />
+                <input className={`${inputCls} max-w-40`} name="occurred_on" type="date" aria-label="Data" />
+                <input className={`${inputCls} max-w-xs`} name="note" placeholder="Observação" aria-label="Observação" />
+                <button className={buttonCls}>Lançar</button>
+              </form>
+            )}
+          </Card>
+        )}
+      </div>
+    </>
+  );
+}
