@@ -33,7 +33,7 @@ export async function describeItem(db: SupabaseClient, admin: SupabaseClient, ws
  * Duplica a cotação como NOVA oportunidade e NOVO orçamento (v1 em rascunho), para não
  * superar a versão da venda já fechada. Custos não são copiados: precisam ser conferidos.
  */
-export async function duplicateQuote(db: SupabaseClient, ws: string, versionId: string, tz: string) {
+export async function duplicateQuote(db: SupabaseClient, ws: string, companyId: string, versionId: string, tz: string) {
   const check = (e: { message: string } | null) => { if (e) throw new Error(e.message); };
   const { data: v, error } = await db.from("quote_versions")
     .select("id,quote_id,status,items,freight_cents,discount_cents,total_cents,scope").eq("workspace_id", ws).eq("id", versionId).single();
@@ -43,6 +43,8 @@ export async function duplicateQuote(db: SupabaseClient, ws: string, versionId: 
   check(qe);
   const { data: src, error: oe } = await db.from("opportunities").select("title,company_id,contact_id").eq("workspace_id", ws).eq("id", quote!.opportunity_id).single();
   check(oe);
+  // A versão precisa ser da empresa cuja elegibilidade foi conferida.
+  if (src!.company_id !== companyId) throw new Error("Cotação de outro cliente.");
   const opp = await createOpportunity(db, ws, {
     title: `Recompra: ${src!.title}`.slice(0, 200), signal: "observed_participation",
     signalReason: `Reativação de cliente: cotação nº ${quote!.number} duplicada (não é interesse confirmado).`,

@@ -24,9 +24,8 @@ describe("mascaramento", () => {
 const deps = (over: Partial<AiDeps> = {}): AiDeps => ({
   apiKey: "k", model: "m", limit: 100000, used: async () => 0, record: vi.fn(async () => {}), fetch: vi.fn(), ...over,
 });
-const reply = (content: unknown[], status = "completed") => vi.fn(async (_url: unknown, _init?: RequestInit) =>
+const reply = (content: unknown[], status = "completed") => vi.fn<typeof fetch>(async () =>
   new Response(JSON.stringify({ status, usage: { total_tokens: 42 }, output: [{ type: "message", content }] })));
-const as = (f: ReturnType<typeof reply>) => f as unknown as typeof fetch;
 
 describe("cliente de IA", () => {
   it("sem chave ou acima do limite não chama a rede", async () => {
@@ -37,7 +36,7 @@ describe("cliente de IA", () => {
   });
   it("envia mascarado, sem armazenar, e registra o uso", async () => {
     const f = reply([{ type: "output_text", text: '{"suggestions":[{"product_id":"1","reason":"a"},{"product_id":"x","reason":"b"}]}' }]);
-    const d = deps({ fetch: as(f) });
+    const d = deps({ fetch: f });
     const r = await runTask(d, "products", "ligar 11999998888", [{ id: "1", name: "Caneca", min_quantity: 1 }]);
     expect(r).toMatchObject({ source: "ai", output: { suggestions: [{ product_id: "1" }] } });
     const body = JSON.parse(String(f.mock.calls[0][1]!.body));
@@ -45,10 +44,11 @@ describe("cliente de IA", () => {
     expect(body.input).not.toContain("99999");
     expect(body.text.format).toMatchObject({ type: "json_schema", strict: true });
     expect(body.text.format.schema.additionalProperties).toBe(false);
+    expect(body.text.format.schema.properties.suggestions.items.additionalProperties).toBe(false);
     expect(d.record).toHaveBeenCalledWith("products", 42);
   });
   it("recusa ou resposta incompleta cai nas regras", async () => {
     for (const f of [reply([{ type: "refusal", refusal: "não" }]), reply([], "incomplete")])
-      expect((await runTask(deps({ fetch: as(f) }), "summary", "oi")).source).toBe("rules");
+      expect((await runTask(deps({ fetch: f }), "summary", "oi")).source).toBe("rules");
   });
 });

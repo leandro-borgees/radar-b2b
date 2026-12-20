@@ -36,7 +36,7 @@ export async function duplicate(form: FormData) {
     if (!item) throw new Error("Sem histórico.");
     const info = await describeItem(supabase, adminClient(), workspace.id, item);
     if (!info.manual) throw new Error(info.why ?? "Abordagem bloqueada.");
-    await duplicateQuote(supabase, workspace.id, uuid(text(form, "version")), workspace.timezone);
+    await duplicateQuote(supabase, workspace.id, companyId, uuid(text(form, "version")), workspace.timezone);
   } catch (e) { problem = message(e); }
   if (problem) fail(path, problem);
   done(path, "Nova cotação criada em rascunho. Confira preço, estoque, prazo e validade em Cotações.");
