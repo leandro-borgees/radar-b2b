@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { formRefusal } from "@/modules/site/public-request";
 import { checkAgainstPublished, parseCustomFields, quoteSchema, validDocument } from "@/modules/site/form";
 import { frameAncestors, normalizeHost, rewritePath, sameOrigin, txtMatches } from "@/modules/site/hosts";
 import { parseOrigin } from "@/modules/site/origin";
@@ -49,5 +50,17 @@ describe("formulário público", () => {
     expect(checkAgainstPublished(product, "Azul", { "cor-da-tampa": "Preta" })).toEqual(["Variação: Azul", "Cor da tampa: Preta"]);
     expect(checkAgainstPublished(product, "Verde", {})).toHaveProperty("error");
     expect(checkAgainstPublished(product, "", {})).toHaveProperty("error");
+  });
+});
+
+describe("recusa em formulário HTML", () => {
+  const token = "a".repeat(32);
+  const refusal = (referer?: string) => formRefusal(
+    new Request("https://x.com/api/public/proposal", { headers: referer ? { referer } : {} }), "p",
+    Response.json({ error: "Muitas tentativas." }, { status: 429 }));
+  it("volta para a página do link e nunca para fora", async () => {
+    expect((await refusal(`https://x.com/p/${token}`)).headers.get("location")).toBe(`/p/${token}?erro=Muitas%20tentativas.`);
+    expect((await refusal("https://mal.com/outra")).status).toBe(429);
+    expect((await refusal()).status).toBe(429);
   });
 });

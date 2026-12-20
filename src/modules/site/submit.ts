@@ -1,5 +1,6 @@
 import { randomInt } from "node:crypto";
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { sha256 } from "@/lib/crypto";
 import { today } from "@/lib/format";
 import { createOpportunity, upsertCompany, upsertContact } from "@/modules/crm/service";
 import { MB, readUpload, storagePath, type Upload } from "@/modules/sales/files";
@@ -7,7 +8,7 @@ import { publishedProduct } from "./data";
 import { checkAgainstPublished, quoteSchema, type QuoteInput } from "./form";
 import { parseOrigin } from "./origin";
 
-export const PUBLIC_UPLOAD_LIMIT = 10 * MB;
+export const PUBLIC_UPLOAD_LIMIT = 8 * MB;
 export type Submitted = { protocol: string; ref: string; whatsapp: string | null } | { error: string; status: number };
 
 const protocolFor = (timezone: string) =>
@@ -31,7 +32,7 @@ export async function submitQuote(db: SupabaseClient, fields: Record<string, str
   if (previous) return { protocol: previous.protocol, ref: previous.public_ref, whatsapp };
 
   const { data: allowed, error: limitError } = await db.rpc("hit_rate_limit",
-    { p_bucket: `quote-phone:${ws.id}:${input.phone}`, p_max: 5, p_window_seconds: 3600 });
+    { p_bucket: `quote-phone:${ws.id}:${sha256(input.phone)}`, p_max: 5, p_window_seconds: 3600 });
   if (limitError) throw new Error(limitError.message);
   if (!allowed) return { error: "Muitos pedidos seguidos. Tente novamente mais tarde.", status: 429 };
 

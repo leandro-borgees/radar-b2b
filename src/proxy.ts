@@ -1,8 +1,12 @@
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
 import { publishableKey, supabaseUrl } from "@/lib/env";
+import { siteProxy } from "@/modules/site/proxy";
 
 export async function proxy(request: NextRequest) {
+  // Site público e domínio próprio saem antes da sessão.
+  const site = await siteProxy(request);
+  if (site) return site;
   let response = NextResponse.next({ request });
   const supabase = createServerClient(supabaseUrl(), publishableKey(), {
     cookies: {
@@ -15,7 +19,9 @@ export async function proxy(request: NextRequest) {
     },
   });
   await supabase.auth.getUser();
+  // Páginas de aprovação não podem ser emolduradas por terceiros.
+  if (/^\/(p|arte)\//.test(request.nextUrl.pathname)) response.headers.set("Content-Security-Policy", "frame-ancestors 'none'");
   return response;
 }
 
-export const config = { matcher: ["/((?!_next/static|_next/image|favicon.ico|api/webhooks|s/).*)"] };
+export const config = { matcher: ["/((?!_next/static|_next/image|favicon.ico|api/webhooks).*)"] };

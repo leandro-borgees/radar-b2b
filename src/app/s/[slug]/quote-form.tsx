@@ -79,7 +79,7 @@ export function QuoteForm(props: {
       ))}
       <div className="sm:col-span-2"><L label="O que você precisa?"><textarea className={input} name="description" rows={4} maxLength={2000} /></L></div>
       <L label="CPF ou CNPJ (opcional)"><input className={input} name="document" inputMode="numeric" /></L>
-      <L label="Anexo (opcional, PNG/JPG/WEBP/PDF até 10 MB)"><input className={input} name="attachment" type="file" accept="image/png,image/jpeg,image/webp,application/pdf" /></L>
+      <L label="Anexo (opcional, PNG/JPG/WEBP/PDF até 8 MB)"><input className={input} name="attachment" type="file" accept="image/png,image/jpeg,image/webp,application/pdf" /></L>
       {error && <p role="alert" className="bg-red-100 p-3 text-red-900 sm:col-span-2">{error}</p>}
       <button disabled={sending} className="bg-[var(--brand)] px-4 py-4 text-lg font-bold text-white disabled:opacity-60 sm:col-span-2">{sending ? "Enviando..." : "Enviar pedido"}</button>
     </form>

@@ -17,3 +17,11 @@ export async function guard(request: Request, db: SupabaseClient, bucket: string
 
 export const textFields = (form: FormData) =>
   Object.fromEntries([...form.entries()].filter((e): e is [string, string] => typeof e[1] === "string"));
+
+/** Volta à página do link (tirada do Referer do próprio site) com a mensagem do bloqueio. */
+export async function formRefusal(request: Request, page: "p" | "arte", blocked: Response) {
+  const path = URL.parse(request.headers.get("referer") ?? "")?.pathname ?? "";
+  if (!new RegExp(`^/${page}/[A-Za-z0-9_-]{32}$`).test(path)) return blocked;
+  const { error } = (await blocked.json()) as { error: string };
+  return new Response(null, { status: 303, headers: { Location: `${path}?erro=${encodeURIComponent(error)}` } });
+}

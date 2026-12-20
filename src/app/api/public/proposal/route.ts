@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { sha256 } from "@/lib/crypto";
 import { adminClient } from "@/lib/supabase/admin";
-import { guard, reply, textFields } from "@/modules/site/public-request";
+import { formRefusal, guard, reply, textFields } from "@/modules/site/public-request";
 
 const schema = z.object({
   token: z.string().regex(/^[A-Za-z0-9_-]{32}$/),
@@ -19,7 +19,7 @@ const MESSAGES: Record<string, string> = {
 export async function POST(request: Request) {
   const db = adminClient();
   const blocked = await guard(request, db, "proposal", 15);
-  if (blocked) return blocked;
+  if (blocked) return formRefusal(request, "p", blocked);
   const parsed = schema.safeParse(textFields(await request.formData()));
   if (!parsed.success) return reply({ error: "Dados inválidos." }, 400);
   const { token, version, decision, name, comment } = parsed.data;

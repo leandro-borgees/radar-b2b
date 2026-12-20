@@ -5,7 +5,7 @@ import { brl, date } from "@/lib/format";
 import { adminClient } from "@/lib/supabase/admin";
 import { PUBLIC_VERSION_COLUMNS, publicItems } from "@/modules/sales/pricing";
 
-export const metadata = { title: "Proposta", robots: { index: false, follow: false }, referrer: "no-referrer" as const };
+export const metadata = { title: "Proposta", robots: { index: false, follow: false }, referrer: "same-origin" as const };
 
 const input = "w-full border border-stone-400 bg-white px-3 py-2";
 

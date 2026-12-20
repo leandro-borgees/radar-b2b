@@ -36,5 +36,7 @@ export async function siteProxy(request: NextRequest): Promise<NextResponse | nu
   if (!slug) return null;
   const response = NextResponse.next({ request: { headers } });
   const { data: ws } = await adminClient().from("workspaces").select("id").eq("slug", slug).maybeSingle();
-  return ws ? embedHeader(response, ws.id) : response;
+  if (ws) return embedHeader(response, ws.id);
+  response.headers.set("Content-Security-Policy", frameAncestors([]));
+  return response;
 }

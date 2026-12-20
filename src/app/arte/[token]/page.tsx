@@ -4,7 +4,7 @@ import { Flash } from "@/components/ui";
 import { sha256 } from "@/lib/crypto";
 import { adminClient } from "@/lib/supabase/admin";
 
-export const metadata = { title: "Aprovação de arte", robots: { index: false, follow: false }, referrer: "no-referrer" as const };
+export const metadata = { title: "Aprovação de arte", robots: { index: false, follow: false }, referrer: "same-origin" as const };
 
 export default async function ArtApproval({ params, searchParams }: { params: Promise<{ token: string }>; searchParams: Promise<{ ok?: string; erro?: string }> }) {
   const { token } = await params;
