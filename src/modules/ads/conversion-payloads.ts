@@ -5,7 +5,7 @@ import { digits } from "./google";
 export type Kind = "qualified_quote" | "sale_won";
 export type Provider = "google" | "meta";
 export type Identifier = { type: "gclid" | "gbraid" | "wbraid" | "ctwa_clid" | "fbc"; value: string };
-export type StoredPayload = { identifier?: Identifier; currency: string; requestId?: string };
+export type StoredPayload = { identifier?: Identifier; currency: string; requestId?: string; attemptedAt?: string };
 
 export const eventId = (workspaceId: string, opportunityId: string, kind: Kind) =>
   `${kind}_${sha256(`${workspaceId}:${opportunityId}:${kind}`).slice(0, 32)}`;

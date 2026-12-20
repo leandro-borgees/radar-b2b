@@ -6,6 +6,7 @@ import { json, ProviderError, type Fetch } from "./http";
 import { metaUrl } from "./meta";
 
 type Row = Event & { id: string; workspace_id: string; provider: Provider; status: string; sent_at: string | null };
+const UNCERTAIN = "Resultado incerto; não reenviado para evitar duplicidade. Confira no Gerenciador de Eventos.";
 const DATA_MANAGER = "https://datamanager.googleapis.com/v1";
 
 async function connectionFor(db: SupabaseClient, workspaceId: string, provider: Provider) {
@@ -31,13 +32,22 @@ export async function sendConversion(db: SupabaseClient, workspaceId: string, id
     return;
   }
   if (row.payload.requestId) return checkGoogleStatus(db, row, f);
+  // A Meta não deduplica mensagens comerciais: tentativa sem resposta clara nunca é reenviada.
+  if (row.payload.attemptedAt) {
+    await patch(db, row, { detail: UNCERTAIN });
+    return;
+  }
   if (!withinWindow(row.provider, row.occurred_at)) {
     await patch(db, row, { status: "skipped", detail: "Fora da janela de envio do provedor." });
     return;
   }
+  const conn = await connectionFor(db, workspaceId, row.provider);
+  if (!conn) {
+    await patch(db, row, { detail: "Aguardando conexão ativa com o provedor.", sent_at: new Date().toISOString() });
+    return;
+  }
+  let attempted = false;
   try {
-    const conn = await connectionFor(db, workspaceId, row.provider);
-    if (!conn) throw new Error("Sem conexão ativa para o provedor.");
     if (row.provider === "google") {
       const actionId = conn.config[row.kind === "sale_won" ? "saleActionId" : "qualifiedActionId"];
       if (!actionId) throw new Error("Configure o ID da ação de conversão na conexão.");
@@ -59,9 +69,12 @@ export async function sendConversion(db: SupabaseClient, workspaceId: string, id
       const dataset = ctwa ? conn.config.whatsappDatasetId : conn.config.datasetId;
       if (!dataset) throw new Error("Configure o ID do conjunto de dados (dataset) na conexão.");
       const event = metaEvent(row, conn.config.wabaId);
+      const token = await metaToken(db, conn);
+      await patch(db, row, { payload: { ...row.payload, attemptedAt: new Date().toISOString() } });
+      attempted = true;
       const res = await json<{ events_received?: number }>(f, metaUrl(`${encodeURIComponent(dataset)}/events`), {
         method: "POST",
-        headers: { authorization: `Bearer ${await metaToken(db, conn)}`, "content-type": "application/json" },
+        headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
         body: JSON.stringify({ data: [event] }),
       });
       if (res.events_received !== 1) throw new Error("A Meta não confirmou o recebimento.");
@@ -76,9 +89,21 @@ export async function sendConversion(db: SupabaseClient, workspaceId: string, id
       await patch(db, row, { status: "rejected", detail: e.message, sent_at: new Date().toISOString() });
       return;
     }
-    await patch(db, row, {
-      detail: (e instanceof Error ? e.message : String(e)).slice(0, 500), sent_at: new Date().toISOString(),
-    });
+    const message = (e instanceof Error ? e.message : String(e)).slice(0, 500);
+    const sent_at = new Date().toISOString();
+    if (e instanceof ProviderError && (e.status === 401 || e.status === 403)) {
+      // Recusado antes de processar: pode ser reenviado depois que a conexão for corrigida.
+      const { error: failed } = await db.from("connections").update({ status: "error", last_error: message })
+        .eq("workspace_id", workspaceId).eq("id", conn.id);
+      if (failed) throw new Error(failed.message);
+      await patch(db, row, { payload: row.payload, detail: message, sent_at });
+      return;
+    }
+    if (attempted) {
+      await patch(db, row, { detail: `${UNCERTAIN} ${message}`.slice(0, 500), sent_at });
+      return;
+    }
+    await patch(db, row, { detail: message, sent_at });
     throw e;
   }
 }

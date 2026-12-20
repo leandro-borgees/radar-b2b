@@ -2,9 +2,24 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Origin } from "@/modules/crm/types";
 import { eventId, route, withinWindow, type Kind } from "./conversion-payloads";
 
-/** CONTRATO (dono: frente de anúncios). Idempotente por oportunidade e tipo. */
-export async function queueConversion(admin: SupabaseClient,
-  input: { workspaceId: string; opportunityId: string; kind: Kind }): Promise<void> {
+type Input = { workspaceId: string; opportunityId: string; kind: Kind };
+
+/**
+ * CONTRATO (dono: frente de anúncios). Idempotente por oportunidade e tipo.
+ * Nunca lança: a mudança de etapa do CRM já foi gravada e não pode falhar aqui.
+ */
+export async function queueConversion(admin: SupabaseClient, input: Input): Promise<void> {
+  try {
+    await register(admin, input);
+  } catch (e) {
+    console.error(JSON.stringify({
+      level: "error", conversion: input.kind, opportunity: input.opportunityId,
+      message: e instanceof Error ? e.message : String(e),
+    }));
+  }
+}
+
+async function register(admin: SupabaseClient, input: Input) {
   const { workspaceId, opportunityId, kind } = input;
   const opp = await admin.from("opportunities").select("attributed_origin, qualified_at, won_at, created_at")
     .eq("workspace_id", workspaceId).eq("id", opportunityId).maybeSingle();
@@ -25,10 +40,12 @@ export async function queueConversion(admin: SupabaseClient,
     const quotes = await admin.from("quotes").select("id").eq("workspace_id", workspaceId).eq("opportunity_id", opportunityId);
     if (quotes.error) throw new Error(quotes.error.message);
     if (quotes.data?.length) {
+      // Só a aprovação mais recente: somar propostas alternativas inflaria o valor.
       const versions = await admin.from("quote_versions").select("total_cents").eq("workspace_id", workspaceId)
-        .in("quote_id", quotes.data.map((q) => q.id)).eq("status", "approved");
+        .in("quote_id", quotes.data.map((q) => q.id)).eq("status", "approved")
+        .order("created_at", { ascending: false }).limit(1);
       if (versions.error) throw new Error(versions.error.message);
-      if (versions.data?.length) value = versions.data.reduce((s, v) => s + Number(v.total_cents), 0);
+      if (versions.data?.length) value = Number(versions.data[0].total_cents);
     }
   }
   const reason = target.reason

@@ -50,6 +50,9 @@ O worker (`npm run worker`) importa métricas (últimos 7 dias, uma vez por dia)
   Origem sem anúncio (manual, evento, importação, site sem clique): nenhuma linha, porque `provider` é obrigatório
   e atribuir um seria inventar. Venda na Meta sem proposta aprovada (sem valor): `skipped`.
   Janela: Meta 7 dias; Google 90 dias. **Aceito não é conversão atribuída.**
+  Valor da venda: proposta aprovada mais recente da oportunidade.
+  Na Meta, tentativa sem resposta clara (timeout, 5xx) fica pendente e **não é reenviada**. 401/403 marcam a
+  conexão com erro e o evento é reenviado depois de corrigida.
 - **Métricas:** API substitui arquivo no mesmo dia; CSV não sobrescreve API; diferença entre total da campanha e
   soma dos anúncios vira linha "não atribuída". No Instagram, só linhas com `publisher_platform=instagram`.
   Termos de pesquisa são consultados na hora, até 100, e não são guardados.
@@ -84,6 +87,8 @@ O worker (`npm run worker`) importa métricas (últimos 7 dias, uma vez por dia)
 
 ## Limitações conhecidas
 
+- O OAuth da Meta não pede `whatsapp_business_manage_events`; o envio por `ctwa_clid` provavelmente falhará por
+  permissão até o app ter esse acesso e o escopo ser acrescentado.
 - Uma falha de rede no meio da publicação na Meta pode deixar objeto pausado órfão; confira o gerenciador.
 - Se o processo cair durante a publicação, o status fica `publishing`: confira a plataforma e duplique a campanha.
 - Com várias contas conectadas do mesmo provedor, a conversão usa a primeira (não há vínculo oportunidade-conta).

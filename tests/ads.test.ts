@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { eventId, googleIngest, metaEvent, route, withinWindow } from "@/modules/ads/conversion-payloads";
+import { encrypt } from "@/lib/crypto";
 import { queueConversion } from "@/modules/ads/conversions";
 import { initialSpec, specFromForm } from "@/modules/ads/form";
 import { publishBlockers, type CampaignRow } from "@/modules/ads/gate";
@@ -188,7 +189,7 @@ describe("conversões", () => {
     const from = (table: string) => {
       let rows = tables[table] ?? [];
       const q: Record<string, unknown> = {
-        select: () => q, order: () => q, limit: () => q,
+        select: () => q, order: () => q, limit: () => q, in: () => q,
         eq: (k: string, v: unknown) => { rows = rows.filter((r) => r[k] === v); return q; },
         maybeSingle: async () => ({ data: rows[0] ?? null, error: null }),
         upsert: async (row: Record<string, unknown>) => { writes.push({ table, op: "upsert", row }); return { error: null }; },
@@ -224,6 +225,39 @@ describe("conversões", () => {
     expect(c.writes[0].row).toMatchObject({ status: "skipped", provider: "meta" });
     expect(c.writes[0].row.detail).toBeTruthy();
   });
+
+  it("nunca lança para o CRM quando o banco falha", async () => {
+    const q: Record<string, unknown> = {
+      select: () => q, eq: () => q, maybeSingle: async () => ({ data: null, error: { message: "fora do ar" } }),
+    };
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    await expect(queueConversion({ from: () => q } as unknown as SupabaseClient, input)).resolves.toBeUndefined();
+    expect(log).toHaveBeenCalledOnce();
+    log.mockRestore();
+  });
+
+  it.each([["erro 500", async () => Response.json({}, { status: 500 })], ["timeout", async () => { throw new Error("timeout"); }]])(
+    "Meta com %s não é reenviado", async (_n, reply) => {
+      vi.stubEnv("ALLOW_LIVE_CONVERSIONS", "true");
+      vi.stubEnv("APP_ENCRYPTION_KEY", Buffer.alloc(32, 1).toString("base64"));
+      const row = {
+        workspace_id: "w", id: "1", status: "pending", provider: "meta", kind: "qualified_quote", event_id: "e",
+        value_cents: null, occurred_at: new Date().toISOString(),
+        payload: { currency: "BRL", identifier: { type: "fbc", value: "fb.1.1.x" } } as Record<string, unknown>,
+      };
+      const { db, writes } = fakeDb({
+        conversion_events: [row],
+        connections: [{ id: "k", workspace_id: "w", provider: "instagram_ads", status: "connected", config: { datasetId: "5" } }],
+        connection_secrets: [{ connection_id: "k", ciphertext: encrypt(JSON.stringify({ access_token: "t" })) }],
+      });
+      const f = vi.fn(reply);
+      await sendConversion(db, "w", "1", f);
+      row.payload = writes[0].row.payload as Record<string, unknown>;
+      expect(row.payload.attemptedAt).toBeTruthy();
+      await sendConversion(db, "w", "1", f);
+      expect(f).toHaveBeenCalledOnce();
+      expect(writes.at(-1)!.row.detail).toContain("não reenviado");
+    });
 
   it("sem ALLOW_LIVE_CONVERSIONS não chama o provedor nem marca aceito", async () => {
     vi.stubEnv("ALLOW_LIVE_CONVERSIONS", "false");

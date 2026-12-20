@@ -21,7 +21,7 @@ export const jobs: ModuleJobs = {
     if (flag("ALLOW_LIVE_CONVERSIONS")) {
       // Os que estão há mais tempo sem tentativa primeiro; no máximo uma por hora.
       const { data, error } = await db.from("conversion_events").select("id, workspace_id")
-        .eq("status", "pending").order("sent_at", { ascending: true, nullsFirst: true }).limit(200);
+        .eq("status", "pending").is("payload->>attemptedAt", null).order("sent_at", { ascending: true, nullsFirst: true }).limit(200);
       if (error) throw new Error(error.message);
       for (const e of data ?? []) {
         await enqueue(db, {
