@@ -1,3 +1,4 @@
+import "server-only";
 import { fail } from "@/lib/flash";
 import type { Role } from "@/lib/roles";
 import { adminClient } from "@/lib/supabase/admin";

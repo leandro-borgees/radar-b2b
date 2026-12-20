@@ -26,7 +26,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ o
                 <Field label="Validade da exceção, em dias (só ao liberar)"><input className={inputCls} type="number" name="days" min={1} max={365} defaultValue={30} /></Field>
                 <div className="flex flex-wrap gap-2">
                   <button className={buttonCls} name="decision" value="release">Liberar atendimento</button>
-                  <button className={ghostCls} name="decision" value="close">Encerrar e encaminhar à parceira</button>
+                  <button className={ghostCls} name="decision" value="close">Encerrar (conta da parceira)</button>
                 </div>
               </form>
             </Card>

@@ -219,5 +219,5 @@ export async function decideTriage(form: FormData) {
   if (problem) fail(path, "Não foi possível encerrar.");
   await clear();
   await audit(ctx, "triage_close", "opportunities", id, { justificativa: justification });
-  done(path, "Pedido encerrado e encaminhado.");
+  done(path, "Pedido encerrado.");
 }

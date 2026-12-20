@@ -1,3 +1,4 @@
+import "server-only";
 import { sha256 } from "@/lib/crypto";
 import type { Role } from "@/lib/roles";
 import { adminClient } from "@/lib/supabase/admin";
