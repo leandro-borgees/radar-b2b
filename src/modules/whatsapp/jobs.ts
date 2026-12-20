@@ -1,3 +1,86 @@
-import type { ModuleJobs } from "@/lib/jobs";
+import type { SupabaseClient } from "@supabase/supabase-js";
+import type { Job, ModuleJobs } from "@/lib/jobs";
+import { TEMPLATE_COLS, checkEligibility, must, type Template } from "./context";
+import { findOrCreateConversation } from "./conversations";
+import { replayStatuses } from "./inbound";
+import { dispatch, queueMessage, renderTemplate } from "./send";
+import { enqueueStep } from "./sequences";
 
-export const jobs: ModuleJobs = { handlers: {} };
+export async function sequenceStep(job: Job, db: SupabaseClient) {
+  const ws = job.workspace_id!;
+  const { sequenceId, step } = job.payload as { sequenceId: string; step: number };
+  const seq = must(await db.from("sequences").select("id, automation_id, contact_id, opportunity_id, step, status")
+    .eq("workspace_id", ws).eq("id", sequenceId).maybeSingle());
+  if (!seq || seq.status !== "active" || seq.step !== step) return;
+  const set = async (patch: Record<string, unknown>) => {
+    must(await db.from("sequences").update(patch).eq("workspace_id", ws).eq("id", sequenceId).eq("status", "active"));
+  };
+  const stop = (reason: string) => set({ status: "stopped", stop_reason: reason, next_at: null });
+  const later = async () => {
+    const at = new Date(Date.now() + 3600_000);
+    await set({ next_at: at.toISOString() });
+    await enqueueStep(db, ws, sequenceId, step, at);
+  };
+
+  const auto = must(await db.from("automations").select("kind, template_id, delay_hours, max_steps, send_from_hour, send_to_hour, enabled")
+    .eq("workspace_id", ws).eq("id", seq.automation_id).single())!;
+  if (!auto.enabled) return set({ status: "paused", stop_reason: "Automação pausada" });
+  const template = must(await db.from("message_templates").select(TEMPLATE_COLS)
+    .eq("workspace_id", ws).eq("id", auto.template_id).maybeSingle()) as Template | null;
+  if (!template) return stop("Modelo removido");
+  if (/\{\{(?!1\}\})\d+\}\}/.test(template.body)) return stop("Modelo de automação aceita apenas {{1}}");
+  if (seq.opportunity_id) {
+    const opp = must(await db.from("opportunities").select("stage_id").eq("workspace_id", ws).eq("id", seq.opportunity_id).maybeSingle());
+    const stage = opp && must(await db.from("funnel_stages").select("kind").eq("workspace_id", ws).eq("id", opp.stage_id).maybeSingle());
+    if (!stage || stage.kind === "won" || stage.kind === "lost") return stop("Oportunidade encerrada");
+  }
+  const contact = must(await db.from("contacts").select("name, phone").eq("workspace_id", ws).eq("id", seq.contact_id).single())!;
+  if (!contact.phone) return stop("Contato sem telefone");
+
+  const spec = {
+    templateId: template.id, automated: true, marketing: auto.kind === "reactivation",
+    fromHour: auto.send_from_hour as number, toHour: auto.send_to_hour as number,
+    // Único parâmetro automático: {{1}} = primeiro nome.
+    params: template.body.includes("{{1}}") ? [String(contact.name).split(" ")[0]] : [],
+  };
+  const key = `seq:${sequenceId}:${step}`;
+  const previous = must(await db.from("messages").select("id, status").eq("workspace_id", ws).eq("idempotency_key", key).maybeSingle());
+  // Passo já enviado (queda antes de avançar): não revalida cadência, só avança.
+  if (!previous || previous.status === "failed" || previous.status === "blocked") {
+    const block = await checkEligibility(db, ws, {
+      contactId: seq.contact_id as string, template, ...spec, excludeMessageId: previous?.id as string | undefined,
+    });
+    if (block) return block.temporary ? later() : stop(block.reason);
+  }
+
+  const conversation = await findOrCreateConversation(db, ws, { phone: contact.phone as string, contactId: seq.contact_id as string });
+  const queued = await queueMessage(db, ws, {
+    conversationId: conversation.id, body: renderTemplate(template.body, spec.params), idempotencyKey: key, spec,
+  });
+  const sent = await dispatch(db, ws, queued.id);
+  if (sent.status === "failed") throw new Error(sent.status_detail ?? "Falha no envio");
+  if (sent.status === "blocked") return later();
+  if (sent.status === "queued") return stop("Envio com resultado desconhecido");
+  if (sent.status === "accepted") await replayStatuses(db, ws, sent.id);
+
+  if (step + 1 >= (auto.max_steps as number)) return set({ status: "done", step: step + 1, next_at: null });
+  const next = new Date(Date.now() + Math.max(24, auto.delay_hours as number) * 3600_000);
+  await set({ step: step + 1, next_at: next.toISOString() });
+  await enqueueStep(db, ws, sequenceId, step + 1, next);
+}
+
+async function scheduledSend(job: Job, db: SupabaseClient) {
+  const sent = await dispatch(db, job.workspace_id!, job.payload.messageId as string);
+  if (sent.status === "accepted") await replayStatuses(db, job.workspace_id!, sent.id);
+  if (sent.status === "failed") throw new Error(sent.status_detail ?? "Falha no envio");
+}
+
+export const jobs: ModuleJobs = {
+  handlers: { whatsapp_sequence_step: sequenceStep, whatsapp_scheduled_send: scheduledSend },
+  // Recupera passos cujo job se perdeu (folga de 2h; a chave por horário evita duplicar o pendente).
+  schedule: async (db) => {
+    const late = must(await db.from("sequences").select("id, workspace_id, step, next_at").eq("status", "active")
+      .lt("next_at", new Date(Date.now() - 2 * 3600_000).toISOString()).limit(100)) ?? [];
+    for (const s of late) await enqueueStep(db, s.workspace_id, s.id, s.step, new Date(s.next_at));
+  },
+};
