@@ -1,0 +1,220 @@
+"use server";
+import { requireContext } from "@/lib/auth";
+import { done, fail } from "@/lib/flash";
+import { today, toCents } from "@/lib/format";
+import type { Role } from "@/lib/roles";
+import { adminClient } from "@/lib/supabase/admin";
+import { checkConnection, getConnection } from "@/modules/ads/connections";
+import { initialSpec, specFromForm } from "@/modules/ads/form";
+import type { CampaignRow } from "@/modules/ads/gate";
+import { importFromApi, storeMetrics } from "@/modules/ads/import";
+import { parseMetricsCsv } from "@/modules/ads/metrics";
+import { publishCampaign } from "@/modules/ads/publish";
+import { specHash, validateCampaign, type Channel } from "@/modules/ads/spec";
+
+const OWNER: Role[] = ["owner"];
+const EDITORS: Role[] = ["owner", "media"];
+const field = (f: FormData, k: string) => String(f.get(k) ?? "").trim();
+const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
+const asChannel = (v: string): Channel => (v === "instagram" ? "instagram" : "google_search");
+
+type Ctx = Awaited<ReturnType<typeof requireContext>>;
+async function load(ctx: Ctx, id: string) {
+  const { data } = await ctx.supabase.from("campaigns").select("*")
+    .eq("workspace_id", ctx.workspace.id).eq("id", id).maybeSingle();
+  if (!data) fail("/anuncios", "Campanha não encontrada.");
+  return data as CampaignRow;
+}
+async function log(ctx: Ctx, campaignId: string, change: Record<string, unknown>) {
+  const { error } = await ctx.supabase.from("campaign_changes")
+    .insert({ workspace_id: ctx.workspace.id, campaign_id: campaignId, change });
+  if (error) throw new Error(error.message);
+}
+/** A conexão precisa ser do workspace e do canal da campanha. */
+async function connectionId(ctx: Ctx, id: string, channel: Channel, back: string) {
+  if (!id) return null;
+  const { data } = await ctx.supabase.from("connections").select("id").eq("workspace_id", ctx.workspace.id).eq("id", id)
+    .eq("provider", channel === "google_search" ? "google_ads" : "instagram_ads").maybeSingle();
+  if (!data) fail(back, "Conta de anúncios incompatível com o canal.");
+  return id;
+}
+
+export async function createCampaign(f: FormData) {
+  const ctx = await requireContext(EDITORS);
+  const channel = asChannel(field(f, "channel"));
+  const name = field(f, "name");
+  const budget = toCents(field(f, "budget"));
+  if (!name || !budget) fail("/anuncios", "Informe nome e orçamento diário.");
+  const row = { channel, name, connection_id: null, daily_budget_cents: budget!, spec: initialSpec(channel) };
+  const { data, error } = await ctx.supabase.from("campaigns")
+    .insert({ ...row, workspace_id: ctx.workspace.id, spec_hash: specHash(row) }).select("id").single();
+  if (error) fail("/anuncios", error.message);
+  await log(ctx, data!.id, { type: "created" });
+  done(`/anuncios/${data!.id}`, "Rascunho criado.");
+}
+
+export async function saveCampaign(f: FormData) {
+  const ctx = await requireContext(EDITORS);
+  const c = await load(ctx, field(f, "id"));
+  const back = `/anuncios/${c.id}`;
+  if (c.external_id) fail(back, "Campanha já enviada à plataforma. Duplique para criar um novo rascunho.");
+  if (c.status === "publishing") fail(back, "Publicação em andamento.");
+  const budget = toCents(field(f, "budget"));
+  const name = field(f, "name");
+  if (!budget || !name) fail(back, "Informe nome e orçamento diário.");
+  const next = {
+    channel: c.channel, name, daily_budget_cents: budget!,
+    connection_id: await connectionId(ctx, field(f, "connection"), c.channel, back),
+    spec: specFromForm(c.channel, f),
+  };
+  const hash = specHash(next);
+  const changed = hash !== specHash(c);
+  const { data, error } = await ctx.supabase.from("campaigns")
+    .update({ ...next, spec_hash: hash, ...(changed ? { status: "draft", last_error: null } : {}) })
+    .eq("workspace_id", ctx.workspace.id).eq("id", c.id).is("external_id", null).select("id");
+  if (error || !data?.length) fail(back, error?.message ?? "Não foi possível salvar.");
+  if (changed) {
+    await log(ctx, c.id, {
+      type: "edited", spec_hash: hash,
+      before: { name: c.name, daily_budget_cents: c.daily_budget_cents, spec: c.spec },
+      after: { name, daily_budget_cents: budget, spec: next.spec },
+    });
+  }
+  done(back, changed ? "Rascunho salvo. A aprovação anterior deixou de valer." : "Nada mudou.");
+}
+
+export async function approveBudget(f: FormData) {
+  const ctx = await requireContext(OWNER);
+  const c = await load(ctx, field(f, "id"));
+  const back = `/anuncios/${c.id}`;
+  const hash = specHash(c);
+  if (field(f, "hash") !== hash) fail(back, "O conteúdo mudou desde que a tela foi aberta. Revise e aprove de novo.");
+  if (c.external_id || c.status === "publishing") fail(back, "Status não permite aprovação.");
+  const problems = validateCampaign(c);
+  if (problems.length) fail(back, problems.join(" "));
+  const { data, error } = await ctx.supabase.from("campaigns")
+    .update({ spec_hash: hash, approved_hash: hash, approved_by: ctx.user.id, approved_at: new Date().toISOString(), status: "approved" })
+    .eq("workspace_id", ctx.workspace.id).eq("id", c.id).select("id");
+  if (error || !data?.length) fail(back, error?.message ?? "Não foi possível aprovar.");
+  await log(ctx, c.id, { type: "budget_approved", spec_hash: hash, daily_budget_cents: c.daily_budget_cents });
+  done(back, "Verba aprovada para este conteúdo.");
+}
+
+export async function publish(f: FormData) {
+  const ctx = await requireContext(OWNER);
+  const c = await load(ctx, field(f, "id"));
+  const back = `/anuncios/${c.id}`;
+  let result = { ok: false, message: "" };
+  try {
+    result = await publishCampaign(ctx.supabase, adminClient(), ctx.workspace.id, c.id);
+  } catch (e) {
+    result = { ok: false, message: message(e) };
+  }
+  if (result.ok) done(back, result.message);
+  fail(back, result.message);
+}
+
+export async function duplicateCampaign(f: FormData) {
+  const ctx = await requireContext(EDITORS);
+  const c = await load(ctx, field(f, "id"));
+  const row = {
+    channel: c.channel, name: `${c.name} (cópia)`, connection_id: c.connection_id,
+    daily_budget_cents: c.daily_budget_cents, spec: c.spec,
+  };
+  const { data, error } = await ctx.supabase.from("campaigns")
+    .insert({ ...row, workspace_id: ctx.workspace.id, spec_hash: specHash(row) }).select("id").single();
+  if (error) fail(`/anuncios/${c.id}`, error.message);
+  await log(ctx, data!.id, { type: "duplicated", from: c.id });
+  done(`/anuncios/${data!.id}`, "Novo rascunho criado.");
+}
+
+const CONFIG_KEYS = [
+  "loginCustomerId", "qualifiedActionId", "saleActionId", "pageId", "instagramUserId", "datasetId", "whatsappDatasetId", "wabaId",
+];
+const configFrom = (f: FormData) =>
+  Object.fromEntries(CONFIG_KEYS.filter((k) => f.has(k)).map((k) => [k, field(f, k)]));
+const CONNECTIONS = "/anuncios/conexoes";
+
+export async function createConnection(f: FormData) {
+  const ctx = await requireContext(OWNER);
+  const provider = field(f, "provider") === "instagram_ads" ? "instagram_ads" : "google_ads";
+  const account = field(f, "account").replace(/^act_/, "").replace(/\D/g, "");
+  const name = field(f, "name");
+  if (!account || !name) fail(CONNECTIONS, "Informe o nome e o ID numérico da conta de anúncios.");
+  const { error } = await ctx.supabase.from("connections").insert({
+    workspace_id: ctx.workspace.id, provider, external_account_id: account, display_name: name, config: configFrom(f),
+  });
+  if (error) fail(CONNECTIONS, error.code === "23505" ? "Essa conta de anúncios já está cadastrada." : error.message);
+  done(CONNECTIONS, "Conta cadastrada. Agora autorize o acesso.");
+}
+
+export async function updateConnection(f: FormData) {
+  const ctx = await requireContext(OWNER);
+  const conn = await getConnection(adminClient(), ctx.workspace.id, field(f, "id"));
+  if (!conn) fail(CONNECTIONS, "Conexão não encontrada.");
+  const { error } = await ctx.supabase.from("connections").update({ config: { ...conn!.config, ...configFrom(f) } })
+    .eq("workspace_id", ctx.workspace.id).eq("id", conn!.id);
+  if (error) fail(CONNECTIONS, error.message);
+  done(CONNECTIONS, "Configuração salva.");
+}
+
+export async function testConnection(f: FormData) {
+  const ctx = await requireContext(OWNER);
+  const admin = adminClient();
+  const conn = await getConnection(admin, ctx.workspace.id, field(f, "id"));
+  if (!conn) fail(CONNECTIONS, "Conexão não encontrada.");
+  const status = await checkConnection(admin, conn!);
+  if (status === "connected") done(CONNECTIONS, "Conexão verificada.");
+  fail(CONNECTIONS, "Verificação falhou. Veja o detalhe na conta.");
+}
+
+export async function disconnect(f: FormData) {
+  const ctx = await requireContext(OWNER);
+  const admin = adminClient();
+  const conn = await getConnection(admin, ctx.workspace.id, field(f, "id"));
+  if (!conn) fail(CONNECTIONS, "Conexão não encontrada.");
+  const removed = await admin.from("connection_secrets").delete().eq("connection_id", conn!.id);
+  if (removed.error) fail(CONNECTIONS, removed.error.message);
+  const { error } = await ctx.supabase.from("connections").update({ status: "disabled", last_error: null })
+    .eq("workspace_id", ctx.workspace.id).eq("id", conn!.id);
+  if (error) fail(CONNECTIONS, error.message);
+  done(CONNECTIONS, "Conta desativada e token apagado.");
+}
+
+const METRICS = "/anuncios/metricas";
+
+export async function importApi(f: FormData) {
+  const ctx = await requireContext(EDITORS);
+  let summary = "", problem = "";
+  try {
+    const r = await importFromApi(adminClient(), ctx.workspace.id, field(f, "connection"), field(f, "since"), field(f, "until"));
+    summary = `${r.written} linhas gravadas.` +
+      (r.excluded ? ` ${r.excluded} linhas fora do Instagram ignoradas.` : "") +
+      (r.divergences.length ? ` Divergências: ${r.divergences.slice(0, 3).join("; ")}.` : "");
+  } catch (e) {
+    problem = message(e);
+  }
+  if (problem) fail(METRICS, problem);
+  done(METRICS, summary);
+}
+
+export async function importCsv(f: FormData) {
+  const ctx = await requireContext(EDITORS);
+  const file = f.get("file");
+  if (!(file instanceof File) || !file.size || file.size > 2_000_000) fail(METRICS, "Envie um CSV de até 2 MB.");
+  const currency = field(f, "currency").toUpperCase() || "BRL";
+  if (!/^[A-Z]{3}$/.test(currency)) fail(METRICS, "Moeda inválida.");
+  const timezone = field(f, "timezone") || ctx.workspace.timezone;
+  try { today(timezone); } catch { fail(METRICS, "Fuso inválido."); }
+  const parsed = parseMetricsCsv(await (file as File).text(), { channel: asChannel(field(f, "channel")), currency, timezone });
+  if (parsed.errors.length) fail(METRICS, `Nada foi importado. ${parsed.errors.slice(0, 5).join(" ")}`);
+  let summary = "", problem = "";
+  try {
+    const r = await storeMetrics(ctx.supabase, ctx.workspace.id, parsed.rows);
+    summary = `${r.written} linhas importadas.` + (r.skipped ? ` ${r.skipped} ignoradas: o dia já veio da API.` : "");
+  } catch (e) {
+    problem = message(e);
+  }
+  if (problem) fail(METRICS, problem);
+  done(METRICS, summary);
+}
