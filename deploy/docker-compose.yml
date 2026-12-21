@@ -1,0 +1,35 @@
+# Uso: na pasta deploy, `docker compose up -d --build`. Lê as variáveis de deploy/.env (não versionado).
+services:
+  app:
+    build:
+      context: ..
+      args:
+        NEXT_PUBLIC_SUPABASE_URL: ${NEXT_PUBLIC_SUPABASE_URL}
+        NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: ${NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY}
+        NEXT_PUBLIC_APP_URL: ${NEXT_PUBLIC_APP_URL}
+    image: radar-b2b:latest
+    restart: unless-stopped
+    env_file: .env
+    mem_limit: 1g
+
+  worker:
+    image: radar-b2b:latest
+    restart: unless-stopped
+    env_file: .env
+    command: ["npm", "run", "worker"]
+    mem_limit: 512m
+    depends_on: [app]
+
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    ports: ["80:80", "443:443"]
+    environment:
+      DOMAIN: ${DOMAIN}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+    depends_on: [app]
+
+volumes:
+  caddy_data:
