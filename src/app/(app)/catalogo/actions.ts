@@ -52,7 +52,7 @@ export async function addPhoto(form: FormData) {
   const back = `/catalogo/${id}`;
   const file = form.get("photo");
   if (!(file instanceof File)) fail(back, "Escolha uma foto.");
-  const upload = await readUpload(file as File, 5 * MB, IMAGE_MIMES);
+  const upload = await readUpload(file as File, 4 * MB, IMAGE_MIMES);
   if ("error" in upload) return fail(back, upload.error);
   const { data: product } = await supabase.from("products").select("photos").eq("workspace_id", workspace.id).eq("id", id).single();
   if (!product) fail("/catalogo", "Produto não encontrado.");

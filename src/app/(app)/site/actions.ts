@@ -26,7 +26,7 @@ export async function saveBrand(form: FormData) {
   };
   const file = form.get("logo");
   if (file instanceof File && file.size) {
-    const upload = await readUpload(file, 5 * MB, IMAGE_MIMES);
+    const upload = await readUpload(file, 4 * MB, IMAGE_MIMES);
     if ("error" in upload) return fail("/site", upload.error);
     const path = storagePath(workspace.id, "brand", "logo", upload.mime);
     const { error } = await supabase.storage.from("catalog").upload(path, upload.bytes, { contentType: upload.mime });

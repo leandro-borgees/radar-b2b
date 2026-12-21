@@ -13,7 +13,9 @@ import { startSequence } from "@/modules/whatsapp/sequences";
 import { POST as artPost } from "@/app/api/public/art/route";
 import { POST as proposalPost } from "@/app/api/public/proposal/route";
 import { POST as clickPost } from "@/app/api/public/whatsapp-click/route";
-import { admin, check, count, eq, must, ok, raised, refused, register, rows, wrote } from "./e2e-lib";
+import { admin, anonClient, check, count, eq, must, ok, raised, refused, register, rows, wrote } from "./e2e-lib";
+import { signUpload } from "@/modules/sales/direct-upload";
+import { ALL_MIMES } from "@/modules/sales/files";
 import { PDF, inbound, isoIn, oneRow, phone, publicPost, registerQuoteBucket, type Op } from "./e2e-setup";
 
 export type Flow = {
@@ -78,6 +80,47 @@ export async function commercialFlow(op: Op, other: Op): Promise<Flow> {
   const second = await oneRow<{ opportunity_id: string; origin: { channel: string } }>(
     "quote_requests", { workspace_id: ws, idempotency_key: insta.idempotency_key });
   f.instaOppId = second.opportunity_id;
+
+  await check(t("3 anexo por envio direto: URL assinada, tipo conferido, vínculo e recusas"), async () => {
+    const sign = async (target: string, type: string) => {
+      const r = await signUpload(admin, { workspaceId: target, folder: "quote-requests", ownerId: randomUUID(), type, size: PDF.length, maxBytes: 8 * 1024 * 1024, allowed: ALL_MIMES });
+      ok(!("error" in r), "error" in r ? r.error : "");
+      return r;
+    };
+    const send = (path: string, token: string) => anonClient().storage.from("private-files").uploadToSignedUrl(path, token, PDF, { contentType: "application/pdf" });
+    const base = () => ({ slug: op.slug, idempotency_key: randomUUID(), name: "Anexo direto E2E", phone: phone() });
+    const present = async (path: string) => (await admin.storage.from("private-files").list(path.slice(0, path.lastIndexOf("/")))).data?.length ?? 0;
+
+    // Sem token, o anônimo não grava nada.
+    const stray = `${ws}/quote-requests/${randomUUID()}/${randomUUID()}.pdf`;
+    ok((await anonClient().storage.from("private-files").upload(stray, PDF, { contentType: "application/pdf" })).error, "envio sem token foi aceito");
+
+    const good = await sign(ws, "application/pdf");
+    ok(!(await send(good.path, good.token)).error, "falha no envio com token");
+    const fields = { ...base(), attachment_path: good.path, attachment_name: "direto.pdf" };
+    await registerQuoteBucket(op, fields.phone);
+    const r = await submitQuote(admin, fields, null);
+    ok(!("error" in r), "error" in r ? r.error : "");
+    const saved = await rows<{ mime_type: string; size_bytes: number; file_name: string }>(
+      admin.from("attachments").select("mime_type,size_bytes,file_name").eq("workspace_id", ws).eq("storage_path", good.path));
+    eq([saved.length, saved[0]?.mime_type, saved[0]?.size_bytes, saved[0]?.file_name], [1, "application/pdf", PDF.length, "direto.pdf"], "anexo gravado");
+
+    // Extensão de imagem com bytes de PDF: recusado e apagado.
+    const fake = await sign(ws, "image/png");
+    ok(!(await send(fake.path, fake.token)).error, "falha no envio com token");
+    const bad = { ...base(), attachment_path: fake.path };
+    await registerQuoteBucket(op, bad.phone);
+    ok("error" in (await submitQuote(admin, bad, null)), "tipo falso foi aceito");
+    eq(await present(fake.path), 0, "arquivo falso deveria ter sido apagado");
+
+    // Caminho de outro workspace e caminho com ".." são recusados.
+    const foreign = await sign(other.ws, "application/pdf");
+    for (const path of [foreign.path, `${ws}/quote-requests/../${other.ws}/x.pdf`]) {
+      const b = { ...base(), attachment_path: path };
+      await registerQuoteBucket(op, b.phone);
+      ok("error" in (await submitQuote(admin, b, null)), "caminho indevido foi aceito");
+    }
+  });
   await check(t("3 origem Instagram pago classificada como instagram_ads"), () => eq(second.origin.channel, "instagram_ads"));
 
   const opp = await oneRow<{ company_id: string; contact_id: string; first_origin: { channel: string } }>("opportunities", { id: f.oppId });

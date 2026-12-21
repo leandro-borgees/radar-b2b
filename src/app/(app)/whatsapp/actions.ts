@@ -59,7 +59,7 @@ export async function sendReply(f: FormData) {
   if (!body && !file) fail(path, "Escreva a mensagem ou anexe um arquivo.");
   if (file && templateId) fail(path, "Anexo não pode ser enviado junto com modelo.");
   const limit = file ? MEDIA_LIMITS[file.type] : null;
-  if (file && (!limit || file.size > limit.max)) fail(path, "Tipo ou tamanho de anexo não aceito.");
+  if (file && (!limit || file.size > Math.min(limit.max, 4 * 1024 * 1024))) fail(path, "Tipo não aceito ou anexo acima de 4 MB.");
 
   const when = text(f, "scheduledFor");
   const scheduledFor = when ? zonedToUtc(when, workspace.timezone) : undefined;

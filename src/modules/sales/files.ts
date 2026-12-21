@@ -25,9 +25,10 @@ export async function readUpload(file: File, maxBytes: number, allowed: Mime[] =
   if (!mime || !allowed.includes(mime)) {
     return { error: allowed.includes("application/pdf") ? "Envie PNG, JPG, WEBP ou PDF." : "Envie PNG, JPG ou WEBP." };
   }
-  const name = file.name.replace(/[^\p{L}\p{N}._ -]/gu, "_").slice(-120) || `arquivo.${EXT[mime]}`;
-  return { bytes, mime, size: file.size, name };
+  return { bytes, mime, size: file.size, name: safeName(file.name, mime) };
 }
+
+export const safeName = (raw: string, mime: Mime) => raw.replace(/[^\p{L}\p{N}._ -]/gu, "_").slice(-120) || `arquivo.${EXT[mime]}`;
 
 /** O primeiro segmento é sempre o workspace; o nome do usuário nunca entra no caminho. */
 export const storagePath = (workspaceId: string, folder: string, ownerId: string, mime: Mime, id: string = crypto.randomUUID()) =>

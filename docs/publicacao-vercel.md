@@ -2,7 +2,7 @@
 
 ## Antes
 - Plano: o agendamento a cada minuto (`vercel.json`) exige o plano Pro. No Hobby o intervalo mínimo é de um dia e a publicação falha com essa expressão. Confirme também nos termos da Vercel se o Hobby permite uso comercial.
-- **Envios acima de 4,5 MB falham na Vercel.** Hoje o app aceita artes e anexos de até 25 MB. Ajustar antes de usar com arquivos grandes.
+- **Arquivos grandes:** a Vercel recusa corpos acima de 4,5 MB. Artes, anexos do funil e anexo do formulário público (até 25, 25 e 8 MB) vão direto do navegador ao Supabase Storage por URL assinada, sem passar pela Vercel. Fotos do catálogo, logo, anexos de WhatsApp e planilhas passam pelo servidor e ficam limitados a 4 MB.
 
 ## Passos
 1. Importar o repositório do GitHub na Vercel.

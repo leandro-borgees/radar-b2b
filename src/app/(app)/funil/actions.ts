@@ -7,7 +7,9 @@ import { adminClient } from "@/lib/supabase/admin";
 import { detailSchema, exceptionSchema, logSchema, uuid, viabilitySchema } from "@/modules/crm/schemas";
 import { audit, commercialMembers, parse } from "@/modules/crm/server";
 import { ensureStages, isProtected, moveStage } from "@/modules/crm/service";
-import { CHANNELS, detectFile, LOSS_REASONS, MAX_FILE_BYTES, safeFileName, waLink, zonedToIso } from "@/modules/crm/util";
+import { CHANNELS, LOSS_REASONS, MAX_FILE_BYTES, waLink, zonedToIso } from "@/modules/crm/util";
+import { inspectUpload, isUploadPath, signUpload } from "@/modules/sales/direct-upload";
+import { ALL_MIMES, safeName } from "@/modules/sales/files";
 
 type Ctx = Awaited<ReturnType<typeof requireContext>>;
 
@@ -131,25 +133,29 @@ export async function toggleTask(form: FormData) {
   done(path, "Tarefa atualizada.");
 }
 
+/** Passo 1 do envio direto: devolve o caminho e o token para o navegador mandar o arquivo ao Storage. */
+export async function prepareAttachmentUpload(form: FormData) {
+  const { ctx, id } = await target(form);
+  return signUpload(adminClient(), {
+    workspaceId: ctx.workspace.id, folder: "opportunities", ownerId: id, type: String(form.get("type") ?? ""),
+    size: Number(form.get("size")), maxBytes: MAX_FILE_BYTES, allowed: ALL_MIMES,
+  });
+}
+
+/** Passo 2: confere o arquivo já gravado e registra o anexo. */
 export async function uploadAttachment(form: FormData) {
   const { ctx, id, path } = await target(form);
-  const file = form.get("file");
-  if (!(file instanceof File) || !file.size) return fail(path, "Escolha um arquivo.");
-  if (file.size > MAX_FILE_BYTES) fail(path, "Arquivo acima de 25 MB.");
-  const bytes = new Uint8Array(await file.arrayBuffer());
-  const type = detectFile(bytes);
-  if (!type) return fail(path, "Envie apenas PNG, JPG, WEBP ou PDF.");
-  const name = safeFileName(file.name, type.ext);
-  const storagePath = `${ctx.workspace.id}/opportunities/${id}/${crypto.randomUUID()}-${name}`;
-  const bucket = ctx.supabase.storage.from("private-files");
-  const up = await bucket.upload(storagePath, bytes, { contentType: type.mime });
-  if (up.error) fail(path, "Falha no envio do arquivo.");
+  const stored = String(form.get("path") ?? "");
+  if (!isUploadPath(stored, ctx.workspace.id, "opportunities", id)) return fail(path, "Envio inválido.");
+  const admin = adminClient();
+  const checked = await inspectUpload(admin, stored, MAX_FILE_BYTES);
+  if ("error" in checked) return fail(path, checked.error);
   const { error } = await ctx.supabase.from("attachments").insert({
-    workspace_id: ctx.workspace.id, opportunity_id: id, storage_path: storagePath,
-    file_name: name, mime_type: type.mime, size_bytes: bytes.length,
+    workspace_id: ctx.workspace.id, opportunity_id: id, storage_path: stored,
+    file_name: safeName(String(form.get("file_name") ?? ""), checked.mime), mime_type: checked.mime, size_bytes: checked.size,
   });
   if (error) {
-    await bucket.remove([storagePath]);
+    await admin.storage.from("private-files").remove([stored]);
     fail(path, "Não foi possível registrar o anexo.");
   }
   done(path, "Anexo enviado.");

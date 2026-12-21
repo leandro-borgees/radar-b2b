@@ -10,7 +10,8 @@ import { ensureStages, isProtected } from "@/modules/crm/service";
 import { StageMove } from "@/modules/crm/stage-move";
 import { SIGNAL_LABEL, type Origin, type Signal } from "@/modules/crm/types";
 import { CHANNEL_LABEL, CHANNELS, isoToZoned, viability } from "@/modules/crm/util";
-import { addTask, logActivity, moveOpportunity, openWhatsApp, pinOrigin, saveViability, toggleTask, updateOpportunity, uploadAttachment } from "../actions";
+import { addTask, logActivity, moveOpportunity, openWhatsApp, pinOrigin, saveViability, prepareAttachmentUpload, toggleTask, updateOpportunity, uploadAttachment } from "../actions";
+import { DirectUploadForm } from "@/components/direct-upload-form";
 
 const KIND: Record<string, string> = {
   stage: "Mudança de etapa", contact_manual: "Contato manual", return_manual: "Retorno do cliente", note: "Anotação",
@@ -148,11 +149,9 @@ export default async function Page({ params, searchParams }:
             <ul className="space-y-1 text-sm">{files.data.map((f) => (
               <li key={f.id}><a className="underline" href={`/funil/${o.id}/anexos/${f.id}`}>{f.file_name}</a> ({Math.ceil(f.size_bytes / 1024)} KB)</li>))}</ul>
           )}
-          <form action={uploadAttachment} className="mt-3 grid gap-2">
-            {hidden}
-            <Field label="PNG, JPG, WEBP ou PDF até 25 MB"><input className={inputCls} type="file" name="file" accept="image/png,image/jpeg,image/webp,application/pdf" required /></Field>
-            <button className={ghostCls}>Enviar anexo</button>
-          </form>
+          <DirectUploadForm prepare={prepareAttachmentUpload} finalize={uploadAttachment} hidden={{ id: o.id }}
+            accept="image/png,image/jpeg,image/webp,application/pdf" label="PNG, JPG, WEBP ou PDF até 25 MB"
+            button="Enviar anexo (até 25 MB)" className="mt-3 grid gap-2" inputClassName={inputCls} buttonClassName={ghostCls} />
         </Card>
       </div>
       <div className="mt-4"><Card title="Histórico">

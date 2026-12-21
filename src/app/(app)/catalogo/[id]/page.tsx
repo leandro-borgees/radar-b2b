@@ -32,7 +32,7 @@ export default async function EditProduct({ params, searchParams }: { params: Pr
         <form action={addPhoto} className="flex flex-wrap gap-2">
           <input type="hidden" name="id" value={p.id} />
           <input type="file" name="photo" required accept="image/png,image/jpeg,image/webp" aria-label="Foto" />
-          <button className={buttonCls}>Enviar foto (até 5 MB)</button>
+          <button className={buttonCls}>Enviar foto (até 4 MB)</button>
         </form>
       </Card>
       <form action={saveProduct} className="mt-4 grid gap-3 md:grid-cols-2">

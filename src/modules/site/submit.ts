@@ -3,7 +3,8 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { sha256 } from "@/lib/crypto";
 import { today } from "@/lib/format";
 import { createOpportunity, upsertCompany, upsertContact } from "@/modules/crm/service";
-import { MB, readUpload, storagePath, type Upload } from "@/modules/sales/files";
+import { inspectUpload, isUploadPath } from "@/modules/sales/direct-upload";
+import { MB, readUpload, safeName, storagePath, type Mime, type Upload } from "@/modules/sales/files";
 import { publishedProduct } from "./data";
 import { checkAgainstPublished, quoteSchema, type QuoteInput } from "./form";
 import { parseOrigin } from "./origin";
@@ -49,7 +50,14 @@ export async function submitQuote(db: SupabaseClient, fields: Record<string, str
   if ("error" in extra) return { error: extra.error, status: 400 };
 
   let upload: Upload | null = null;
-  if (file?.size) {
+  let direct: { path: string; mime: Mime; size: number; name: string } | null = null;
+  const attached = fields.attachment_path ?? "";
+  if (attached) {
+    if (!isUploadPath(attached, ws.id, "quote-requests")) return { error: "Anexo inválido. Envie de novo.", status: 400 };
+    const checked = await inspectUpload(db, attached, PUBLIC_UPLOAD_LIMIT);
+    if ("error" in checked) return { error: checked.error, status: 400 };
+    direct = { path: attached, ...checked, name: safeName(fields.attachment_name ?? "", checked.mime) };
+  } else if (file?.size) {
     const read = await readUpload(file, PUBLIC_UPLOAD_LIMIT);
     if ("error" in read) return { error: read.error, status: 400 };
     upload = read;
@@ -75,7 +83,13 @@ export async function submitQuote(db: SupabaseClient, fields: Record<string, str
   }
   if (!row) throw new Error("Não foi possível gerar o protocolo.");
 
-  if (upload) {
+  if (direct) {
+    const saved = await db.from("attachments").insert({
+      workspace_id: ws.id, quote_request_id: row.id, storage_path: direct.path, file_name: direct.name,
+      mime_type: direct.mime, size_bytes: direct.size,
+    });
+    if (saved.error) console.error("anexo da cotação", row.id, saved.error.message);
+  } else if (upload) {
     const path = storagePath(ws.id, "quote-requests", row.id, upload.mime);
     const { error } = await db.storage.from("private-files").upload(path, upload.bytes, { contentType: upload.mime });
     if (error) console.error("anexo da cotação", row.id, error.message);

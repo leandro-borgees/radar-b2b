@@ -5,7 +5,8 @@ import { requireContext } from "@/lib/auth";
 import { date } from "@/lib/format";
 import { COMMERCIAL } from "@/lib/roles";
 import { LinkButton } from "../../cotacoes/link-button";
-import { createArtLink, revokeArtLink, uploadArt } from "../actions";
+import { createArtLink, prepareArtUpload, revokeArtLink, uploadArt } from "../actions";
+import { DirectUploadForm } from "@/components/direct-upload-form";
 
 export default async function QuoteArt({ params, searchParams }: { params: Promise<{ quote: string }>; searchParams: Promise<{ ok?: string; erro?: string }> }) {
   const { supabase, workspace } = await requireContext(COMMERCIAL);
@@ -19,11 +20,9 @@ export default async function QuoteArt({ params, searchParams }: { params: Promi
       <PageHeader title={`Arte do orçamento ${quote.number}`}><Link className={ghostCls} href={`/cotacoes/${id}`}>Ver orçamento</Link></PageHeader>
       <Flash params={await searchParams} />
       <Card title="Enviar nova versão">
-        <form action={uploadArt} className="flex flex-wrap gap-2">
-          <input type="hidden" name="quote_id" value={id} />
-          <input type="file" name="file" required accept="image/png,image/jpeg,image/webp,application/pdf" aria-label="Arquivo da arte" />
-          <button className={buttonCls}>Enviar (até 25 MB)</button>
-        </form>
+        <DirectUploadForm prepare={prepareArtUpload} finalize={uploadArt} hidden={{ quote_id: id }}
+          accept="image/png,image/jpeg,image/webp,application/pdf" label="Arquivo da arte" button="Enviar (até 25 MB)"
+          className="flex flex-wrap gap-2" buttonClassName={buttonCls} />
       </Card>
       <div className="mt-4 grid gap-3">
         {!versions?.length && <Empty>Nenhuma versão enviada.</Empty>}

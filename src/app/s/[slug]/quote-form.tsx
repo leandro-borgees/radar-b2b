@@ -1,5 +1,6 @@
 "use client";
 import { useState } from "react";
+import { createClient } from "@supabase/supabase-js";
 import type { CustomField, Variant } from "@/modules/site/form";
 import { readTracking } from "./tracking";
 
@@ -22,6 +23,32 @@ export function QuoteForm(props: {
     const body = new FormData(e.currentTarget);
     for (const [k, v] of Object.entries(readTracking())) body.set(k, v);
     try {
+      // Anexo: vai direto ao Supabase (a hospedagem recusa corpos acima de 4,5 MB); o pedido leva só o caminho.
+      const file = body.get("attachment");
+      body.delete("attachment");
+      if (file instanceof File && file.size) {
+        const meta = new FormData();
+        meta.set("slug", props.slug);
+        meta.set("type", file.type);
+        meta.set("size", String(file.size));
+        const signed = await fetch("/api/public/quote/upload", { method: "POST", body: meta });
+        const info = await signed.json();
+        if (!signed.ok) {
+          setError(info.error);
+          setSending(false);
+          return;
+        }
+        const sent = await createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY!,
+          { auth: { persistSession: false, autoRefreshToken: false } }).storage.from("private-files")
+          .uploadToSignedUrl(info.path, info.token, file, { contentType: file.type });
+        if (sent.error) {
+          setError("Não foi possível enviar o anexo. Tente de novo.");
+          setSending(false);
+          return;
+        }
+        body.set("attachment_path", info.path);
+        body.set("attachment_name", file.name);
+      }
       const res = await fetch("/api/public/quote", { method: "POST", body });
       const data = await res.json();
       if (res.ok) setSent(data);
