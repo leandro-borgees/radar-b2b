@@ -10,7 +10,10 @@ export default async function Page() {
     ["etapas", "Etapas do funil", "Nomes, ordem e tipos"],
     ["operacao", "Operação", "Marca e regras comerciais"],
     ["conexoes", "Conexões", "Situação das integrações (somente leitura)"],
-    ...(role === "owner" ? [["auditoria", "Auditoria", "Trilha de ações da operação"]] : []),
+    ...(role === "owner" ? [
+      ["auditoria", "Auditoria", "Trilha de ações da operação"],
+      ["tarefas", "Tarefas em segundo plano", "Falhas e pendências: reprocessar ou cancelar"],
+    ] : []),
   ];
   return (
     <>

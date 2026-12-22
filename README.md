@@ -41,7 +41,7 @@ Dependências principais: Next.js 16.5.3, React 19.3.1, `@supabase/ssr`, `@supab
    cp .env.example .env.local
    ```
 
-3. Aplicar as migrações de `supabase/migrations` no projeto Supabase, em ordem (0001 a 0006).
+3. Aplicar as migrações de `supabase/migrations` no projeto Supabase, em ordem (0001 a 0007).
 
 4. Criar a operação e, se necessário, convidar o proprietário (ver "Primeiro acesso do proprietário"):
 
@@ -95,7 +95,7 @@ Arquivos em `supabase/migrations`. Não há migração de desfazer (rollback) no
 **Estado das migrações (informação a confirmar):**
 
 - O responsável informou que as migrações estão aplicadas no projeto Radar B2B. Esta documentação não tem acesso ao Supabase e não confirmou isso.
-As migrações 0001 a 0006 estão aplicadas no projeto Supabase Radar B2B (2026-12-20).
+As migrações 0001 a 0007 estão aplicadas no projeto Supabase Radar B2B (2026-12-20).
 
 ## Comandos
 

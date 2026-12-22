@@ -9,7 +9,7 @@
 2. Cadastrar as variáveis de `.env.example` nas configurações do projeto. Manter `APP_ENCRYPTION_KEY` igual à local. `ALLOW_LIVE_*` continuam `false`.
 3. `NEXT_PUBLIC_APP_URL` = `https://<seu-dominio>`. Gerar um `CRON_SECRET` novo.
 4. Ligar o domínio comprado ao projeto e seguir as instruções de DNS da Vercel.
-5. No Supabase, Authentication > URL Configuration: "Site URL" = o domínio; adicionar `https://<seu-dominio>/convite/*/confirmar`.
+5. No Supabase, Authentication > URL Configuration: "Site URL" = o domínio; adicionar `https://<seu-dominio>/convite/*/confirmar` e `https://<seu-dominio>/senha/confirmar`.
 6. Configurar um SMTP próprio no Supabase para os e-mails de confirmação da equipe.
 7. Atualizar as URLs de retorno e de webhook nas contas Meta e Google, quando forem conectadas.
 

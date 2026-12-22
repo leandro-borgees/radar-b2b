@@ -8,12 +8,24 @@ import { appUrl } from "@/lib/env";
 import { done, fail } from "@/lib/flash";
 import { today } from "@/lib/format";
 import { COMMERCIAL } from "@/lib/roles";
+import { advanceStage } from "@/modules/crm/service";
 import { ENTRY_LABEL } from "@/modules/production/finance";
 import { productionSpec } from "@/modules/production/flow";
+import { artReleases } from "@/modules/sales/art";
 import { must, text } from "@/modules/sales/db";
 import { addDays, COST_FIELDS, forecastDays, money, parseItems, priceQuote, publicItems, type Costs, type Item } from "@/modules/sales/pricing";
 
 const MANAGERS = ["owner", "commercial_manager"] as const;
+const STALE_ART = "A arte aprovada é de itens diferentes dos da proposta. Envie a arte novamente e peça nova aprovação.";
+
+/** O orçamento ou link já está gravado: nem a criação do cliente admin pode derrubar a ação. */
+async function advanceFunnel(db: Parameters<typeof advanceStage>[0], workspaceId: string, opportunityId: string, stage: string) {
+  try {
+    await advanceStage(db, adminClient(), workspaceId, opportunityId, stage);
+  } catch (e) {
+    console.error("avanço do funil", stage, (e as Error).message);
+  }
+}
 
 export async function createQuote(form: FormData) {
   const { supabase, workspace } = await requireContext(COMMERCIAL);
@@ -33,6 +45,7 @@ export async function createQuote(form: FormData) {
     workspace_id: workspace.id, quote_id: quote.id, version: 1, items,
     valid_until: addDays(start, rules.quote_days ?? 2), delivery_estimate: addDays(start, forecastDays(rules)), needs_margin_approval: true,
   }).select("id"), "/cotacoes");
+  await advanceFunnel(supabase, workspace.id, opportunityId, "Cotação");
   redirect(`/cotacoes/${quote.id}`);
 }
 
@@ -153,6 +166,9 @@ export async function createProposalLink(_: LinkState, form: FormData): Promise<
     expires_at: new Date(Date.now() + 15 * 86400_000).toISOString(),
   });
   if (error) return { error: error.message };
+  const { data: quote } = await supabase.from("quotes").select("opportunity_id")
+    .eq("workspace_id", workspace.id).eq("id", text(form, "quote_id")).maybeSingle();
+  if (quote) await advanceFunnel(supabase, workspace.id, quote.opportunity_id, "Proposta enviada");
   await followUp(workspace.id, text(form, "quote_id")).catch((e: Error) => console.error("acompanhamento da proposta", e.message));
   return { url: `${appUrl()}/p/${token}` };
 }
@@ -169,12 +185,15 @@ export async function createOrder(form: FormData) {
   const { supabase, workspace } = await requireContext(MANAGERS);
   const quoteId = text(form, "quote_id");
   const back = `/cotacoes/${quoteId}`;
-  const [{ data: version }, { data: art }] = await Promise.all([
-    supabase.from("quote_versions").select("id,items,delivery_estimate").eq("workspace_id", workspace.id).eq("quote_id", quoteId).eq("status", "approved").maybeSingle(),
-    supabase.from("art_versions").select("id").eq("workspace_id", workspace.id).eq("quote_id", quoteId).eq("status", "approved")
+  const [{ data: versions }, { data: art }] = await Promise.all([
+    supabase.from("quote_versions").select("id,status,items,delivery_estimate").eq("workspace_id", workspace.id).eq("quote_id", quoteId),
+    // "*": quote_version_id só existe depois da migração 0007.
+    supabase.from("art_versions").select("*").eq("workspace_id", workspace.id).eq("quote_id", quoteId).eq("status", "approved")
       .order("version", { ascending: false }).limit(1).maybeSingle(),
   ]);
+  const version = versions?.find((v) => v.status === "approved");
   if (!version || !art) fail(back, "A ordem exige proposta e arte aprovadas.");
+  if (!artReleases(art!, version!, versions!)) fail(back, STALE_ART);
   const spec = productionSpec(publicItems(version!.items));
   const [order] = await must(supabase.from("production_orders").insert({
     workspace_id: workspace.id, partner_id: text(form, "partner_id") || null, quote_version_id: version!.id, art_version_id: art!.id,

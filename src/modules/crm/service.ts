@@ -111,9 +111,10 @@ export async function createOpportunity(db: SupabaseClient, workspaceId: string,
 /**
  * Muda de etapa. admin é obrigatório para registrar conversões e encerrar
  * sequências (tabelas de escrita restrita ao servidor).
+ * fromStageId: só move se a oportunidade ainda estiver nessa etapa; devolve false se não.
  */
 export async function moveStage(db: SupabaseClient, admin: SupabaseClient, workspaceId: string,
-  opportunityId: string, stageName: string, lossReason?: string) {
+  opportunityId: string, stageName: string, lossReason?: string, fromStageId?: string): Promise<boolean> {
   const stages = await ensureStages(db, workspaceId);
   const stage = stages.find((s) => s.name === stageName);
   if (!stage) throw new Error("Etapa inexistente.");
@@ -127,12 +128,39 @@ export async function moveStage(db: SupabaseClient, admin: SupabaseClient, works
   const wins = stage.kind === "won" && !current.won_at;
   if (qualifies) patch.qualified_at = now;
   if (wins) patch.won_at = now;
-  const { error, data } = await db.from("opportunities").update(patch)
-    .eq("workspace_id", workspaceId).eq("id", opportunityId).select("id");
+  let update = db.from("opportunities").update(patch).eq("workspace_id", workspaceId).eq("id", opportunityId);
+  if (fromStageId) update = update.eq("stage_id", fromStageId);
+  const { error, data } = await update.select("id");
   if (error) throw new Error(error.message);
+  if (!data?.length && fromStageId) return false; // mudou de etapa nesse meio-tempo
   if (!data?.length) throw new Error("Sem permissão para alterar a oportunidade.");
   await db.from("activities").insert({ workspace_id: workspaceId, opportunity_id: opportunityId, kind: "stage", body: stage.name });
   if (qualifies) await queueConversion(admin, { workspaceId, opportunityId, kind: "qualified_quote" });
   if (wins) await queueConversion(admin, { workspaceId, opportunityId, kind: "sale_won" });
   if (stage.kind === "won" || stage.kind === "lost") await stopSequences(admin, workspaceId, { opportunityId }, stage.kind);
+  return true;
+}
+
+/**
+ * Avanço automático do funil (orçamento criado, proposta enviada). Só para frente e entre
+ * etapas em andamento: não reabre ganho/perda, não mexe em triagem nem em conta protegida.
+ * Nunca lança: quem chama já gravou o que o usuário pediu.
+ */
+export async function advanceStage(db: SupabaseClient, admin: SupabaseClient, workspaceId: string,
+  opportunityId: string, stageName: string): Promise<boolean> {
+  try {
+    const stages = await ensureStages(db, workspaceId);
+    const target = stages.find((s) => s.name === stageName);
+    if (target?.kind !== "open") return false; // etapa renomeada, removida ou de outro tipo
+    const { data: opp, error } = await db.from("opportunities").select("stage_id,needs_triage,company_id")
+      .eq("workspace_id", workspaceId).eq("id", opportunityId).single();
+    if (error) throw new Error(error.message);
+    const current = stages.find((s) => s.id === opp.stage_id);
+    if (current?.kind !== "open" || current.position >= target.position || opp.needs_triage) return false;
+    if (opp.company_id && await isProtected(db, workspaceId, opp.company_id)) return false;
+    return await moveStage(db, admin, workspaceId, opportunityId, target.name, undefined, current.id);
+  } catch (e) {
+    console.error("avanço do funil", stageName, opportunityId, e instanceof Error ? e.message : e);
+    return false;
+  }
 }

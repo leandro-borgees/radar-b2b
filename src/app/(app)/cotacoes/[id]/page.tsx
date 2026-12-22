@@ -5,6 +5,7 @@ import { requireContext } from "@/lib/auth";
 import { brl, date } from "@/lib/format";
 import { COMMERCIAL } from "@/lib/roles";
 import { ENTRY_LABEL } from "@/modules/production/finance";
+import { artReleases } from "@/modules/sales/art";
 import { COST_FIELDS, publicItems } from "@/modules/sales/pricing";
 import { addEntry, approveMargin, createOrder, createProposalLink, newVersion, publishVersion, revokeLink, saveDraft } from "../actions";
 import { LinkButton } from "../link-button";
@@ -19,7 +20,7 @@ export default async function Quote({ params, searchParams }: { params: Promise<
   const [{ data: versions }, { data: links }, { data: arts }, { data: entries }, { data: partners }] = await Promise.all([
     supabase.from("quote_versions").select("*").eq("workspace_id", workspace.id).eq("quote_id", id).order("version", { ascending: false }),
     supabase.from("proposal_links").select("id,created_at,expires_at,revoked_at").eq("workspace_id", workspace.id).eq("quote_id", id).order("created_at", { ascending: false }),
-    supabase.from("art_versions").select("id,version,status").eq("workspace_id", workspace.id).eq("quote_id", id).order("version", { ascending: false }),
+    supabase.from("art_versions").select("*").eq("workspace_id", workspace.id).eq("quote_id", id).order("version", { ascending: false }),
     supabase.from("finance_entries").select("id,kind,amount_cents,occurred_on,note").eq("workspace_id", workspace.id).eq("quote_id", id).order("occurred_on"),
     supabase.from("partners").select("id,name").eq("workspace_id", workspace.id).order("name"),
   ]);
@@ -37,7 +38,10 @@ export default async function Quote({ params, searchParams }: { params: Promise<
   const items = publicItems(current.items);
   const rows = draft ? items.length + 3 : items.length;
   const activeOrder = orders?.find((o) => o.status !== "cancelled");
-  const approved = versions!.some((v) => v.status === "approved") && arts?.some((a) => a.status === "approved");
+  const approvedVersion = versions!.find((v) => v.status === "approved");
+  const approvedArt = arts?.find((a) => a.status === "approved");
+  const staleArt = !!approvedVersion && !!approvedArt && !artReleases(approvedArt, approvedVersion, versions!);
+  const approved = !!approvedVersion && !!approvedArt && !staleArt;
   const hidden = <><input type="hidden" name="quote_id" value={id} /><input type="hidden" name="version_id" value={current.id} /></>;
 
   return (
@@ -115,6 +119,7 @@ export default async function Quote({ params, searchParams }: { params: Promise<
 
         <Card title="Arte e produção">
           <p className="text-sm">{arts?.[0] ? `Arte v${arts[0].version}: ${arts[0].status}` : "Sem arte."} {sales && <Link className="underline" href={`/artes/${id}`}>Gerenciar arte</Link>}</p>
+          {staleArt && !activeOrder && <p className="my-2 bg-amber-100 p-3 text-sm">A arte aprovada é de itens diferentes dos da proposta. Envie a arte novamente e peça nova aprovação.</p>}
           {activeOrder ? <Link className="underline" href={`/producao/${activeOrder.id}`}>Ver ordem de produção</Link>
             : manager && approved ? (
               <form action={createOrder} className="mt-3 grid gap-3 sm:grid-cols-2">

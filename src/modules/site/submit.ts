@@ -84,10 +84,13 @@ export async function submitQuote(db: SupabaseClient, fields: Record<string, str
   if (!row) throw new Error("Não foi possível gerar o protocolo.");
 
   if (direct) {
-    const saved = await db.from("attachments").insert({
+    const record = {
       workspace_id: ws.id, quote_request_id: row.id, storage_path: direct.path, file_name: direct.name,
       mime_type: direct.mime, size_bytes: direct.size,
-    });
+    };
+    // Sem a linha, a limpeza de arquivos soltos apagaria o anexo do cliente: tenta duas vezes.
+    let saved = await db.from("attachments").insert(record);
+    if (saved.error) saved = await db.from("attachments").insert(record);
     if (saved.error) console.error("anexo da cotação", row.id, saved.error.message);
   } else if (upload) {
     const path = storagePath(ws.id, "quote-requests", row.id, upload.mime);

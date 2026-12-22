@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import { newToken, sha256 } from "@/lib/crypto";
 import { queueConversion } from "@/modules/ads/conversions";
 import { sendConversion } from "@/modules/ads/send";
-import { moveStage } from "@/modules/crm/service";
+import { advanceStage, moveStage } from "@/modules/crm/service";
 import { productionSpec } from "@/modules/production/flow";
 import { summarize } from "@/modules/production/finance";
 import { priceQuote, publicItems } from "@/modules/sales/pricing";
@@ -169,6 +169,17 @@ export async function commercialFlow(op: Op, other: Op): Promise<Flow> {
   // ---------- cenário 5: orçamento (mesmas escritas das server actions, com o cliente do vendedor) ----------
   const quote = await wrote(sales.db.from("quotes").insert({ workspace_id: ws, opportunity_id: f.oppId, billed_by: `Faturamento ${op.key}` }).select("id"));
   f.quoteId = quote.id;
+  const stageOf = async (oppId: string) => {
+    const o = await oneRow<{ stage_id: string }>("opportunities", { id: oppId });
+    return (await oneRow<{ name: string }>("funnel_stages", { id: o.stage_id })).name;
+  };
+  const advance = (stage: string) => advanceStage(sales.db, admin, ws, f.oppId, stage);
+  await check(t("6 orçamento avança o funil para Cotação sem nova conversão"), async () => {
+    await move(f.oppId, "Qualificada");
+    ok(await advance("Cotação"), "não avançou");
+    eq(await stageOf(f.oppId), "Cotação");
+    eq((await conversions(f.oppId)).length, 1, "conversões");
+  });
   const items = [{ description: productName, variant: "", engraving: "Laser", quantity: 100, unit_price_cents: 1000 }];
   const costs = { supply_cents: 30000, engraving_cents: 10000, other_direct_cents: 0, packaging_cents: 0, freight_cost_cents: 0 };
   const priced = priceQuote({ items, freightCents: 0, discountCents: 0, costs, minMarginBps: op.rules.min_margin_bps });
@@ -196,6 +207,11 @@ export async function commercialFlow(op: Op, other: Op): Promise<Flow> {
   const v1 = await version(1);
   await publish(v1);
   const live = await link(15);
+  await check(t("6 proposta enviada avança o funil e nunca recua"), async () => {
+    ok(await advance("Proposta enviada"), "não avançou");
+    eq(await advance("Cotação"), false, "recuo");
+    eq(await stageOf(f.oppId), "Proposta enviada");
+  });
   await check(t("5 link de proposta inicia acompanhamento uma única vez"), async () => {
     const input = { contactId: f.contactId, opportunityId: f.oppId, automationKind: "proposal_followup" as const, dedupeKey: `proposal:${f.quoteId}` };
     ok((await startSequence(admin, ws, input)).started, "não iniciou");
@@ -256,6 +272,10 @@ export async function commercialFlow(op: Op, other: Op): Promise<Flow> {
 
   // ---------- venda e financeiro ----------
   await move(f.oppId, "Ganha");
+  await check(t("6 avanço automático não reabre venda ganha"), async () => {
+    eq(await advance("Proposta enviada"), false);
+    eq(await stageOf(f.oppId), "Ganha");
+  });
   await check(t("6 venda gera uma conversão com o valor aprovado, sem duplicar"), async () => {
     await queueConversion(admin, { workspaceId: ws, opportunityId: f.oppId, kind: "sale_won" });
     const sale = (await conversions(f.oppId)).filter((c) => c.kind === "sale_won");
@@ -275,6 +295,47 @@ export async function commercialFlow(op: Op, other: Op): Promise<Flow> {
       finance.db.from("finance_entries").select("quote_id,kind,amount_cents").eq("workspace_id", ws));
     const total = summarize([], [], entries.map((e) => ({ ...e, amount_cents: Number(e.amount_cents) })));
     eq([total.invoiced, total.received, total.open], [priced.total, priced.total, 0]);
+  });
+
+  // ---------- arte ligada à versão (exige a migração 0007) ----------
+  await check(t("5 arte de outros itens não libera a produção; mudança só de preço libera"), async () => {
+    const q = await wrote(sales.db.from("quotes").insert({ workspace_id: ws, opportunity_id: f.instaOppId, billed_by: "E2E arte" }).select("id"));
+    const publishNext = async (n: number, list: typeof items) => {
+      const total = list.reduce((s, i) => s + i.quantity * i.unit_price_cents, 0);
+      const p = priceQuote({ items: list, freightCents: 0, discountCents: 0, costs, minMarginBps: op.rules.min_margin_bps });
+      const v = await wrote(sales.db.from("quote_versions").insert({
+        workspace_id: ws, quote_id: q.id, version: n, items: list, total_cents: total, valid_until: isoIn(10).slice(0, 10), needs_margin_approval: p.needsApproval,
+      }).select("id"));
+      await wrote(sales.db.from("quote_version_costs").insert({ quote_version_id: v.id, workspace_id: ws, ...costs, margin_bps: p.marginBps }).select("quote_version_id"));
+      await publish(v.id);
+      return v.id;
+    };
+    const token = newToken();
+    const approveVersion = async (v: string) => {
+      const proposal = newToken();
+      await wrote(sales.db.from("proposal_links").insert({ workspace_id: ws, quote_id: q.id, token_hash: sha256(proposal), expires_at: isoIn(15) }).select("id"));
+      eq(await respond(proposal, v), "ok", "aceite");
+    };
+    const first = await publishNext(1, items);
+    const path = storagePath(ws, "art", q.id, "application/pdf");
+    const a = await wrote(sales.db.from("art_versions").insert({ workspace_id: ws, quote_id: q.id, version: 1, storage_path: path }).select("id"));
+    await wrote(sales.db.from("art_versions").update({ token_hash: sha256(token), token_expires_at: isoIn(7) }).eq("id", a.id).select("id"));
+    ok((await decideArt(token)).includes("?ok="), "arte não aprovada");
+    const tryOrder = (v: string) => manager.db.from("production_orders").insert({
+      workspace_id: ws, partner_id: op.partnerId, quote_version_id: v, art_version_id: a.id, spec, quantity: 100,
+    }).select("id");
+
+    const changed = await publishNext(2, [{ ...items[0], engraving: "Serigrafia" }]);
+    await approveVersion(changed);
+    await raised(tryOrder(changed), "arte aprovada é de itens diferentes");
+    // A ligação não pode ser trocada pela API.
+    await sales.db.from("art_versions").update({ quote_version_id: changed }).eq("id", a.id);
+    eq((await oneRow<{ quote_version_id: string }>("art_versions", { id: a.id })).quote_version_id, first, "ligação");
+
+    const repriced = await publishNext(3, [{ ...items[0], unit_price_cents: 1100 }]);
+    await approveVersion(repriced);
+    const created = await wrote(tryOrder(repriced));
+    await wrote(manager.db.from("production_orders").update({ status: "cancelled" }).eq("id", created.id).select("id"));
   });
   return f;
 }

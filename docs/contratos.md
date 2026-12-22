@@ -1,6 +1,6 @@
 # Contratos entre frentes
 
-- Banco: `supabase/migrations/0001..0006` aplicadas. Nenhuma frente escreve no Supabase; mudança de schema é pedida ao diretor (entregue o SQL em `supabase/pending/<frente>.sql`).
+- Banco: `supabase/migrations/0001..0007` aplicadas. Nenhuma frente escreve no Supabase; mudança de schema é pedida ao diretor (entregue o SQL em `supabase/pending/<frente>.sql`).
 - Clientes: `userClient()` (RLS, telas internas), `adminClient()` (worker, webhooks, páginas públicas; sempre filtrar `workspace_id` resolvido no servidor).
 - Autorização: `requireContext(roles)` em toda página e server action. Nunca aceitar workspace vindo do cliente.
 - Retorno de ações: `done(path, msg)` / `fail(path, msg)` + `<Flash params>`.

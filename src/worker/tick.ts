@@ -1,11 +1,12 @@
 import { backoffSeconds, type Job, type ModuleJobs } from "@/lib/jobs";
 import { adminClient } from "@/lib/supabase/admin";
 import { jobs as ads } from "@/modules/ads/jobs";
+import { jobs as maintenance } from "@/modules/maintenance/jobs";
 import { jobs as radar } from "@/modules/radar/jobs";
 import { jobs as reactivation } from "@/modules/reactivation/jobs";
 import { jobs as whatsapp } from "@/modules/whatsapp/jobs";
 
-const modules: ModuleJobs[] = [radar, whatsapp, ads, reactivation];
+const modules: ModuleJobs[] = [radar, whatsapp, ads, reactivation, maintenance];
 const handlers = Object.assign({}, ...modules.map((m) => m.handlers));
 const db = adminClient();
 

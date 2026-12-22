@@ -65,6 +65,12 @@ export async function uploadArt(form: FormData) {
 
 export async function createArtLink(_: { url?: string; error?: string }, form: FormData): Promise<{ url?: string; error?: string }> {
   const { supabase, workspace } = await requireContext(COMMERCIAL);
+  // A aprovação fica ligada à versão publicada no momento em que o link é gerado.
+  const { data: art } = await supabase.from("art_versions").select("quote_id").eq("workspace_id", workspace.id).eq("id", text(form, "id")).maybeSingle();
+  if (!art) return { error: "Arte não encontrada." };
+  const { data: published } = await supabase.from("quote_versions").select("id")
+    .eq("workspace_id", workspace.id).eq("quote_id", art.quote_id).neq("status", "draft").limit(1);
+  if (!published?.length) return { error: "Publique o orçamento antes de gerar o link da arte." };
   const token = newToken();
   const { data, error } = await supabase.from("art_versions")
     .update({ token_hash: sha256(token), token_expires_at: new Date(Date.now() + 7 * 86400_000).toISOString() })
