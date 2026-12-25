@@ -1,11 +1,15 @@
 import Link from "next/link";
-import { Badge, buttonCls, Card, Empty, Field, Flash, ghostCls, inputCls, PageHeader, Pagination } from "@/components/ui";
+import { Badge, buttonCls, Card, Empty, Flash, ghostCls, PageHeader, Pagination } from "@/components/ui";
 import { requireContext } from "@/lib/auth";
 import { date } from "@/lib/format";
 import { COMMERCIAL } from "@/lib/roles";
 import { PAGE_SIZE, pageNumber } from "@/modules/crm/util";
-import { KIND_LABEL, KINDS, STATUS_LABEL, STATUSES, type Kind, type Status } from "@/modules/signals/signal";
-import { accept, addSignal, dismiss } from "./actions";
+import { KIND_LABEL, STATUS_LABEL, STATUSES, type Kind, type Status } from "@/modules/signals/signal";
+import { accept, dismiss } from "./actions";
+import { NewSignal, SmartSearch } from "./ai-panels";
+
+// Vale para as server actions desta tela; a busca na web pode levar minutos.
+export const maxDuration = 300;
 
 type Row = {
   id: string; kind: Kind; company_name: string; description: string; occurs_on: string | null; city: string | null;
@@ -50,6 +54,9 @@ export default async function Page({ searchParams }: { searchParams: Promise<Par
           </Card>
         </div>
       )}
+      <div className="mb-4">
+        <SmartSearch />
+      </div>
       <nav aria-label="Situação dos sinais" className="mb-4 flex flex-wrap gap-2">
         {STATUSES.map((s) => (
           <Link key={s} href={`/sinais?status=${s}`} aria-current={s === status ? "page" : undefined}
@@ -84,29 +91,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<Par
       )}
       <Pagination page={page} hasNext={rows.length > PAGE_SIZE} base={`/sinais?status=${status}`} />
       <div className="mt-6">
-        <Card title="Novo sinal">
-          <form action={addSignal} className="grid gap-3 sm:grid-cols-2">
-            <Field label="Tipo">
-              <select className={inputCls} name="kind" required defaultValue="">
-                <option value="" disabled>Escolha</option>
-                {KINDS.map((k) => <option key={k} value={k}>{KIND_LABEL[k]}</option>)}
-              </select>
-            </Field>
-            <Field label="Empresa"><input className={inputCls} name="companyName" required minLength={2} maxLength={200} /></Field>
-            <div className="sm:col-span-2">
-              <Field label="Descrição"><textarea className={inputCls} name="description" required minLength={3} maxLength={1000} rows={2} /></Field>
-            </div>
-            <Field label="Data do fato"><input className={inputCls} type="date" name="occursOn" /></Field>
-            <Field label="Cidade"><input className={inputCls} name="city" maxLength={80} /></Field>
-            <Field label="Fonte"><input className={inputCls} name="sourceName" maxLength={120} placeholder="Cadastro manual" /></Field>
-            <Field label="Link da fonte"><input className={inputCls} type="url" name="sourceUrl" /></Field>
-            <div className="sm:col-span-2">
-              <Field label="Evidência"><textarea className={inputCls} name="evidence" maxLength={2000} rows={2} /></Field>
-            </div>
-            <Field label="Nota de 0 a 100 (opcional)"><input className={inputCls} type="number" name="score" min={0} max={100} /></Field>
-            <button className={buttonCls + " self-end"}>Registrar sinal</button>
-          </form>
-        </Card>
+        <NewSignal />
       </div>
     </>
   );

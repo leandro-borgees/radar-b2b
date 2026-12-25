@@ -57,6 +57,18 @@ O worker (`npm run worker`) importa métricas (últimos 7 dias, uma vez por dia)
   soma dos anúncios vira linha "não atribuída". No Instagram, só linhas com `publisher_platform=instagram`.
   Termos de pesquisa são consultados na hora, até 100, e não são guardados.
 
+## Formulários de lead
+
+- Google: `POST /api/webhooks/google-leads/<id da conexão>`, autenticado por `google_key` (derivada de
+  `APP_ENCRYPTION_KEY`; a tela de contas mostra ao proprietário). Não exige OAuth.
+- Meta: `/api/webhooks/meta-leads`, com `META_LEADS_VERIFY_TOKEN` e `X-Hub-Signature-256` (`META_APP_SECRET`).
+  O lead é lido com o token da Página, obtido com o token da conexão que tem o mesmo `pageId`.
+  Permissões: `leads_retrieval`, `pages_show_list`, `pages_read_engagement`, `pages_manage_metadata`,
+  `pages_manage_ads` (além das de anúncios); a Página precisa assinar `leadgen` em `subscribed_apps`.
+- Cada lead vira empresa (se informada), contato e oportunidade "Interesse confirmado", com as respostas no
+  histórico. A permissão de WhatsApp não é concedida nem alterada. Leads de teste não entram no CRM.
+- Não testado contra as APIs reais.
+
 ## Confirmado na documentação oficial
 
 - Criação de campanha de Busca (`containsEuPoliticalAdvertising` obrigatório), limites do anúncio responsivo,

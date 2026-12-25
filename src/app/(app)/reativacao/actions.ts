@@ -75,7 +75,7 @@ export async function runAssistant(_prev: AssistState, form: FormData): Promise<
     if (error) return { notice: error.message };
     catalog = data as Product[];
   }
-  const r = await assist(workspace.id, task, input, catalog);
+  const r = await assist(workspace.id, task, input, catalog, workspace.brand?.ai_profile);
   const o = r.output;
   const names = new Map(catalog.map((p) => [p.id, p.name]));
   const urgency = { low: "baixa", medium: "média", high: "alta" };

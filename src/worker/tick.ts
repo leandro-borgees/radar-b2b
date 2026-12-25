@@ -5,9 +5,10 @@ import { jobs as contacts } from "@/modules/contacts/jobs";
 import { jobs as maintenance } from "@/modules/maintenance/jobs";
 import { jobs as radar } from "@/modules/radar/jobs";
 import { jobs as reactivation } from "@/modules/reactivation/jobs";
+import { jobs as pncp } from "@/modules/signals/pncp-jobs";
 import { jobs as whatsapp } from "@/modules/whatsapp/jobs";
 
-const modules: ModuleJobs[] = [radar, whatsapp, ads, reactivation, maintenance, contacts];
+const modules: ModuleJobs[] = [radar, whatsapp, ads, reactivation, maintenance, contacts, pncp];
 const handlers = Object.assign({}, ...modules.map((m) => m.handlers));
 const db = adminClient();
 

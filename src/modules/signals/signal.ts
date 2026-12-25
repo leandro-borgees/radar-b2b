@@ -45,7 +45,9 @@ export type Candidate = z.output<typeof candidateSchema>;
  */
 export function dedupeKey(c: Pick<Candidate, "kind" | "companyName" | "occursOn" | "sourceUrl" | "description">) {
   const company = normalizeName(c.companyName) || fold(c.companyName);
-  const when = c.occursOn ?? (c.sourceUrl || fold(c.description));
+  // Compra pública: um órgão tem várias com o mesmo prazo, e o prazo pode ser prorrogado. O link identifica.
+  const when = c.kind === "public_purchase" && c.sourceUrl ? c.sourceUrl
+    : c.occursOn ?? (c.sourceUrl || fold(c.description));
   return `${c.kind}|${company}|${when}`.slice(0, 500);
 }
 

@@ -2,11 +2,15 @@ import { buttonCls, Card, Field, Flash, inputCls, PageHeader } from "@/component
 import { requireContext } from "@/lib/auth";
 import { Back } from "../back";
 import { saveOperation } from "./actions";
+import { SiteProfile } from "./site-profile";
 
 const BRAND = [["display_name", "Nome exibido"], ["primary_color", "Cor principal (#RRGGBB)"], ["logo_url", "Endereço do logo (https)"],
   ["contact_email", "E-mail de contato"], ["contact_phone", "Telefone de contato"], ["website", "Site"]];
 const RULES = [["quote_days", "Dias para cotação"], ["art_days", "Dias para arte"], ["supply_days", "Dias de insumo"],
   ["personalization_days", "Dias de personalização"], ["shipping_days", "Dias de envio"], ["buffer_days", "Folga em dias"]];
+
+// Ler o site visita algumas páginas e chama a IA.
+export const maxDuration = 300;
 
 export default async function Page({ searchParams }: { searchParams: Promise<{ ok?: string; erro?: string }> }) {
   const { workspace, role } = await requireContext(["owner", "commercial_manager"]);
@@ -27,6 +31,9 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ o
           {role === "owner" && <button className={buttonCls + " lg:col-span-2"}>Salvar</button>}
         </fieldset>
       </form>
+      <div className="mt-4">
+        <SiteProfile key={workspace.brand?.ai_profile ?? ""} website={workspace.brand?.website ?? ""} saved={workspace.brand?.ai_profile ?? ""} canEdit={role === "owner"} />
+      </div>
     </>
   );
 }

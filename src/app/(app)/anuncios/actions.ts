@@ -181,6 +181,17 @@ export async function disconnect(f: FormData) {
   done(CONNECTIONS, "Conta desativada e token apagado.");
 }
 
+/** Nova versão = nova chave do webhook de leads; a anterior deixa de ser aceita. */
+export async function rotateLeadKey(f: FormData) {
+  const ctx = await requireContext(OWNER);
+  const conn = await getConnection(adminClient(), ctx.workspace.id, field(f, "id"));
+  if (!conn || conn.provider !== "google_ads") fail(CONNECTIONS, "Conexão não encontrada.");
+  const { error } = await ctx.supabase.from("connections").update({ config: { ...conn!.config, leadKeyVersion: String(Date.now()) } })
+    .eq("workspace_id", ctx.workspace.id).eq("id", conn!.id);
+  if (error) fail(CONNECTIONS, error.message);
+  done(CONNECTIONS, "Nova chave gerada. Atualize o formulário no Google Ads.");
+}
+
 const METRICS = "/anuncios/metricas";
 
 export async function importApi(f: FormData) {
