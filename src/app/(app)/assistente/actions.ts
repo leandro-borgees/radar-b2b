@@ -54,12 +54,13 @@ export async function ask(form: FormData) {
 }
 
 export async function confirm(form: FormData) {
-  const { supabase, workspace, user } = await requireContext(COMMERCIAL);
+  const { supabase, workspace, user, role } = await requireContext(COMMERCIAL);
   const id = z.uuid().safeParse(form.get("id")).data;
   if (!id) return fail(PATH, "Proposta inválida.");
   let result: Awaited<ReturnType<typeof confirmProposal>>;
   try {
-    result = await confirmProposal({ db: supabase, admin: adminClient(), workspace, userId: user.id, handlers: HANDLERS }, id);
+    result = await confirmProposal({ db: supabase, admin: adminClient(), workspace, userId: user.id, handlers: HANDLERS,
+      canRunAgents: role === "owner" || role === "commercial_manager" }, id);
   } catch (e) {
     console.error(e);
     result = { error: "Não foi possível executar a ação." };

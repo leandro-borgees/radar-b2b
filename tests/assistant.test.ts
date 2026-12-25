@@ -85,7 +85,7 @@ describe("Radar IA sobre o banco", () => {
       "insert into assistant_messages (workspace_id, user_id, role, body, sources) values ($1,$2,'assistant','x',$3) returning id",
       [a.ws, a.user, JSON.stringify([{ proposal }])])).rows[0].id;
     const handlers: AgentHandler[] = [{ agent: "director", kind: "director.plan", title: "Plano do dia", standalone: true, run: async () => ({ summary: "" }) }];
-    const deps = { db, admin: db, workspace: ws, userId: a.user, handlers };
+    const deps = { db, admin: db, workspace: ws, userId: a.user, handlers, canRunAgents: true };
 
     const id = await message({ type: "create_task", title: "Ligar para a Acme", due: "today" });
     expect(await confirmProposal({ ...deps, userId: b.user }, id)).toHaveProperty("error");
@@ -93,7 +93,11 @@ describe("Radar IA sobre o banco", () => {
     expect(await confirmProposal(deps, id)).toHaveProperty("error");
     expect((await pg.query("select 1 from tasks where workspace_id = $1", [a.ws])).rows).toHaveLength(1);
 
-    expect(await confirmProposal(deps, await message({ type: "run_agent", agent: "director" }))).toHaveProperty("ok");
+    const run = await message({ type: "run_agent", agent: "director" });
+    // Vendas não dispara agente: pedido direto liberaria escrita com o agente desligado.
+    expect(await confirmProposal({ ...deps, canRunAgents: false }, run)).toHaveProperty("error");
+    expect((await pg.query("select 1 from agent_tasks where workspace_id = $1", [a.ws])).rows).toHaveLength(0);
+    expect(await confirmProposal(deps, run)).toHaveProperty("ok");
     expect(await confirmProposal(deps, await message({ type: "run_agent", agent: "market" }))).toHaveProperty("error");
     expect(await confirmProposal(deps, await message({ type: "delete_all" }))).toHaveProperty("error");
     await pg.close();

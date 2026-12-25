@@ -52,10 +52,12 @@ export type ExecDeps = {
   workspace: { id: string; timezone: string };
   userId: string;
   handlers: AgentHandler[];
+  /** Pedido direto libera as ferramentas de escrita do agente: só a gestão. */
+  canRunAgents: boolean;
 };
 
 /** Executa, uma única vez, a proposta gravada na mensagem. Nada do que o navegador envia vira parâmetro. */
-export async function confirmProposal({ db, admin, workspace, userId, handlers }: ExecDeps, messageId: string):
+export async function confirmProposal({ db, admin, workspace, userId, handlers, canRunAgents }: ExecDeps, messageId: string):
   Promise<{ ok: string; href: string } | { error: string }> {
   const mine = () => admin.from("assistant_messages");
   const { data: msg, error } = await mine().select("id,sources,task_id")
@@ -65,6 +67,7 @@ export async function confirmProposal({ db, admin, workspace, userId, handlers }
   const parsed = proposalSchema.safeParse(stored && "proposal" in stored ? stored.proposal : null);
   if (!parsed.success) return { error: "Proposta não encontrada." };
   const p = parsed.data;
+  if (p.type === "run_agent" && !canRunAgents) return { error: "Só a gestão pode colocar um agente para rodar." };
   const handler = p.type === "run_agent" ? handlers.find((h) => h.agent === p.agent && h.standalone) : undefined;
   if (p.type === "run_agent" && !handler) return { error: "Este agente ainda não tem execução sem entrada." };
 
