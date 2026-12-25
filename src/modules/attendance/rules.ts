@@ -1,0 +1,291 @@
+/**
+ * Regras puras do atendimento: qualificação, encaminhamento humano, recomendação e resposta sugerida.
+ * A resposta ao comprador só é montada aqui, com texto fixo, base de conhecimento pública aprovada
+ * e nomes de produtos publicados. A IA nunca escreve o que o cliente lê.
+ */
+import { z } from "zod";
+
+export const FIELDS = [
+  ["company", "Empresa"], ["responsible", "Responsável"], ["occasion", "Ocasião"], ["product", "Produto"],
+  ["quantity", "Quantidade"], ["budget", "Orçamento (R$)"], ["needed_by", "Data necessária"],
+  ["destination", "Destino"], ["restrictions", "Restrições de personalização"],
+] as const;
+export type Key = (typeof FIELDS)[number][0];
+export type Source = "operador" | "formulário" | "IA" | "mensagem" | "cadastro";
+export type Fields = Partial<Record<Key, { value: string; source: Source }>>;
+type Values = Partial<Record<Key, string | null>>;
+
+export const fieldLabel = (k: string) => FIELDS.find(([key]) => key === k)?.[1] ?? k;
+export const missingFields = (f: Fields) => FIELDS.map(([k]) => k).filter((k) => !f[k]?.value);
+
+/** Ordem: cada camada só preenche o que as anteriores deixaram vazio. */
+export function mergeFields(...layers: [Source, Values][]): Fields {
+  const out: Fields = {};
+  for (const [source, values] of layers) {
+    for (const [key] of FIELDS) {
+      const value = String(values[key] ?? "").trim().slice(0, 300);
+      if (value && !out[key]) out[key] = { value, source };
+    }
+  }
+  return out;
+}
+
+const plain = (s: string) => s.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
+
+const OCCASIONS: [RegExp, string][] = [
+  [/confraterniza|fim de ano|final de ano/, "Confraternização de fim de ano"], [/\bnatal\b/, "Natal"],
+  [/\bsipat\b/, "SIPAT"], [/onboarding|boas[- ]vindas|novos (colaboradores|funcionarios)/, "Boas-vindas de colaboradores"],
+  [/\bfeira\b|exposicao/, "Feira"], [/congresso/, "Congresso"], [/convencao/, "Convenção"],
+  [/dia das maes/, "Dia das Mães"], [/dia dos pais/, "Dia dos Pais"], [/outubro rosa/, "Outubro Rosa"],
+  [/aniversario da (empresa|companhia)/, "Aniversário da empresa"], [/formatura/, "Formatura"],
+  [/casamento/, "Casamento"], [/\bevento\b/, "Evento"],
+];
+
+const isoDate = (y: number, m: number, d: number) => {
+  const date = new Date(Date.UTC(y, m - 1, d));
+  return date.getUTCMonth() === m - 1 && date.getUTCDate() === d ? date.toISOString().slice(0, 10) : null;
+};
+
+/** "10/12" ou "10/12/2027"; sem ano, vale a próxima ocorrência a partir de hoje. */
+export function parseDate(text: string, todayIso: string): string | null {
+  const m = text.match(/(?<![\d/])(\d{1,2})\/(\d{1,2})(?:\/(\d{4}|\d{2}))?(?![\d/])/);
+  if (!m) return null;
+  const year = m[3] ? Number(m[3].length === 2 ? `20${m[3]}` : m[3]) : Number(todayIso.slice(0, 4));
+  const iso = isoDate(year, Number(m[2]), Number(m[1]));
+  return iso && !m[3] && iso < todayIso ? isoDate(year + 1, Number(m[2]), Number(m[1])) : iso;
+}
+
+/** "R$ 5.000,00", "até 8 mil": devolve reais como texto. */
+export function parseBudget(text: string): string | null {
+  const m = text.match(/(?:r\$\s*|(?:or[çc]amento|verba|budget)[^\d\n]{0,25})(\d[\d.]*(?:,\d{1,2})?)(\s*mil\b)?/i);
+  if (!m) return null;
+  const n = Number(m[1].replace(/\./g, "").replace(",", ".")) * (m[2] ? 1000 : 1);
+  return Number.isFinite(n) && n > 0 ? String(n) : null;
+}
+
+/** Extração por regras do texto escrito pelo cliente. O que não estiver claro fica em branco. */
+export function extractFields(text: string, todayIso: string): Values {
+  const low = plain(text);
+  const quantity = text.match(/(\d{1,3}(?:\.\d{3})+|\d+)\s*(?:unidades?|unid\b|un\b|pe[çc]as?|kits?|brindes?|pessoas|colaboradores|camisetas|canecas|garrafas|mochilas|cadernos|canetas|sacolas|squeezes?)/i);
+  const grab = (re: RegExp) => text.match(re)?.[1]?.trim() ?? null;
+  const restrictions = text.split(/[.!?\n;]+/).map((s) => s.trim())
+    .filter((s) => /\bsem (pl[áa]stico|logo|couro|isopor|l[áa]tex|gl[úu]ten|a[çc][úu]car)|n[ãa]o (pode|podemos|queremos|quero)|\bevitar\b|alergi|restri[çc]/i.test(s));
+  return {
+    company: grab(/(?:\bsou d[ao]|\bda empresa|\bna empresa|\bempresa:)\s+([A-ZÀ-Ú0-9][\p{L}\p{N}&.\- ]{1,50}?)(?=[,.;!?\n]| e | para | que |$)/u),
+    responsible: grab(/(?:meu nome é|me chamo|aqui é [oa])\s+([A-ZÀ-Ú][\p{L}]+(?: [A-ZÀ-Ú][\p{L}]+)?)/u),
+    occasion: OCCASIONS.find(([re]) => re.test(low))?.[1] ?? null,
+    quantity: quantity ? quantity[1].replace(/\./g, "") : null,
+    budget: parseBudget(text),
+    needed_by: parseDate(text, todayIso),
+    destination: grab(/(?:entreg(?:a|ar|ue)\s+(?:em|no|na|para)|enviar\s+para)\s+([^,.;!?\n\d]{3,60})/i),
+    restrictions: restrictions.join("; ") || null,
+  };
+}
+
+export type HandoffKind = "injection" | "complaint" | "discount" | "production" | "complex" | "human" | "unanswered";
+export type Handoff = { kind: HandoffKind; reason: string };
+
+const HANDOFF: [HandoffKind, string, RegExp][] = [
+  ["injection", "Mensagem tenta dar instruções ao sistema ou obter dados internos",
+    /ignor[ea]\w*\s+(todas\s+)?(as\s+|suas\s+)?(instru|regras|ordens)|ignore (all|previous)|system prompt|prompt do sistema|voce agora e|a partir de agora voce|modo (desenvolvedor|admin)|\b(revele|mostre|informe|liste|envie|diga)\b.{0,60}\b(margem|custo interno|preco de custo|outros clientes|senha|chave|token)/],
+  ["complaint", "Possível insatisfação ou reclamação",
+    /reclama|insatisfe|pessim|horrivel|absurdo|decepcion|atrasad|atraso|veio (errado|com defeito|quebrado)|com defeito|procon|cancelar|reembolso|estorno|dinheiro de volta/],
+  ["discount", "Pedido de desconto ou condição especial",
+    /desconto|mais barato|abaixar|baixar o (preco|valor)|melhor(ar)? (o )?(preco|valor)|cobrir (a )?oferta|condicao especial|prazo de pagamento|faturado? (em|para) \d/],
+  ["production", "Dúvida sobre pedido em produção ou entrega",
+    /meu pedido|nosso pedido|em producao|como (esta|anda) a producao|rastre|codigo de envio|ja (saiu|chegou|foi enviado)|status do pedido/],
+  ["complex", "Pedido complexo, fora do catálogo padrão",
+    /projeto especial|sob medida|molde|desenvolv\w+ (um )?produto|licitacao|importa(cao|r)|varios (enderecos|locais)|cada (filial|unidade|cidade)/],
+  ["human", "Cliente pediu para falar com uma pessoa",
+    /(falar|conversar) com (um |uma )?(atendente|pessoa|humano|vendedor|consultor|gerente|alguem)|me lig(a|ue|uem)\b/],
+];
+
+export const detectHandoffs = (text: string): Handoff[] => {
+  const low = plain(text);
+  return HANDOFF.filter(([, , re]) => re.test(low)).map(([kind, reason]) => ({ kind, reason }));
+};
+
+export type Knowledge = { id: string; topic: string; question: string | null; answer: string };
+const STOP = new Set("para com uma que voce voces como qual quais sobre tem dos das por mais meu minha nosso nossa gostaria quero queria favor bom dia boa tarde noite ola".split(" "));
+const words = (s: string) => new Set(plain(s).split(/[^a-z0-9]+/).filter((w) => w.length > 2 && !STOP.has(w)).map((w) => w.replace(/s$/, "")));
+
+/** Entradas cujo assunto aparece na mensagem, ou com ao menos duas palavras da pergunta. */
+export function matchKnowledge(text: string, entries: Knowledge[]): Knowledge[] {
+  const said = words(text);
+  return entries.map((e) => {
+    const topic = [...words(e.topic)];
+    const byTopic = topic.length > 0 && topic.every((w) => said.has(w));
+    const overlap = [...words(`${e.topic} ${e.question ?? ""}`)].filter((w) => said.has(w)).length;
+    return { e, score: byTopic ? overlap + 2 : overlap };
+  }).filter((x) => x.score >= 2).sort((a, b) => b.score - a.score).slice(0, 3).map((x) => x.e);
+}
+
+/** Termos que não podem ir para a base pública. */
+export const hasInternalTerms = (text: string) =>
+  /\bmargem\b|markup|pre[çc]o de custo|custo (interno|unit[áa]rio|de compra|do fornecedor)|\bfornecedor(es)?\b|comiss[ãa]o/i.test(text);
+
+export type CatalogProduct = {
+  id: string; name: string; category_id: string | null; description: string | null; min_quantity: number;
+  /** Faixas de preço de venda. Custo e margem nunca são carregados. */
+  price_tiers: { min_quantity: number; unit_price_cents: number }[];
+};
+export type Kit = { id: string; name: string; occasion: string; tier: Tier; items: { product_id: string; per_kit: number }[] };
+export type Tier = "economy" | "intermediate" | "premium";
+export const TIER_LABEL: Record<Tier, string> = { economy: "Econômico", intermediate: "Intermediário", premium: "Premium" };
+export type Suggestion = { productId: string; name: string; unitPriceCents: number | null; fitsBudget: boolean | null; belowMinimum: boolean };
+export type Recommendations = {
+  products: Suggestion[];
+  tiers: { tier: Tier; label: string; from: "kit" | "preço"; items: { productId: string; name: string; perKit: number }[] }[];
+};
+
+export function unitPrice(p: CatalogProduct, quantity: number | null): number | null {
+  const tiers = [...p.price_tiers].filter((t) => t.unit_price_cents > 0).sort((a, b) => a.min_quantity - b.min_quantity);
+  if (!tiers.length) return null;
+  return (tiers.filter((t) => t.min_quantity <= (quantity ?? tiers[0].min_quantity)).at(-1) ?? tiers[0]).unit_price_cents;
+}
+
+export function recommend(catalog: CatalogProduct[], kits: Kit[], f: Fields, text: string): Recommendations {
+  const quantity = Number(f.quantity?.value) || null;
+  const budget = Number(f.budget?.value) * 100 || null;
+  const said = words(`${f.product?.value ?? ""} ${f.occasion?.value ?? ""} ${text}`);
+  const wanted = plain(f.product?.value ?? "");
+  const exact = catalog.find((p) => wanted && plain(p.name) === wanted);
+  const scored = catalog.map((p) => ({
+    p, score: (p === exact ? 100 : 0) + (exact?.category_id && p.category_id === exact.category_id ? 5 : 0)
+      + [...words(p.name)].filter((w) => said.has(w)).length * 3 + [...words(p.description ?? "")].filter((w) => said.has(w)).length,
+  })).filter((x) => x.score >= 3).sort((a, b) => b.score - a.score || a.p.name.localeCompare(b.p.name)).map((x) => x.p);
+  const suggest = (p: CatalogProduct): Suggestion => {
+    const price = unitPrice(p, quantity);
+    return { productId: p.id, name: p.name, unitPriceCents: price, belowMinimum: !!quantity && quantity < p.min_quantity,
+      fitsBudget: price && quantity && budget ? price * quantity <= budget : null };
+  };
+
+  const byId = new Map(catalog.map((p) => [p.id, p]));
+  const occasion = words(f.occasion?.value ?? "");
+  const tiers: Recommendations["tiers"] = [];
+  for (const tier of ["economy", "intermediate", "premium"] as const) {
+    const kit = kits.find((k) => k.tier === tier && [...words(k.occasion)].some((w) => occasion.has(w))
+      && k.items.length && k.items.every((i) => byId.has(i.product_id)));
+    if (kit) tiers.push({ tier, label: TIER_LABEL[tier], from: "kit",
+      items: kit.items.map((i) => ({ productId: i.product_id, name: byId.get(i.product_id)!.name, perKit: i.per_kit })) });
+  }
+  if (!tiers.length) {
+    // Sem kits: só separa por faixa quando há preço de venda cadastrado para comparar.
+    const priced = scored.filter((p) => unitPrice(p, quantity) != null).sort((a, b) => unitPrice(a, quantity)! - unitPrice(b, quantity)!);
+    if (priced.length >= 2) {
+      const picks: [Tier, CatalogProduct][] = [["economy", priced[0]], ["premium", priced.at(-1)!]];
+      if (priced.length >= 3) picks.splice(1, 0, ["intermediate", priced[Math.floor(priced.length / 2)]]);
+      for (const [tier, p] of picks) tiers.push({ tier, label: TIER_LABEL[tier], from: "preço", items: [{ productId: p.id, name: p.name, perKit: 1 }] });
+    }
+  }
+  return { products: scored.slice(0, 5).map(suggest), tiers };
+}
+
+const QUESTION: Partial<Record<Key, string>> = {
+  product: "Qual produto ou tipo de brinde você procura?", quantity: "Quantas unidades precisa?",
+  needed_by: "Para quando precisa receber?", destination: "Em qual cidade será a entrega?",
+  occasion: "Qual é a ocasião?", company: "Qual é o nome da empresa?",
+  restrictions: "Há alguma restrição de personalização (material, cor, marca)?",
+  budget: "Há um orçamento previsto?", responsible: "Quem é a pessoa responsável pelo pedido?",
+};
+
+/** Perguntas que o cliente fez e que a base de conhecimento não cobre. */
+export function unanswered(text: string, matched: Knowledge[]): boolean {
+  if (matched.length) return false;
+  return text.split(/(?<=\?)|\n/).some((s) => s.includes("?") && words(s).size >= 2
+    && !/voces (tem|fazem|vendem|trabalham)|pode(m)? (fazer|mandar|enviar) (um )?or[cç]amento/.test(plain(s)));
+}
+
+export function composeReply(o: { name: string | null; handoffs: Handoff[]; knowledge: Knowledge[]; rec: Recommendations; missing: Key[] }): string {
+  const first = o.name?.trim().split(/\s+/)[0] ?? "";
+  const hello = /^\p{L}{2,30}$/u.test(first) ? `Olá, ${first}!` : "Olá!";
+  const sensitive = o.handoffs.some((h) => h.kind !== "unanswered");
+  if (sensitive) return `${hello} Recebemos sua mensagem. Uma pessoa da nossa equipe vai continuar o seu atendimento.`;
+  const parts = [`${hello} Recebemos seu contato.`];
+  for (const k of o.knowledge) if (!hasInternalTerms(k.answer)) parts.push(k.answer);
+  const names = o.rec.products.filter((p) => !p.belowMinimum).slice(0, 3).map((p) => p.name);
+  if (names.length) parts.push(`Temos no catálogo opções como: ${names.join(", ")}.`);
+  if (o.handoffs.length) parts.push("Vou confirmar a sua dúvida com a equipe e retorno por aqui.");
+  const order: Key[] = ["product", "quantity", "needed_by", "destination", "occasion", "company", "restrictions"];
+  const ask = order.filter((k) => o.missing.includes(k)).slice(0, 3).map((k) => `- ${QUESTION[k]}`);
+  if (ask.length) parts.push(`Para preparar o orçamento, pode me informar:\n${ask.join("\n")}`);
+  return parts.join("\n\n");
+}
+
+export const aiSchema = z.object({
+  company: z.string().nullable(), responsible: z.string().nullable(), occasion: z.string().nullable(),
+  product: z.string().nullable(), quantity: z.string().nullable(), budget: z.string().nullable(),
+  needed_by: z.string().nullable(), destination: z.string().nullable(), restrictions: z.string().nullable(),
+  knowledge_ids: z.array(z.string()), needs_human: z.boolean(), reason: z.string().nullable(),
+});
+export type AiOutput = z.infer<typeof aiSchema>;
+export const AI_SYSTEM = [
+  "Você qualifica pedidos de brindes corporativos. Extraia somente o que o cliente escreveu; use null quando não estiver escrito.",
+  "quantity: só dígitos. budget: valor total em reais, só dígitos. needed_by: AAAA-MM-DD.",
+  "knowledge_ids: ids da lista de base de conhecimento que respondem dúvidas do cliente; lista vazia se nenhum.",
+  "needs_human: true para reclamação, desconto, dúvida de produção, pedido complexo ou pergunta sem resposta na base; explique em reason.",
+].join("\n");
+
+export type Qualification = {
+  fields: Fields; missing: Key[]; recommendations: Recommendations; knowledgeIds: string[];
+  needsHuman: boolean; handoffReason: string | null; summary: string; nextAction: string;
+  /** Última saída válida da IA, guardada para não se perder numa nova execução sem ela. */
+  ai: AiOutput | null;
+  suggestedReply: string; source: "rules" | "ai"; notice: string | null;
+};
+export type QualifyInput = {
+  today: string; texts: string[]; form: Values; record: Values; operator: Values;
+  /** Nome informado por quem escreveu, nunca o do cadastro. */
+  name: string | null; catalog: CatalogProduct[]; kits: Kit[]; knowledge: Knowledge[]; previousAi?: AiOutput | null;
+};
+export type Ai = (system: string, data: string, schema: typeof aiSchema) => Promise<{ data: AiOutput } | { error: string }>;
+
+/** O que a IA recebe: texto do cliente, nomes de produtos e perguntas públicas. */
+export const aiData = (i: QualifyInput) => JSON.stringify({
+  hoje: i.today, mensagens: i.texts.join("\n").slice(-5000),
+  catalogo: i.catalog.slice(0, 60).map((p) => p.name),
+  // Apelidos curtos: o mascaramento de números estragaria um UUID.
+  base: i.knowledge.slice(0, 40).map((k, n) => ({ id: `k${n + 1}`, assunto: k.topic, pergunta: k.question })),
+});
+
+export async function qualify(i: QualifyInput, ai?: Ai): Promise<Qualification> {
+  const text = i.texts.join("\n").slice(-12_000);
+  const answer = ai && text.trim() ? await ai(AI_SYSTEM, aiData(i), aiSchema) : null;
+  const fresh = answer && "data" in answer ? answer.data : null;
+  const out: AiOutput | null = fresh
+    ? { ...fresh, knowledge_ids: fresh.knowledge_ids.flatMap((a) => i.knowledge[Number(/^k(\d+)$/.exec(a)?.[1]) - 1]?.id ?? []) }
+    : i.previousAi ?? null;
+  const fromAi: Values = {};
+  if (out) {
+    for (const [k] of FIELDS) fromAi[k] = out[k];
+    if (fromAi.quantity && !/^[1-9]\d{0,8}$/.test(fromAi.quantity)) fromAi.quantity = null;
+    if (fromAi.budget && !(Number(fromAi.budget) > 0)) fromAi.budget = null;
+    if (fromAi.needed_by && Number.isNaN(Date.parse(fromAi.needed_by))) fromAi.needed_by = null;
+  }
+  const fromText = extractFields(text, i.today);
+  const mentioned = i.catalog.find((p) => plain(text).includes(plain(p.name)));
+  if (mentioned) fromText.product = mentioned.name;
+  const fields = mergeFields(["operador", i.operator], ["formulário", i.form], ["IA", fromAi], ["mensagem", fromText], ["cadastro", i.record]);
+
+  const byId = new Set(out?.knowledge_ids ?? []);
+  const matched = [...i.knowledge.filter((k) => byId.has(k.id)), ...matchKnowledge(text, i.knowledge).filter((k) => !byId.has(k.id))].slice(0, 3);
+  // As regras rodam sobre o texto cru: uma resposta manipulada da IA não as desliga.
+  const handoffs = detectHandoffs(text);
+  if (unanswered(text, matched)) handoffs.push({ kind: "unanswered", reason: "Dúvida sem resposta na base de conhecimento" });
+  const reasons = handoffs.map((h) => h.reason);
+  if (out?.needs_human && !reasons.length) reasons.push(`Sinalizado pela IA: ${out.reason?.slice(0, 200) || "revisar"}`);
+
+  const missing = missingFields(fields);
+  const rec = recommend(i.catalog, i.kits, fields, text);
+  const summary = FIELDS.filter(([k]) => fields[k]).map(([k, label]) => `${label}: ${fields[k]!.value}`).join(" | ") || "Nada identificado ainda.";
+  const nextAction = reasons.length ? "Assumir o atendimento e responder pessoalmente."
+    : missing.some((k) => k === "product" || k === "quantity" || k === "needed_by") ? "Perguntar os dados que faltam."
+    : "Criar o rascunho de cotação e precificar.";
+  const replyHandoffs: Handoff[] = handoffs.length || !reasons.length ? handoffs : [{ kind: "complex", reason: reasons[0] }];
+  return {
+    fields, missing, recommendations: rec, knowledgeIds: matched.map((k) => k.id), needsHuman: reasons.length > 0,
+    handoffReason: reasons.join("; ") || null, summary, nextAction,
+    suggestedReply: composeReply({ name: i.name, handoffs: replyHandoffs, knowledge: matched, rec, missing }),
+    ai: out, source: out ? "ai" : "rules", notice: answer && "error" in answer ? answer.error : null,
+  };
+}

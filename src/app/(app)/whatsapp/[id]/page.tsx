@@ -8,6 +8,7 @@ import { date } from "@/lib/format";
 import { COMMERCIAL, ROLE_LABEL, type Role } from "@/lib/roles";
 import { adminClient } from "@/lib/supabase/admin";
 import { TEMPLATE_COLS, must, type Template } from "@/modules/whatsapp/context";
+import { manualBlock } from "@/modules/whatsapp/manual";
 import { windowOpen } from "@/modules/whatsapp/eligibility";
 import { getConnection } from "@/modules/whatsapp/meta";
 import { UNKNOWN, renderTemplate } from "@/modules/whatsapp/send";
@@ -22,7 +23,7 @@ const DIRECTION: Record<string, string> = { in: "Contato", out: "Equipe", note: 
 const PERMISSION: Record<string, string> = { unknown: "Não informada", transactional: "Somente atendimento", marketing: "Aceita marketing", opted_out: "Pediu para sair" };
 const PAGE = 50;
 
-type Params = { ok?: string; erro?: string; resposta?: string; modelo?: string; p?: string };
+type Params = { ok?: string; erro?: string; resposta?: string; modelo?: string; sugestao?: string; p?: string };
 
 export default async function Page({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<Params> }) {
   const [{ id }, sp] = await Promise.all([params, searchParams]);
@@ -64,7 +65,14 @@ export default async function Page({ params, searchParams }: { params: Promise<{
   const hasPhone = !conv.phone.startsWith("bsuid:");
   const referral = conv.referral as { headline?: string; source_type?: string; source_id?: string; source_url?: string; ctwa_clid?: string } | null;
   const hidden = <input type="hidden" name="conversationId" value={id} />;
-  const draft = chosen ? renderTemplate(chosen.body, []) : "";
+  // Resposta sugerida pelo atendimento: só da oportunidade ligada a esta conversa.
+  const suggested = sp.sugestao && conv.opportunity_id
+    ? must(await supabase.from("lead_qualifications").select("suggested_reply").eq("workspace_id", ws).eq("opportunity_id", conv.opportunity_id).maybeSingle())
+    : null;
+  const draft = chosen ? renderTemplate(chosen.body, []) : suggested?.suggested_reply ?? "";
+  const blocked = hasPhone
+    ? await manualBlock(supabase, ws, { phone: conv.phone, permission: contact?.whatsapp_permission ?? null, lastInboundAt: conv.last_inbound_at })
+    : null;
 
   return (
     <>
@@ -124,7 +132,7 @@ export default async function Page({ params, searchParams }: { params: Promise<{
                 {provider.map((t) => <Link key={t.id} className="underline" href={`/whatsapp/${id}?modelo=${t.id}`}>{t.name}</Link>)}
               </p>
             )}
-            <form action={sendReply} className="space-y-2" key={model?.id ?? chosen?.id ?? "livre"}>
+            <form action={sendReply} className="space-y-2" key={model?.id ?? chosen?.id ?? (suggested ? "sugestao" : "livre")}>
               {hidden}
               <input type="hidden" name="key" value={randomUUID()} />
               {model ? (
@@ -145,7 +153,7 @@ export default async function Page({ params, searchParams }: { params: Promise<{
           </Card>
           {hasPhone && (
             <Card title="Enviar pelo seu WhatsApp (manual)">
-              <WaDraft key={chosen?.id ?? "livre"} phone={conv.phone} initial={draft} />
+              <WaDraft key={chosen?.id ?? "livre"} {...(blocked ? { blocked } : { phone: conv.phone })} initial={draft} />
               <form action={addEntry} className="mt-3 space-y-2">
                 {hidden}
                 <input type="hidden" name="direction" value="manual_log" />

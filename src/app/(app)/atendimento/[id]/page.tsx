@@ -1,0 +1,144 @@
+import Link from "next/link";
+import { notFound } from "next/navigation";
+import { Badge, Card, Empty, Field, Flash, PageHeader, buttonCls, ghostCls, inputCls } from "@/components/ui";
+import { requireContext } from "@/lib/auth";
+import { brl, date } from "@/lib/format";
+import { COMMERCIAL } from "@/lib/roles";
+import { FIELDS, fieldLabel } from "@/modules/attendance/rules";
+import { loadLead, loadSaved } from "@/modules/attendance/service";
+import { inboundSince, slaDueAt, slaState } from "@/modules/scoring/sla";
+import { manualBlock } from "@/modules/whatsapp/manual";
+import { WaDraft } from "../../whatsapp/wa-draft";
+import { qualifyNow, quoteDraft, registerResponse, saveFields } from "../actions";
+
+export default async function Page({ params, searchParams }: {
+  params: Promise<{ id: string }>; searchParams: Promise<{ ok?: string; erro?: string }>;
+}) {
+  const [{ id }, sp] = await Promise.all([params, searchParams]);
+  const { supabase, workspace } = await requireContext(COMMERCIAL);
+  const lead = await loadLead(supabase, workspace.id, id);
+  if (!lead) notFound();
+  const saved = await loadSaved(supabase, workspace.id, id);
+  const { data: quotes } = await supabase.from("quotes").select("id").eq("workspace_id", workspace.id).eq("opportunity_id", id).limit(1);
+  const { opp, conversations, messages, request, contact } = lead;
+  const at = (v: string | null) => (v ? new Date(v).toISOString() : null);
+  const since = inboundSince({ ...opp, inbound_at: at(opp.inbound_at), created_at: at(opp.created_at)! });
+  const responded = at(opp.first_response_at);
+  const state = since ? slaState(since, responded, workspace.timezone) : null;
+
+  const conversation = [...conversations].sort((a, b) => String(b.last_inbound_at ?? "").localeCompare(String(a.last_inbound_at ?? "")))[0];
+  const phone = contact?.phone?.replace(/\D/g, "");
+  const blocked = !conversation && phone
+    ? await manualBlock(supabase, workspace.id, { phone, permission: contact!.whatsapp_permission, lastInboundAt: null })
+    : null;
+  const fields = saved?.data.fields ?? {};
+  const rec = saved?.data.recommendations;
+  const hidden = <input type="hidden" name="id" value={id} />;
+
+  return (
+    <>
+      <PageHeader title={opp.title} hint={since ? `Entrada: ${date(since, workspace.timezone)}` : "Sem entrada registrada"}>
+        <Link className={ghostCls} href="/atendimento">Voltar</Link>
+      </PageHeader>
+      <Flash params={sp} />
+      <p className="mb-4 flex flex-wrap gap-2 text-sm">
+        {state && <Badge tone={state === "overdue" ? "bad" : state === "met" ? "good" : "warn"}>
+          {responded ? `Respondido ${state === "met" ? "no prazo" : "com atraso"}: ${date(responded, workspace.timezone)}`
+            : `Responder até ${date(slaDueAt(since!, workspace.timezone), workspace.timezone)}${state === "overdue" ? " (atrasado)" : ""}`}
+        </Badge>}
+        {saved?.needs_human && <Badge tone="warn">Precisa de pessoa</Badge>}
+        {contact?.whatsapp_permission === "opted_out" && <Badge tone="bad">Pediu para sair</Badge>}
+      </p>
+      <div className="grid gap-4 lg:grid-cols-2">
+        <div className="space-y-4">
+          <Card title="Encaminhamento">
+            {saved ? (
+              <div className="space-y-1 text-sm">
+                <p>{saved.summary}</p>
+                {saved.handoff_reason && <p><strong>Motivo:</strong> {saved.handoff_reason}</p>}
+                <p><strong>Próxima ação:</strong> {saved.data.nextAction ?? "não informada"}</p>
+                {saved.missing.length > 0 && <p><strong>Falta:</strong> {saved.missing.map(fieldLabel).join(", ")}</p>}
+                <p className="text-stone-600">{saved.data.source === "ai" ? "Com apoio de IA" : "Por regras"} · {date(saved.updated_at, workspace.timezone)}</p>
+              </div>
+            ) : <Empty>Ainda não qualificado.</Empty>}
+            <form action={qualifyNow} className="mt-2">{hidden}<button className={buttonCls}>{saved ? "Qualificar de novo" : "Qualificar agora"}</button></form>
+          </Card>
+          <Card title="O que o cliente escreveu">
+            {request?.description && <p className="mb-2 whitespace-pre-wrap break-words text-sm">Site: {request.description}</p>}
+            {messages.length === 0 && !request?.description && lead.texts.length === 0 && <Empty>Sem mensagens.</Empty>}
+            {!messages.length && !request && lead.texts.map((t, i) => <p key={i} className="whitespace-pre-wrap break-words text-sm">{t}</p>)}
+            <ul className="space-y-2">
+              {messages.map((m, i) => (
+                <li key={i} className="rounded-md bg-stone-100 p-2 text-sm">
+                  <p className="text-xs text-stone-600">{date(new Date(m.created_at).toISOString(), workspace.timezone)}</p>
+                  <p className="whitespace-pre-wrap break-words">{m.body}</p>
+                </li>
+              ))}
+            </ul>
+          </Card>
+          {saved && (
+            <Card title="Resposta sugerida (nada é enviado sozinho)">
+              {conversation ? (
+                <>
+                  <p className="mb-2 whitespace-pre-wrap rounded-md border border-stone-200 p-2 text-sm">{saved.suggested_reply}</p>
+                  {conversation.opportunity_id === id
+                    ? <Link className={buttonCls} href={`/whatsapp/${conversation.id}?sugestao=1`}>Revisar e enviar na conversa</Link>
+                    : <Link className={buttonCls} href={`/whatsapp/${conversation.id}`}>Abrir conversa e ligar a esta oportunidade</Link>}
+                </>
+              ) : phone ? (
+                <WaDraft key={saved.updated_at} {...(blocked ? { blocked } : { phone })} initial={saved.suggested_reply ?? ""} />
+              ) : <p className="whitespace-pre-wrap text-sm">{saved.suggested_reply}</p>}
+            </Card>
+          )}
+          {!responded && since && (
+            <form action={registerResponse}>{hidden}<button className={ghostCls}>Já respondi (telefone ou outro canal)</button></form>
+          )}
+        </div>
+        <div className="space-y-4">
+          <Card title="Qualificação">
+            <form action={saveFields} className="space-y-2" key={saved?.updated_at ?? "novo"}>
+              {hidden}
+              {FIELDS.map(([k, label]) => (
+                <Field key={k} label={`${label}${fields[k] ? ` (${fields[k].source})` : ""}`}>
+                  <input type="hidden" name={`orig_${k}`} value={fields[k]?.value ?? ""} />
+                  <input name={k} type={k === "needed_by" ? "date" : "text"} defaultValue={fields[k]?.value ?? ""} placeholder="não informado" className={inputCls} />
+                </Field>
+              ))}
+              <button className={buttonCls}>Salvar correções</button>
+            </form>
+          </Card>
+          <Card title="Recomendações do catálogo">
+            {!rec || (!rec.products.length && !rec.tiers.length) ? <Empty>Sem recomendação: falta produto identificado, ocasião com kit ou item publicado compatível.</Empty> : (
+              <div className="space-y-2 text-sm">
+                <ul className="space-y-1">
+                  {rec.products.map((p) => (
+                    <li key={p.productId}>
+                      {p.name} · {p.unitPriceCents == null ? "preço não informado" : `${brl(p.unitPriceCents)} por unidade`}
+                      {p.belowMinimum && " · quantidade abaixo do mínimo"}
+                      {p.fitsBudget != null && (p.fitsBudget ? " · cabe no orçamento" : " · acima do orçamento")}
+                    </li>
+                  ))}
+                </ul>
+                {rec.tiers.map((t) => (
+                  <p key={t.tier}><strong>{t.label}</strong> ({t.from === "kit" ? "kit cadastrado" : "por faixa de preço"}): {t.items.map((i) => (i.perKit > 1 ? `${i.perKit}x ${i.name}` : i.name)).join(" + ")}</p>
+                ))}
+              </div>
+            )}
+          </Card>
+          <Card title="Cotação">
+            {quotes?.[0] ? <Link className={buttonCls} href={`/cotacoes/${quotes[0].id}`}>Abrir cotação</Link> : (
+              <form action={quoteDraft} className="space-y-2">
+                {hidden}
+                {rec?.products.map((p) => (
+                  <label key={p.productId} className="flex gap-2 text-sm"><input type="checkbox" name="product" value={p.productId} /> {p.name}</label>
+                ))}
+                <Field label="Quem fatura"><input name="billed_by" required maxLength={160} className={inputCls} /></Field>
+                <button className={buttonCls}>Criar rascunho (sem preços)</button>
+              </form>
+            )}
+          </Card>
+        </div>
+      </div>
+    </>
+  );
+}

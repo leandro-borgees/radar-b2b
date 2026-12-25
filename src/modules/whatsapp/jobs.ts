@@ -1,6 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { isProtected } from "@/modules/crm/service";
 import type { Job, ModuleJobs } from "@/lib/jobs";
+import { noteResponse } from "@/modules/attendance/response";
 import { TEMPLATE_COLS, checkEligibility, must, type Template } from "./context";
 import { findOrCreateConversation } from "./conversations";
 import { replayStatuses } from "./inbound";
@@ -79,7 +80,13 @@ export async function sequenceStep(job: Job, db: SupabaseClient) {
 
 async function scheduledSend(job: Job, db: SupabaseClient) {
   const sent = await dispatch(db, job.workspace_id!, job.payload.messageId as string);
-  if (sent.status === "accepted") await replayStatuses(db, job.workspace_id!, sent.id);
+  if (sent.status === "accepted") {
+    await replayStatuses(db, job.workspace_id!, sent.id);
+    const own = await db.from("messages").select("idempotency_key, conversation_id")
+      .eq("workspace_id", job.workspace_id!).eq("id", sent.id).maybeSingle();
+    // O prazo conta a saída real da resposta agendada, não a hora em que ela foi escrita.
+    if (own.data?.idempotency_key?.startsWith("manual:")) await noteResponse(db, job.workspace_id!, own.data.conversation_id);
+  }
   if (sent.status === "failed") throw new Error(sent.status_detail ?? "Falha no envio");
 }
 

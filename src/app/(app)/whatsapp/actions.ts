@@ -9,6 +9,7 @@ import { phoneE164 } from "@/lib/format";
 import { enqueue } from "@/lib/jobs";
 import { COMMERCIAL, type Role } from "@/lib/roles";
 import { adminClient } from "@/lib/supabase/admin";
+import { noteResponse } from "@/modules/attendance/response";
 import { upsertContact } from "@/modules/crm/service";
 import { TEMPLATE_COLS, must, type Template } from "@/modules/whatsapp/context";
 import { findOrCreateConversation, phoneVariants } from "@/modules/whatsapp/conversations";
@@ -92,7 +93,10 @@ export async function sendReply(f: FormData) {
       sent = queued;
     } else {
       sent = await dispatch(admin, ws, queued.id);
-      if (sent.status === "accepted") await replayStatuses(admin, ws, sent.id);
+      if (sent.status === "accepted") {
+        await replayStatuses(admin, ws, sent.id);
+        await noteResponse(admin, ws, conversation.id);
+      }
     }
     if (!conversation.assignee_id) {
       must(await supabase.from("conversations").update({ assignee_id: user.id }).eq("workspace_id", ws).eq("id", conversation.id));
@@ -115,11 +119,16 @@ async function ownMessage(f: FormData) {
 }
 
 export async function retryMessage(f: FormData) {
-  const { admin, ws, row, path } = await ownMessage(f);
+  const { admin, ws, row, path, conversation } = await ownMessage(f);
   let sent: Message;
   try {
     sent = await dispatch(admin, ws, row.id);
-    if (sent.status === "accepted") await replayStatuses(admin, ws, sent.id);
+    if (sent.status === "accepted") {
+      await replayStatuses(admin, ws, sent.id);
+      // Só respostas escritas por pessoa (chave "manual:") contam para o prazo.
+      const own = await admin.from("messages").select("idempotency_key").eq("workspace_id", ws).eq("id", row.id).maybeSingle();
+      if (own.data?.idempotency_key?.startsWith("manual:")) await noteResponse(admin, ws, conversation.id);
+    }
   } catch (e) {
     return fail(path, message(e));
   }
@@ -151,6 +160,7 @@ export async function addEntry(f: FormData) {
     status: "recorded", idempotency_key: `${direction}:${text(f, "key") || randomUUID()}`,
   });
   if (error && error.code !== "23505") fail(path, error.message);
+  if (direction === "manual_log") await noteResponse(adminClient(), ws, conversation.id);
   done(path, direction === "note" ? "Nota interna salva." : "Contato manual registrado.");
 }
 

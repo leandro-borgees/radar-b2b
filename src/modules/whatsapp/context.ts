@@ -1,4 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { hasSuppression } from "@/modules/contacts/suppression";
 import { isProtected } from "@/modules/crm/service";
 import { DEFAULT_DAILY_LIMIT, NEGOTIATION_STAGES, evaluate, type Block, type Permission } from "./eligibility";
 
@@ -26,6 +27,7 @@ export async function checkEligibility(admin: SupabaseClient, workspaceId: strin
     .eq("workspace_id", workspaceId).eq("id", o.contactId).maybeSingle());
   if (!contact) return { reason: "Contato não encontrado.", temporary: false };
   if (!contact.phone) return { reason: "Contato sem telefone.", temporary: false };
+  if (await hasSuppression(admin, workspaceId, "whatsapp", contact.phone as string)) return { reason: "Número na lista de supressão.", temporary: false };
   const ws = must(await admin.from("workspaces").select("timezone, commercial_rules").eq("id", workspaceId).maybeSingle());
   const conversations = (must(await admin.from("conversations").select("id, status, last_inbound_at")
     .eq("workspace_id", workspaceId).eq("contact_id", o.contactId)) ?? []) as { id: string; status: string; last_inbound_at: string | null }[];
