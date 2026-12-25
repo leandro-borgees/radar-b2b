@@ -40,7 +40,8 @@ async function readHead(res: Response, n = 16) {
     if (done) break;
     bytes.push(...value.slice(0, n - bytes.length));
   }
-  await reader.cancel().catch(() => undefined);
+  // Sem await: dentro do Next o corpo é duplicado e o cancelamento de uma das cópias nunca resolve.
+  void reader.cancel().catch(() => undefined);
   return Uint8Array.from(bytes);
 }
 
