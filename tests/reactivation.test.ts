@@ -58,3 +58,10 @@ describe("fila", () => {
     expect(eligibility({ ...base, block: "limite" }).why).toBe("limite");
   });
 });
+
+describe("supressão", () => {
+  it("bloqueia abordagem manual e automática", () => {
+    expect(eligibility({ contactId: "c", permission: "marketing", protected: false, block: null, suppressed: true }))
+      .toMatchObject({ manual: false, automation: false });
+  });
+});

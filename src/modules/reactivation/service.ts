@@ -1,5 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { today } from "@/lib/format";
+import { contactBlock } from "@/modules/cadence/eligibility";
 import { createOpportunity, isProtected } from "@/modules/crm/service";
 import { automationBlock } from "@/modules/whatsapp/sequences";
 import { fetchAll } from "@/modules/reports/fetch";
@@ -16,16 +17,19 @@ export const loadOrders = (db: SupabaseClient, ws: string, companyId?: string) =
 /** Empresa, contato e permissão de um item da fila. `admin` só é usado após requireContext. */
 export async function describeItem(db: SupabaseClient, admin: SupabaseClient, ws: string, item: QueueItem) {
   const { data: company } = await db.from("companies").select("name").eq("workspace_id", ws).eq("id", item.companyId).maybeSingle();
-  let q = db.from("contacts").select("id,name,whatsapp_permission").eq("workspace_id", ws);
+  let q = db.from("contacts").select("id,name,email,phone,whatsapp_permission").eq("workspace_id", ws);
   q = item.contactId ? q.eq("id", item.contactId) : q.eq("company_id", item.companyId).order("created_at").limit(1);
   const { data: contacts, error } = await q;
   if (error) throw new Error(error.message);
   const contact = contacts?.[0] ?? null;
   const protectedAccount = await isProtected(db, ws, item.companyId);
   const block = contact ? await automationBlock(admin, ws, contact.id, "marketing") : null;
+  const sup = await db.from("suppressions").select("channel,value").eq("workspace_id", ws);
+  if (sup.error) throw new Error(sup.error.message);
+  const suppressed = Boolean(contact && contactBlock(contact, sup.data));
   return {
     companyName: (company?.name as string) ?? "Empresa", contact,
-    ...eligibility({ contactId: contact?.id ?? null, permission: contact?.whatsapp_permission ?? null, protected: protectedAccount, block }),
+    ...eligibility({ contactId: contact?.id ?? null, permission: contact?.whatsapp_permission ?? null, protected: protectedAccount, block, suppressed }),
   };
 }
 

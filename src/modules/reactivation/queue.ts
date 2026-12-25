@@ -44,9 +44,10 @@ export const PERMISSION_LABEL: Record<string, string> = {
   unknown: "sem permissão registrada", transactional: "somente transacional", marketing: "aceita marketing", opted_out: "descadastrado",
 };
 /** Por que a abordagem não pode rodar. `block` é a resposta de automationBlock. */
-export function eligibility(i: { contactId: string | null; permission: string | null; protected: boolean; block: string | null }) {
+export function eligibility(i: { contactId: string | null; permission: string | null; protected: boolean; block: string | null; suppressed?: boolean }) {
   if (i.protected) return { manual: false, automation: false, why: "Conta protegida" };
   if (i.permission === "opted_out") return { manual: false, automation: false, why: "Contato descadastrado" };
+  if (i.suppressed) return { manual: false, automation: false, why: "Contato na lista de supressão" };
   if (!i.contactId) return { manual: true, automation: false, why: "Sem contato vinculado" };
   if (i.permission !== "marketing") return { manual: true, automation: false, why: "Sem permissão de marketing no WhatsApp" };
   if (i.block) return { manual: true, automation: false, why: i.block };

@@ -1,13 +1,19 @@
 import { Badge, buttonCls, Card, Empty, Field, ghostCls, inputCls, PageHeader, Table } from "@/components/ui";
+import { Flash } from "@/components/ui";
+import { DirectorReports, type StoredReport } from "./director";
 import { requireContext } from "@/lib/auth";
 import { loadReport, parsePeriod } from "@/modules/reports/data";
 import { CHANNEL, money, percent, Stat } from "./view";
 
-export default async function Page({ searchParams }: { searchParams: Promise<{ de?: string; ate?: string }> }) {
+export default async function Page({ searchParams }: { searchParams: Promise<{ de?: string; ate?: string; ok?: string; erro?: string }> }) {
   const query = await searchParams;
   const { supabase, workspace, role } = await requireContext(["owner", "commercial_manager", "finance", "media"]);
   const p = parsePeriod(query, workspace.timezone);
   const r = await loadReport(supabase, workspace.id, role, p, workspace.timezone);
+  const manages = role === "owner" || role === "commercial_manager";
+  const stored = manages ? await supabase.from("director_reports").select("id,kind,period_start,content")
+    .eq("workspace_id", workspace.id).order("period_start", { ascending: false }).limit(12) : null;
+  if (stored?.error) throw new Error(stored.error.message);
   const total = r.spendByChannel.reduce((t, s) => t + s.costCents, 0);
   const spendTable = (title: string, rows: typeof r.spendByChannel) => (
     <Card title={title}>
@@ -26,6 +32,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ d
       <PageHeader title="Relatórios" hint="Período pela data no fuso da operação.">
         {r.can.finance && <a className={ghostCls} href={`/relatorios/export?de=${p.from}&ate=${p.to}`}>Exportar CSV</a>}
       </PageHeader>
+      <Flash params={query} />
       <form className="mb-4 flex flex-wrap items-end gap-2">
         <Field label="De"><input type="date" name="de" defaultValue={p.from} className={inputCls} /></Field>
         <Field label="Até"><input type="date" name="ate" defaultValue={p.to} className={inputCls} /></Field>
@@ -78,6 +85,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ d
             )}
           </Card>
         )}
+        {stored && <DirectorReports reports={stored.data as StoredReport[]} />}
         <Card title="Como ler as métricas">
           <ul className="list-disc space-y-1 pl-5 text-sm">
             <li>Valor fechado: propostas aprovadas de oportunidades ganhas no período, menos cancelamentos e descontos lançados.</li>
