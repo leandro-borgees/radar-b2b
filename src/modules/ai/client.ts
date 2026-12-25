@@ -60,8 +60,7 @@ export async function askJson(deps: AiDeps, purpose: string, system: string, inp
     const res = await deps.claude!.beta.messages.create({
       model, max_tokens: CLAUDE_MAX_OUTPUT, system, messages: [{ role: "user", content: input }],
       output_config: { effort: "low", format: { type: "json_schema", schema: json } },
-      // O fallback de servidor não é oferecido para o Haiku.
-      ...(model.startsWith("claude-haiku") ? {} : { betas: ["server-side-fallback-2026-07-01"], fallbacks: "default" as const }),
+      // Sem fallback de servidor: ele poderia repetir o pedido num modelo acima do teto.
     });
     await charge(claudeTokens(res.usage), res.usage.input_tokens, res.usage.output_tokens);
     // refusal, schema_enforcement_failed, max_tokens etc.: descarta a resposta.

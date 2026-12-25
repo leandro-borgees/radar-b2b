@@ -59,18 +59,19 @@ const claudeReply = (over: Record<string, unknown> = {}) => vi.fn(async () => ({
   content: [{ type: "thinking", thinking: "" }, { type: "text", text: '{"summary":"ok"}' }], ...over,
 }) as never);
 const claudeDeps = (create: ReturnType<typeof claudeReply>, over: Partial<AiDeps> = {}) =>
-  deps({ provider: "anthropic", model: "claude-opus-5-6", claude: { beta: { messages: { create } } }, ...over });
+  deps({ provider: "anthropic", model: "claude-sonnet-5-6", claude: { beta: { messages: { create } } }, ...over });
 
 describe("cliente de IA com Claude", () => {
-  it("envia mascarado, com esquema, esforço e fallback, e soma entrada e saída", async () => {
+  it("envia mascarado, com esquema e esforço, sem fallback para outro modelo, e soma entrada e saída", async () => {
     const create = claudeReply();
     const d = claudeDeps(create);
     expect(await runTask(d, "summary", "ligar 11999998888")).toEqual({ source: "ai", output: { summary: "ok" } });
     const params = (create.mock.calls as unknown as [Record<string, unknown>][])[0][0];
     expect(params).toMatchObject({
-      model: "claude-opus-5-6", fallbacks: "default", betas: ["server-side-fallback-2026-07-01"],
+      model: "claude-sonnet-5-6",
       output_config: { effort: "low", format: { type: "json_schema", schema: { additionalProperties: false } } },
     });
+    expect(params).not.toHaveProperty("fallbacks");
     expect(JSON.stringify(params)).not.toContain("99999");
     expect(d.record).toHaveBeenCalledWith("summary", 42);
     expect(d.fetch).not.toHaveBeenCalled();
@@ -99,10 +100,15 @@ describe("escolha do provedor", () => {
   const a = { ANTHROPIC_API_KEY: "a" }, o = { OPENAI_API_KEY: "o", OPENAI_MODEL: "m" };
   it("Claude, depois OpenAI, depois regras", () => {
     expect(pickProvider({ ...a, ...o, ANTHROPIC_MODEL: "", AI_PROVIDER: "" }))
-      .toMatchObject({ provider: "anthropic", model: "claude-opus-5-6" });
+      .toMatchObject({ provider: "anthropic", model: "claude-sonnet-5-6" });
     expect(pickProvider({ ...a, ANTHROPIC_MODEL: "outro" })?.model).toBe("outro");
     expect(pickProvider(o)?.provider).toBe("openai");
     expect(pickProvider({})).toBeNull();
+  });
+  it("modelo acima do Sonnet no ambiente é ignorado", () => {
+    for (const ANTHROPIC_MODEL of ["claude-opus-5-6", "claude-fable-5-2"]) {
+      expect(pickProvider({ ...a, ANTHROPIC_MODEL })?.model).toBe("claude-sonnet-5-6");
+    }
   });
   it("AI_PROVIDER força e não troca de fornecedor se faltar chave", () => {
     expect(pickProvider({ ...a, ...o, AI_PROVIDER: "openai" })?.provider).toBe("openai");

@@ -57,7 +57,6 @@ export async function searchSignals(deps: SearchDeps, query: string, today: stri
           tools: [{ type: "web_search_20260318", name: "web_search", max_uses: MAX_SEARCHES, allowed_callers: ["direct"],
             user_location: { type: "approximate", city: "São Paulo", region: "São Paulo", country: "BR", timezone: "America/Sao_Paulo" } }],
           output_config: { effort: "low" },
-          betas: ["server-side-fallback-2026-07-01"], fallbacks: "default",
         }, { signal }).finalMessage();
       } catch (e) {
         // Interrompida por tempo, a chamada pode ter sido cobrada sem informar o uso: conta a reserva.
