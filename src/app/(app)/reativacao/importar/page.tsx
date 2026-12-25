@@ -26,10 +26,16 @@ export default async function Page({ searchParams }: { searchParams: Promise<Sea
       <Flash params={params} />
       <Card title="Novo arquivo">
         <form action={uploadFile} className="grid gap-3 md:grid-cols-3 md:items-end">
-          <Field label="Tipo"><select name="kind" className={inputCls}>{KINDS.map((k) => <option key={k} value={k}>{KIND_LABEL[k]}</option>)}</select></Field>
+          <Field label="Tipo"><select name="kind" className={inputCls}>{KINDS.filter((k) => k !== "protected").map((k) => <option key={k} value={k}>{KIND_LABEL[k]}</option>)}</select></Field>
           <Field label="Arquivo CSV ou XLSX (até 2000 linhas, 4 MB)"><input type="file" name="file" accept=".csv,.xlsx,text/csv" required className={inputCls} /></Field>
           <button className={buttonCls}>Ver prévia</button>
         </form>
+        <p className="mt-3 text-sm text-stone-600">
+          Modelos (só o cabeçalho):{" "}
+          {KINDS.filter((k) => k !== "protected").map((k) => <a key={k} className="mr-3 underline" href={`/configuracoes/carteira/modelo?tipo=${k}`} download>{KIND_LABEL[k]}</a>)}
+          Formate CNPJ/CPF como texto. A carteira do parceiro é importada em{" "}
+          <Link className="underline" href="/configuracoes/carteira">Carteira protegida</Link>, nunca aqui.
+        </p>
       </Card>
       <h2 className="mb-2 mt-6 font-medium">Histórico</h2>
       <form className="mb-3 flex flex-wrap gap-2">

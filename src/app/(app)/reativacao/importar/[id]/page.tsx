@@ -5,6 +5,9 @@ import { requireContext } from "@/lib/auth";
 import { FIELDS, KIND_LABEL, validateRows, type Kind, type Mapping, type RowError } from "@/modules/reactivation/mapping";
 import { confirmImport, saveMapping } from "../actions";
 
+// Vale também para as ações desta tela, que podem demorar.
+export const maxDuration = 300;
+
 export default async function Page({ params, searchParams }:
   { params: Promise<{ id: string }>; searchParams: Promise<{ ok?: string; erro?: string }> }) {
   const [{ id }, flash] = [await params, await searchParams];
@@ -13,17 +16,22 @@ export default async function Page({ params, searchParams }:
     .eq("workspace_id", workspace.id).eq("id", id).maybeSingle();
   if (!batch) notFound();
   const kind = batch.kind as Kind;
-  const stored = batch.mapping as { columns: Mapping; header?: string[]; rows?: string[][] };
+  const stored = batch.mapping as { columns: Mapping; header?: string[]; rows?: string[][]; partnerId?: string | null };
+  const partner = kind === "protected" && stored.partnerId
+    ? (await supabase.from("partners").select("name").eq("workspace_id", workspace.id).eq("id", stored.partnerId).maybeSingle()).data : null;
   const preview = batch.status === "preview" && stored.rows && stored.header
     ? { columns: stored.columns, header: stored.header, rows: stored.rows } : null;
   const checked = preview ? validateRows(kind, preview.rows, preview.columns) : null;
   const errors = checked?.errors ?? (batch.errors as RowError[]);
   return (
     <>
-      <PageHeader title={batch.file_name} hint={`${KIND_LABEL[kind]}: ${batch.total_rows} linhas`}>
-        <Link className={ghostCls} href="/reativacao/importar">Voltar</Link>
+      <PageHeader title={batch.file_name} hint={`${KIND_LABEL[kind]}: ${batch.total_rows} linhas${kind === "protected" ? `, parceiro: ${partner?.name ?? "nenhum"}` : ""}`}>
+        <Link className={ghostCls} href={kind === "protected" ? "/configuracoes/carteira" : "/reativacao/importar"}>Voltar</Link>
       </PageHeader>
       <Flash params={flash} />
+      {kind === "protected" && errors.length > 0 && (
+        <p role="alert" className="mb-4 rounded-md bg-amber-100 p-3 text-sm text-amber-900">As linhas com erro NÃO ficam protegidas. Corrija a planilha e envie novamente.</p>
+      )}
       {preview && checked ? (
         <div className="space-y-4">
           <Card title="Mapeamento de colunas">

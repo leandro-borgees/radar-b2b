@@ -1,6 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { upsertCompany, upsertContact } from "@/modules/crm/service";
 import type { Kind, Row, RowError } from "./mapping";
+import { importProtected } from "./protected";
 
 const literal = (s: string) => s.replace(/[\\%_]/g, "\\$&");
 
@@ -10,9 +11,9 @@ async function companyFor(db: SupabaseClient, ws: string, r: Row) {
     const { data, error } = await db.from("companies").select("id").eq("workspace_id", ws)
       .ilike("name", literal(r.company!.trim())).limit(2);
     if (error) throw new Error(error.message);
-    if (data?.length === 1) return data[0].id as string;
+    if (data?.length === 1) return { id: data[0].id as string, created: false };
   }
-  return (await upsertCompany(db, ws, { name: r.company!, document: r.document, domain: r.domain, city: r.city, state: r.state })).id;
+  return upsertCompany(db, ws, { name: r.company!, document: r.document, domain: r.domain, city: r.city, state: r.state });
 }
 
 /** upsertContact só deduplica por telefone; sem telefone, procura por e-mail ou nome na mesma empresa. */
@@ -32,12 +33,16 @@ async function contactFor(db: SupabaseClient, ws: string, r: Row, companyId: str
   return (await upsertContact(db, ws, { name: r.name!, phone: r.phone, email: r.email, companyId, source: "import" })).id;
 }
 
-export async function importRows(db: SupabaseClient, ws: string, batchId: string, kind: Kind, rows: Row[]) {
+export async function importRows(db: SupabaseClient, ws: string, batchId: string, kind: Kind, rows: Row[], partnerId: string | null = null) {
+  // Antes de companyFor: carteira protegida nunca vira empresa prospectável.
+  if (kind === "protected") return importProtected(db, ws, rows, partnerId);
   const errors: RowError[] = [];
   let ok = 0, duplicates = 0;
   for (const r of rows) {
     try {
-      const companyId = r.company ? await companyFor(db, ws, r) : null;
+      const company = r.company ? await companyFor(db, ws, r) : null;
+      const companyId = company?.id ?? null;
+      if (kind === "accounts" && !company!.created) { duplicates++; continue; }
       const contactId = kind !== "accounts" && r.name ? await contactFor(db, ws, r, companyId) : null;
       if (kind === "orders") {
         const { data, error } = await db.from("past_orders").upsert({

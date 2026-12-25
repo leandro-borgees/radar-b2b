@@ -74,6 +74,10 @@ describe("conectores", () => {
     expect(parseList(html, { selectors: { item: "ul li.card", name: "h3", booth: ".estande", link: "a" } }, "https://x.com/lista"))
       .toEqual([{ company: "Aço Ltda", booth: "B12", evidenceUrl: "https://x.com/e/aco", domain: null }]);
   });
+  it("não perde itens depois de um link sem a aspa final", () => {
+    const html = `<ul><li><b>A</b><a href="https://a.com>a.com</a></li><li class="x"><b>B</b></li><li><b>C</b><a href="https://c.com">c</a></li></ul>`;
+    expect(parseList(html, { selectors: { item: "li", name: "b" } }, "https://x.com").map((e) => e.company)).toEqual(["A", "B", "C"]);
+  });
   it("importa CSV com ; aspas e BOM", () => {
     const rows = parseCsv('﻿Empresa;Estande;Link\r\n"Acme; Filial ""A""";A1;javascript:x\n;B2;\n');
     const out = rowsToExhibitors(rows);

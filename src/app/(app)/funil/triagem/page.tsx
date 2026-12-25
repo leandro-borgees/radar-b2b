@@ -10,7 +10,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ o
     .eq("workspace_id", workspace.id).eq("needs_triage", true).order("created_at").limit(50);
   return (
     <>
-      <PageHeader title="Triagem da carteira protegida" hint="Pedidos espontâneos de contas protegidas">
+      <PageHeader title="Triagem da carteira protegida" hint="Pedidos espontâneos e oportunidades de contas protegidas">
         <Link className={ghostCls} href="/funil">Funil</Link>
       </PageHeader>
       <Flash params={await searchParams} />

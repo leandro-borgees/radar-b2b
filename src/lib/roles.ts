@@ -15,6 +15,7 @@ export const NAV: { href: string; label: string; roles: Role[] }[] = [
   { href: "/inicio", label: "Visão geral", roles: [...ROLES] },
   { href: "/hoje", label: "Oportunidades de hoje", roles: COMMERCIAL },
   { href: "/radar", label: "Radar de eventos", roles: COMMERCIAL },
+  { href: "/empresas/localizar", label: "Localizar empresas", roles: COMMERCIAL },
   { href: "/empresas", label: "Empresas e contatos", roles: COMMERCIAL },
   { href: "/funil", label: "Funil", roles: COMMERCIAL },
   { href: "/whatsapp", label: "WhatsApp", roles: COMMERCIAL },

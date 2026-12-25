@@ -7,7 +7,9 @@ const VOID = new Set(["area", "base", "br", "col", "embed", "hr", "img", "input"
 export function parseHtml(html: string): Node {
   const root: Node = { tag: "#root", attrs: {}, children: [], parent: null };
   let current = root, depth = 0;
-  const clean = html.replace(/<!--[\s\S]*?(?:-->|$)/g, "").replace(/<(script|style|template|noscript)\b[\s\S]*?(?:<\/\1\s*>|$)/gi, "");
+  const clean = html.replace(/<!--[\s\S]*?(?:-->|$)/g, "").replace(/<(script|style|template|noscript)\b[\s\S]*?(?:<\/\1\s*>|$)/gi, "")
+    // Link sem a aspa final (<a href="x>x</a>) engoliria os itens seguintes: fecha a aspa.
+    .replace(/(\shref="[^"<>]*)>(?=[^"<>]*<\/a>)/gi, '$1">');
   for (const [token] of clean.matchAll(/<\/?[A-Za-z][^<>"']*(?:(?:"[^"]*"|'[^']*')[^<>"']*)*>|<|[^<]+/g)) {
     if (token.length === 1 || token[0] !== "<") {
       const text = decodeEntities(token);

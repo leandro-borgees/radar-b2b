@@ -7,6 +7,9 @@ import { runNow } from "../../actions";
 import { Tabs } from "../../parts";
 import { SourceForm } from "../form";
 
+// Vale também para as ações desta tela, que podem demorar.
+export const maxDuration = 300;
+
 const STATUS: Record<string, string> = { ok: "Concluída", error: "Erro", running: "Em andamento" };
 
 export default async function Page({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ ok?: string; erro?: string }> }) {

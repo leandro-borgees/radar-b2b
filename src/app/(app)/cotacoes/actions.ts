@@ -8,6 +8,7 @@ import { appUrl } from "@/lib/env";
 import { done, fail } from "@/lib/flash";
 import { today } from "@/lib/format";
 import { COMMERCIAL } from "@/lib/roles";
+import { opportunityBlocked } from "@/modules/crm/protection";
 import { advanceStage } from "@/modules/crm/service";
 import { ENTRY_LABEL } from "@/modules/production/finance";
 import { productionSpec } from "@/modules/production/flow";
@@ -32,6 +33,7 @@ export async function createQuote(form: FormData) {
   const opportunityId = text(form, "opportunity_id");
   const billedBy = text(form, "billed_by");
   if (!opportunityId || !billedBy) fail("/cotacoes", "Escolha a oportunidade e informe quem fatura.");
+  if (await opportunityBlocked(supabase, workspace.id, opportunityId)) fail("/cotacoes", "Carteira protegida: cotação bloqueada até a gestão liberar.");
   const [quote] = await must(supabase.from("quotes")
     .insert({ workspace_id: workspace.id, opportunity_id: opportunityId, billed_by: billedBy }).select("id"), "/cotacoes");
   const start = today(workspace.timezone);
@@ -160,15 +162,19 @@ export type LinkState = { url?: string; error?: string };
 /** O token aparece uma única vez, na resposta; o banco guarda só o hash. */
 export async function createProposalLink(_: LinkState, form: FormData): Promise<LinkState> {
   const { supabase, workspace } = await requireContext(COMMERCIAL);
+  const { data: quote, error: quoteError } = await supabase.from("quotes").select("opportunity_id")
+    .eq("workspace_id", workspace.id).eq("id", text(form, "quote_id")).maybeSingle();
+  if (quoteError || !quote) return { error: "Cotação não encontrada." };
+  if (await opportunityBlocked(supabase, workspace.id, quote.opportunity_id)) {
+    return { error: "Carteira protegida: envio da proposta bloqueado até a gestão liberar." };
+  }
   const token = newToken();
   const { error } = await supabase.from("proposal_links").insert({
     workspace_id: workspace.id, quote_id: text(form, "quote_id"), token_hash: sha256(token),
     expires_at: new Date(Date.now() + 15 * 86400_000).toISOString(),
   });
   if (error) return { error: error.message };
-  const { data: quote } = await supabase.from("quotes").select("opportunity_id")
-    .eq("workspace_id", workspace.id).eq("id", text(form, "quote_id")).maybeSingle();
-  if (quote) await advanceFunnel(supabase, workspace.id, quote.opportunity_id, "Proposta enviada");
+  await advanceFunnel(supabase, workspace.id, quote.opportunity_id, "Proposta enviada");
   await followUp(workspace.id, text(form, "quote_id")).catch((e: Error) => console.error("acompanhamento da proposta", e.message));
   return { url: `${appUrl()}/p/${token}` };
 }

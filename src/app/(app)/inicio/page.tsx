@@ -3,6 +3,7 @@ import { Badge, Card, ghostCls, PageHeader } from "@/components/ui";
 import { requireContext } from "@/lib/auth";
 import { loadReport, parsePeriod } from "@/modules/reports/data";
 import { money, percent, Stat } from "../relatorios/view";
+import { FirstSteps } from "./first-steps";
 
 export default async function Page() {
   const { supabase, workspace, role } = await requireContext();
@@ -13,6 +14,7 @@ export default async function Page() {
       <PageHeader title="Visão geral" hint={`${workspace.name}: mês atual`}>
         {["owner", "commercial_manager", "finance", "media"].includes(role) && <Link className={ghostCls} href="/relatorios">Ver relatórios</Link>}
       </PageHeader>
+      {(role === "owner" || role === "commercial_manager") && <FirstSteps supabase={supabase} workspace={workspace} />}
       {r.demo && <p className="mb-3"><Badge tone="warn">Inclui dados de demonstração</Badge></p>}
       {!r.can.pipeline && !r.can.media ? <Card>Use o menu para acompanhar a operação.</Card> : (
         <div className="grid gap-3 md:grid-cols-3">

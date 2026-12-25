@@ -1,9 +1,9 @@
 import { createHash } from "node:crypto";
 import { phoneE164, toCents } from "@/lib/format";
 
-export const KINDS = ["accounts", "contacts", "orders"] as const;
+export const KINDS = ["protected", "accounts", "contacts", "orders"] as const;
 export type Kind = (typeof KINDS)[number];
-export const KIND_LABEL: Record<Kind, string> = { accounts: "Contas (empresas)", contacts: "Contatos", orders: "Pedidos anteriores" };
+export const KIND_LABEL: Record<Kind, string> = { protected: "Carteira protegida (parceiro)", accounts: "Contas (empresas)", contacts: "Contatos", orders: "Pedidos anteriores" };
 
 type FieldDef = { key: string; label: string; required?: boolean; aliases: string[] };
 const company: FieldDef = { key: "company", label: "Empresa", aliases: ["empresa", "cliente", "razao social", "nome fantasia", "conta"] };
@@ -12,9 +12,14 @@ const person: FieldDef[] = [
   { key: "phone", label: "Telefone", aliases: ["telefone", "celular", "whatsapp", "fone"] },
   { key: "email", label: "E-mail", aliases: ["email", "e mail"] },
 ];
+const site: FieldDef = { key: "domain", label: "Site/domínio", aliases: ["site", "dominio", "website"] };
 export const FIELDS: Record<Kind, FieldDef[]> = {
+  protected: [{ key: "company", label: "Nome da conta", required: true, aliases: [...company.aliases.filter((a) => a !== "nome fantasia"), "nome", "nome fantasia"] },
+    doc, site,
+    { key: "aliases", label: "Outros nomes (separe com ;)", aliases: ["outros nomes", "apelidos", "nome fantasia"] },
+    { key: "rules", label: "Regras", aliases: ["regras", "observacoes", "observacao"] }],
   accounts: [{ ...company, required: true }, doc,
-    { key: "domain", label: "Site/domínio", aliases: ["site", "dominio", "website"] },
+    site,
     { key: "city", label: "Cidade", aliases: ["cidade", "municipio"] },
     { key: "state", label: "UF", aliases: ["uf", "estado"] }],
   contacts: [{ key: "name", label: "Nome", required: true, aliases: ["nome", "contato", "nome do contato"] }, ...person, company, doc],
@@ -35,10 +40,21 @@ export const normalize = (s: string) =>
 export function autoMapping(kind: Kind, header: string[]): Mapping {
   const names = header.map(normalize), map: Mapping = {};
   for (const f of FIELDS[kind]) {
-    const i = f.aliases.map((a) => names.indexOf(a)).find((x) => x >= 0);
+    const i = [normalize(f.label), ...f.aliases].map((a) => names.indexOf(a)).find((x) => x >= 0);
     if (i !== undefined) map[f.key] = i;
   }
   return map;
+}
+
+/** Cabeçalho do modelo para download: os próprios rótulos, que o mapeamento automático reconhece. */
+export const templateHeader = (kind: Kind) => FIELDS[kind].map((f) => f.label);
+
+/** Mesma forma que o cadastro manual grava: sem protocolo, "www." nem caminho. null se inválido. */
+export function normalizeDomain(v: string) {
+  const d = v.trim().toLowerCase().replace(/^https?:\/\//, "").replace(/^www\./, "").split("/")[0];
+  // Rede social não identifica empresa: uniria (ou bloquearia) empresas diferentes.
+  if (/(^|\.)(instagram|facebook|linkedin|tiktok|youtube|linktr)\.(com|ee)$|^(wa\.me|gmail\.com|hotmail\.com|outlook\.com)$/.test(d)) return null;
+  return /^[a-z0-9.-]+\.[a-z]{2,}$/.test(d) ? d : null;
 }
 
 export function parseDay(v: string): string | null {
@@ -53,7 +69,7 @@ export function parseDay(v: string): string | null {
 export type Row = {
   line: number; company?: string; document?: string; domain?: string; city?: string; state?: string;
   name?: string; phone?: string; email?: string; orderId?: string; date?: string; item?: string;
-  quantity?: number; event?: string; art?: string; amountCents?: number; externalKey?: string;
+  quantity?: number; event?: string; art?: string; amountCents?: number; externalKey?: string; aliases?: string[]; rules?: string;
 };
 export type RowError = { line: number; message: string };
 
@@ -77,14 +93,25 @@ export function validateRows(kind: Kind, data: string[][], map: Mapping) {
     const problems: string[] = [];
     for (const f of FIELDS[kind]) if (f.required && !get(f.key)) problems.push(`${f.label} vazio`);
     const r: Row = { line };
-    for (const k of ["company", "domain", "city", "state", "name", "item", "event", "art"] as const) if (get(k)) r[k] = get(k);
+    for (const k of ["company", "city", "state", "name", "item", "event", "art"] as const) if (get(k)) r[k] = get(k);
     if (get("order_id")) r.orderId = get("order_id");
     const document = get("document");
     if (document) {
-      const digits = document.replace(/\D/g, "");
-      if (digits.length === 11 || digits.length === 14) r.document = digits;
-      else problems.push("CNPJ/CPF precisa ter 11 ou 14 dígitos");
+      // Planilha numérica perde os zeros à esquerda do CNPJ.
+      const digits = /^\d{12,13}$/.test(document) ? document.padStart(14, "0") : document.replace(/\D/g, "");
+      if (/^[\d.\-/ ]+$/.test(document) && (digits.length === 11 || digits.length === 14)) r.document = digits;
+      else problems.push("CNPJ/CPF precisa ter 11 ou 14 dígitos (formate a coluna como texto)");
     }
+    const domain = get("domain");
+    if (domain) { const d = normalizeDomain(domain); if (d) r.domain = d; else problems.push("site/domínio inválido (use o site da empresa, não rede social ou e-mail)"); }
+    // Sem o corte de 300 caracteres de get(): cortar um nome o deixaria sem proteção.
+    const raw = (k: string) => (map[k] === undefined ? "" : (cells[map[k]] ?? "").trim());
+    const aliases = raw("aliases").split(/[;\n]/).map((s) => s.trim()).filter(Boolean);
+    if (aliases.length > 30 || aliases.some((a) => a.length > 120)) problems.push("outros nomes: no máximo 30, com até 120 caracteres cada");
+    else if (aliases.length) r.aliases = aliases;
+    const rules = raw("rules");
+    if (rules.length > 1000) problems.push("regras com mais de 1000 caracteres");
+    else if (rules) r.rules = rules;
     const phone = get("phone");
     if (phone) { const p = phoneE164(phone); if (p) r.phone = p; else problems.push("telefone inválido"); }
     const email = get("email").toLowerCase();

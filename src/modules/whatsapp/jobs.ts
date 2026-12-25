@@ -1,4 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { isProtected } from "@/modules/crm/service";
 import type { Job, ModuleJobs } from "@/lib/jobs";
 import { TEMPLATE_COLS, checkEligibility, must, type Template } from "./context";
 import { findOrCreateConversation } from "./conversations";
@@ -30,12 +31,19 @@ export async function sequenceStep(job: Job, db: SupabaseClient) {
   if (!template) return stop("Modelo removido");
   if (/\{\{(?!1\}\})\d+\}\}/.test(template.body)) return stop("Modelo de automação aceita apenas {{1}}");
   if (seq.opportunity_id) {
-    const opp = must(await db.from("opportunities").select("stage_id").eq("workspace_id", ws).eq("id", seq.opportunity_id).maybeSingle());
+    const opp = must(await db.from("opportunities").select("stage_id,company_id,needs_triage").eq("workspace_id", ws).eq("id", seq.opportunity_id).maybeSingle());
     const stage = opp && must(await db.from("funnel_stages").select("kind").eq("workspace_id", ws).eq("id", opp.stage_id).maybeSingle());
     if (!stage || stage.kind === "won" || stage.kind === "lost") return stop("Oportunidade encerrada");
+    if (auto.kind === "proposal_followup" && (opp!.needs_triage || (opp!.company_id && await isProtected(db, ws, opp!.company_id as string)))) {
+      return stop("Carteira protegida");
+    }
   }
-  const contact = must(await db.from("contacts").select("name, phone").eq("workspace_id", ws).eq("id", seq.contact_id).single())!;
+  const contact = must(await db.from("contacts").select("name, phone, company_id").eq("workspace_id", ws).eq("id", seq.contact_id).single())!;
   if (!contact.phone) return stop("Contato sem telefone");
+  // Acompanhar proposta é insistência comercial, mesmo sem ser modelo de marketing.
+  if (auto.kind === "proposal_followup" && contact.company_id && await isProtected(db, ws, contact.company_id as string)) {
+    return stop("Carteira protegida");
+  }
 
   const spec = {
     templateId: template.id, automated: true, marketing: auto.kind === "reactivation",

@@ -1,6 +1,8 @@
 "use server";
 import { requireContext } from "@/lib/auth";
 import { done, fail } from "@/lib/flash";
+import { adminClient } from "@/lib/supabase/admin";
+import { sweepNotice } from "@/modules/crm/protection";
 import { exceptionSchema, protectedSchema, uuid } from "@/modules/crm/schemas";
 import { audit, parse } from "@/modules/crm/server";
 
@@ -20,7 +22,7 @@ export async function saveProtected(form: FormData) {
     ? await supabase.from("protected_accounts").update(row).eq("workspace_id", workspace.id).eq("id", id.data).select("id")
     : await supabase.from("protected_accounts").insert({ ...row, workspace_id: workspace.id }).select("id");
   if (error || !data?.length) fail(PATH, "Não foi possível salvar a conta.");
-  done(PATH, "Conta salva.");
+  done(PATH, `Conta salva.${await sweepNotice(supabase, adminClient, workspace.id)}`);
 }
 
 export async function setProtectedActive(form: FormData) {
@@ -28,7 +30,8 @@ export async function setProtectedActive(form: FormData) {
   const { data, error } = await supabase.from("protected_accounts").update({ active: form.get("active") === "1" })
     .eq("workspace_id", workspace.id).eq("id", uuid.parse(form.get("id"))).select("id");
   if (error || !data?.length) fail(PATH, "Não foi possível alterar a conta.");
-  done(PATH, "Conta atualizada.");
+  const notice = form.get("active") === "1" ? await sweepNotice(supabase, adminClient, workspace.id) : "";
+  done(PATH, `Conta atualizada.${notice}`);
 }
 
 export async function grantException(form: FormData) {
@@ -49,5 +52,5 @@ export async function endException(form: FormData) {
   const { data, error } = await ctx.supabase.from("protection_exceptions").update({ expires_at: new Date().toISOString() })
     .eq("workspace_id", ctx.workspace.id).eq("id", id).select("id");
   if (error || !data?.length) fail(PATH, "Não foi possível encerrar a exceção.");
-  done(PATH, "Exceção encerrada.");
+  done(PATH, `Exceção encerrada.${await sweepNotice(ctx.supabase, adminClient, ctx.workspace.id)}`);
 }

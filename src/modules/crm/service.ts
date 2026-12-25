@@ -13,7 +13,7 @@ export async function upsertCompany(db: SupabaseClient, workspaceId: string,
   input: { name: string; document?: string | null; domain?: string | null; city?: string; state?: string }) {
   const name = input.name.trim();
   const document = input.document?.replace(/\D/g, "") || null;
-  const domain = input.domain?.trim().toLowerCase().replace(/^https?:\/\/(www\.)?/, "").split("/")[0] || null;
+  const domain = input.domain?.trim().toLowerCase().replace(/^https?:\/\//, "").replace(/^www\./, "").split("/")[0] || null;
   const find = async () => {
     // Só funde por documento ou domínio. Nome parecido nunca funde empresas.
     for (const [col, val] of [["document", document], ["domain", domain]] as const) {

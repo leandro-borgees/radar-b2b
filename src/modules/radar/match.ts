@@ -13,9 +13,11 @@ export const normalizeDocument = (s?: string | null) => {
   const d = (s ?? "").replace(/\D/g, "");
   return d.length === 11 || d.length === 14 ? d : null;
 };
+// Perfil em rede social não identifica a empresa: usá-lo como domínio uniria empresas diferentes.
+const SHARED_DOMAIN = /(^|\.)(instagram\.com|facebook\.com|linkedin\.com|linktr\.ee|wa\.me|whatsapp\.com|youtube\.com|tiktok\.com|twitter\.com|x\.com)$/;
 export const normalizeDomain = (s?: string | null) => {
   const d = (s ?? "").trim().toLowerCase().replace(/^[a-z]+:\/\//, "").split(/[/?#:]/)[0].replace(/^www\./, "");
-  return /^[^\s@]+\.[a-z]{2,}$/.test(d) ? d : null;
+  return /^[^\s@]+\.[a-z]{2,}$/.test(d) && !SHARED_DOMAIN.test(d) ? d : null;
 };
 
 export type Match = { kind: "match"; id: string } | { kind: "review"; candidateId: string } | { kind: "new" };

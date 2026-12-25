@@ -48,6 +48,15 @@ export async function runSource(db: SupabaseClient, workspaceId: string, sourceI
 
   const run = await db.from("source_runs").insert({ workspace_id: workspaceId, source_id: sourceId }).select("id").single();
   if (run.error) throw new Error(run.error.message);
+  // Só uma coleta por vez (manual e agenda se cruzam). Vale a mais antiga; registro preso expira em 6 min.
+  const active = await db.from("source_runs").select("id").eq("workspace_id", workspaceId).eq("source_id", sourceId)
+    .eq("status", "running").gte("started_at", new Date(Date.now() - 360_000).toISOString())
+    .order("started_at").order("id").limit(1);
+  if (active.error) throw new Error(active.error.message);
+  if (active.data?.[0] && active.data[0].id !== run.data.id) {
+    await db.from("source_runs").delete().eq("workspace_id", workspaceId).eq("id", run.data.id);
+    return { status: "skipped", message: "Já há uma coleta desta fonte em andamento. Aguarde alguns minutos." };
+  }
   const finish = async (status: "ok" | "error", stats: object, message: string | null, patch: Record<string, unknown>) => {
     const now = new Date().toISOString();
     await db.from("source_runs").update({ status, stats, error: message, finished_at: now })

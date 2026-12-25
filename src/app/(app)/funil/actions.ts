@@ -36,6 +36,9 @@ export async function moveOpportunity(form: FormData) {
   const stage = stages.find((s) => s.id === form.get("stage_id"));
   if (!stage) return fail(back, "Etapa inexistente.");
   if (opp.needs_triage && stage.kind !== "lost") fail(back, "Aguardando triagem da gestão (carteira protegida).");
+  if (stage.kind !== "lost" && opp.company_id && await isProtected(ctx.supabase, ctx.workspace.id, opp.company_id)) {
+    fail(back, "Conta protegida: só é possível encerrar como perda sem exceção vigente.");
+  }
   let reason: string | undefined;
   if (stage.kind === "lost") {
     const preset = LOSS_REASONS.find((r) => r === form.get("loss_reason"));
@@ -99,6 +102,9 @@ export async function logActivity(form: FormData) {
   const { ctx, id, opp, path } = await target(form);
   const v = parse(logSchema, form, path);
   if (opp.needs_triage && v.kind === "contact_manual") fail(path, "Aguardando triagem: não registre contato comercial ainda.");
+  if (v.kind === "contact_manual" && opp.company_id && await isProtected(ctx.supabase, ctx.workspace.id, opp.company_id)) {
+    fail(path, "Conta protegida: contato bloqueado sem exceção vigente.");
+  }
   const nextAt = deadline(v.next_action_at, ctx.workspace.timezone, path);
   const { error } = await ctx.supabase.from("activities")
     .insert({ workspace_id: ctx.workspace.id, opportunity_id: id, kind: v.kind, body: v.body });
