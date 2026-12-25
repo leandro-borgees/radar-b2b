@@ -9,7 +9,7 @@ import { lookupList, registerSelected, searchProfile, type Results, type Saved }
 
 const OUTCOME: Record<Outcome, string> = {
   created: "Cadastrada",
-  completed: "Já existia: cidade/UF completadas",
+  completed: "Já existia: campos vazios completados",
   existing: "Já estava cadastrada",
   protected: "Conta protegida: fale com a gestão comercial",
   duplicate: "Há empresa com o mesmo nome sem CNPJ: confira o cadastro",

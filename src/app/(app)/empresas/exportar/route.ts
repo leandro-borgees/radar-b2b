@@ -4,10 +4,10 @@ import { audit } from "@/modules/crm/server";
 import { toCsv } from "@/modules/crm/util";
 
 const EXPORTS = {
-  empresas: { table: "companies", cols: ["name", "document", "domain", "city", "state", "aliases", "created_at"],
-    head: ["Nome", "Documento", "Domínio", "Cidade", "UF", "Outros nomes", "Criado em"] },
-  contatos: { table: "contacts", cols: ["name", "job_title", "email", "phone", "source", "whatsapp_permission", "permission_source", "permission_at"],
-    head: ["Nome", "Cargo", "E-mail", "Telefone", "Origem", "Permissão WhatsApp", "Origem da permissão", "Data da permissão"] },
+  empresas: { table: "companies", cols: ["name", "document", "domain", "city", "state", "aliases", "created_at", "cnae", "segment", "site_url", "zone"],
+    head: ["Nome", "Documento", "Domínio", "Cidade", "UF", "Outros nomes", "Criado em", "CNAE", "Segmento", "Site", "Zona"] },
+  contatos: { table: "contacts", cols: ["name", "job_title", "email", "phone", "source", "whatsapp_permission", "permission_source", "permission_at", "kind", "department", "status", "validation_level", "confidence"],
+    head: ["Nome", "Cargo", "E-mail", "Telefone", "Origem", "Permissão WhatsApp", "Origem da permissão", "Data da permissão", "Tipo", "Departamento", "Estado", "Nível de validação", "Confiança"] },
 } as const;
 
 export async function GET(request: Request) {
