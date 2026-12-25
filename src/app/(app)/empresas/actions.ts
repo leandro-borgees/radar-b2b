@@ -3,10 +3,20 @@ import { requireContext } from "@/lib/auth";
 import { done, fail } from "@/lib/flash";
 import { COMMERCIAL } from "@/lib/roles";
 import { adminClient } from "@/lib/supabase/admin";
+import { queueContactSearch } from "@/modules/contacts/jobs";
 import { companySchema, contactSchema, opportunitySchema, permissionSchema, uuid } from "@/modules/crm/schemas";
 import { audit, parse } from "@/modules/crm/server";
 import { createOpportunity, isProtected, upsertCompany, upsertContact } from "@/modules/crm/service";
 import { stopSequences } from "@/modules/whatsapp/sequences";
+
+export async function searchContacts() {
+  const { workspace } = await requireContext(COMMERCIAL);
+  let queued = 0, problem = "";
+  try { queued = await queueContactSearch(adminClient(), workspace.id); } catch (e) { console.error("busca de contatos", e); problem = "Não foi possível iniciar a busca."; }
+  if (problem) fail("/empresas", problem);
+  done("/empresas", queued ? `Busca iniciada para ${queued} empresa(s). Os contatos aparecem aqui aos poucos; atualize a página.`
+    : "Nenhuma empresa nova para buscar (cada uma é tentada uma vez por mês).");
+}
 
 export async function createCompany(form: FormData) {
   const { supabase, workspace } = await requireContext(COMMERCIAL);
