@@ -24,4 +24,4 @@ As frentes rodam em lotes para não estourar o limite de uso (pedido do dono).
 
 ## Modelos
 
-Direção: Claude Sonnet 5.6 (a sessão), no lugar do Opus pedido. Frentes: Sonnet. Auditoria: Opus. Documentação: Haiku.
+Opus proibido pelo dono (25/12/2026), também dentro do produto. Teto: Claude Sonnet 5.6. Direção, frentes e auditoria em Sonnet; documentação em Haiku.
