@@ -2,6 +2,7 @@
 import { useActionState } from "react";
 import { buttonCls, Card, Field, inputCls } from "@/components/ui";
 import { date } from "@/lib/format";
+import { FACT_LABEL, FACT_LEVELS } from "@/modules/intel/rules";
 import { KIND_LABEL, KINDS, type Candidate } from "@/modules/signals/signal";
 import { addSignal } from "./actions";
 import { readWithAi, saveFound, searchSmart } from "./ai-actions";
@@ -67,7 +68,7 @@ export function NewSignal() {
   const draft = result && "draft" in result ? result.draft : null;
   return (
     <div className="space-y-4">
-      <Card title="Ler com IA">
+      <Card title="Pesquisar a partir de um link ou texto">
         <form action={action} className="grid gap-3">
           <Field label="Link ou texto de uma notícia ou convite">
             <textarea className={inputCls} name="input" required rows={3} defaultValue={state.input} />
@@ -102,6 +103,14 @@ export function NewSignal() {
             <Field label="Evidência"><textarea className={inputCls} name="evidence" maxLength={2000} rows={2} defaultValue={draft?.evidence ?? ""} /></Field>
           </div>
           <Field label="Nota de 0 a 100 (opcional)"><input className={inputCls} type="number" name="score" min={0} max={100} /></Field>
+          <Field label="Natureza">
+            <select className={inputCls} name="factLevel" defaultValue="hypothesis">
+              {FACT_LEVELS.map((f) => <option key={f} value={f}>{FACT_LABEL[f]}</option>)}
+            </select>
+          </Field>
+          <Field label="Data de publicação"><input className={inputCls} type="date" name="publishedOn" /></Field>
+          <Field label="CNPJ (se conhecido)"><input className={inputCls} name="companyDocument" maxLength={20} inputMode="numeric" /></Field>
+          <Field label="Site da empresa (se conhecido)"><input className={inputCls} name="companyDomain" maxLength={200} /></Field>
           <button className={buttonCls + " self-end"}>Registrar sinal</button>
         </form>
       </Card>

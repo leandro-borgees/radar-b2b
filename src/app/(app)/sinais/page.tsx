@@ -1,30 +1,53 @@
 import Link from "next/link";
-import { Badge, buttonCls, Card, Empty, Flash, ghostCls, PageHeader, Pagination } from "@/components/ui";
+import { Badge, buttonCls, Card, Empty, Field, Flash, ghostCls, inputCls, PageHeader, Pagination } from "@/components/ui";
 import { requireContext } from "@/lib/auth";
-import { date } from "@/lib/format";
+import { date, today } from "@/lib/format";
 import { COMMERCIAL } from "@/lib/roles";
-import { PAGE_SIZE, pageNumber } from "@/modules/crm/util";
-import { KIND_LABEL, STATUS_LABEL, STATUSES, type Kind, type Status } from "@/modules/signals/signal";
-import { accept, dismiss } from "./actions";
+import { orIlike, PAGE_SIZE, pageNumber, searchTerm } from "@/modules/crm/util";
+import { deadlines, DISMISS_REASONS, FACT_LABEL, FACT_LEVELS, type FactLevel } from "@/modules/intel/rules";
+import { KIND_LABEL, KINDS, STATUS_LABEL, STATUSES, type Kind, type Status } from "@/modules/signals/signal";
+import { accept, acceptByCriteria, acceptSelected, dismiss, importSignals, review } from "./actions";
 import { NewSignal, SmartSearch } from "./ai-panels";
 
 // Vale para as server actions desta tela; a busca na web pode levar minutos.
 export const maxDuration = 300;
 
 type Row = {
-  id: string; kind: Kind; company_name: string; description: string; occurs_on: string | null; city: string | null;
-  source_name: string; source_url: string | null; evidence: string | null; score: number | null; opportunity_id: string | null;
+  id: string; kind: Kind; status: Status; company_name: string; company_document: string | null; company_domain: string | null;
+  description: string; occurs_on: string | null; city: string | null; region: string | null; zone: string | null;
+  source_name: string; source_url: string | null; evidence: string | null; score: number | null; confidence: number | null;
+  priority: number | null; fact_level: FactLevel; published_on: string | null; collected_at: string; validated_at: string | null;
+  expires_on: string | null; dismiss_reason: string | null; opportunity_id: string | null;
+  history: { at: string; action: string; note?: string }[];
 };
-type Params = { status?: string; p?: string; revisar?: string; empresa?: string; ok?: string; erro?: string };
+type Params = { status?: string; tipo?: string; fato?: string; regiao?: string; q?: string; p?: string; revisar?: string; empresa?: string; ok?: string; erro?: string };
+
+const HISTORY: Record<string, string> = { accepted: "Aceito", dismissed: "Descartado", needs_review: "Enviado para revisão",
+  validated: "Revisado", expired: "Expirado" };
+const NA = "não informado";
 
 export default async function Page({ searchParams }: { searchParams: Promise<Params> }) {
   const params = await searchParams;
   const { supabase, workspace } = await requireContext(COMMERCIAL);
   const status: Status = STATUSES.find((s) => s === params.status) ?? "new";
+  const kind = KINDS.find((k) => k === params.tipo);
+  const fact = FACT_LEVELS.find((f) => f === params.fato);
+  const term = searchTerm(params.q), region = searchTerm(params.regiao);
   const page = pageNumber(params.p);
-  const { data, error } = await supabase.from("signals")
-    .select("id,kind,company_name,description,occurs_on,city,source_name,source_url,evidence,score,opportunity_id")
-    .eq("workspace_id", workspace.id).eq("status", status).order("created_at", { ascending: false }).order("id")
+  const tz = workspace.timezone, day = today(tz);
+
+  let query = supabase.from("signals")
+    .select("id,kind,status,company_name,company_document,company_domain,description,occurs_on,city,region,zone,source_name,source_url,evidence,score,confidence,priority,fact_level,published_on,collected_at,validated_at,expires_on,dismiss_reason,opportunity_id,history")
+    .eq("workspace_id", workspace.id).eq("status", status);
+  if (kind) query = query.eq("kind", kind);
+  if (fact) query = query.eq("fact_level", fact);
+  if (term) query = query.or(orIlike(["company_name", "description"], term));
+  if (region) query = query.or(orIlike(["city", "region", "zone"], region));
+  // Intenção (prioridade), depois o que vence antes, depois a nota.
+  const { data, error } = await query
+    .order("priority", { ascending: false, nullsFirst: false })
+    .order("expires_on", { ascending: true, nullsFirst: false })
+    .order("score", { ascending: false, nullsFirst: false }).order("id")
     .range((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
   if (error) throw new Error(error.message);
   const rows = data as Row[];
@@ -32,9 +55,15 @@ export default async function Page({ searchParams }: { searchParams: Promise<Par
     ? (await supabase.from("companies").select("id,name").eq("workspace_id", workspace.id).eq("id", params.empresa).maybeSingle()).data
     : null;
 
+  const filters = new URLSearchParams(Object.entries({ tipo: kind, fato: fact, q: params.q, regiao: params.regiao })
+    .filter((e): e is [string, string] => Boolean(e[1])));
+  const link = (s: Status) => `/sinais?${new URLSearchParams([["status", s], ...filters])}`;
+
   return (
     <>
-      <PageHeader title="Sinais" hint="Indícios de que uma empresa pode precisar de brindes" />
+      <PageHeader title="Sinais" hint="Intenção de compra: o que abordar primeiro, com fonte e prazo">
+        <Link className={ghostCls} href="/sinais/fontes">Fontes de coleta</Link>
+      </PageHeader>
       <Flash params={params} />
       {similar && (
         <div className="mb-4">
@@ -54,43 +83,132 @@ export default async function Page({ searchParams }: { searchParams: Promise<Par
           </Card>
         </div>
       )}
-      <div className="mb-4">
-        <SmartSearch />
-      </div>
-      <nav aria-label="Situação dos sinais" className="mb-4 flex flex-wrap gap-2">
+      <nav aria-label="Situação dos sinais" className="mb-3 flex flex-wrap gap-2">
         {STATUSES.map((s) => (
-          <Link key={s} href={`/sinais?status=${s}`} aria-current={s === status ? "page" : undefined}
+          <Link key={s} href={link(s)} aria-current={s === status ? "page" : undefined}
             className={s === status ? buttonCls : ghostCls}>{STATUS_LABEL[s]}</Link>
         ))}
       </nav>
-      {!rows.length ? <Empty>Nenhum sinal aqui.</Empty> : (
+      <form className="mb-4 grid gap-2 sm:grid-cols-5">
+        <input type="hidden" name="status" value={status} />
+        <input className={inputCls} name="q" defaultValue={params.q} aria-label="Buscar empresa ou descrição" placeholder="Empresa ou descrição" />
+        <select className={inputCls} name="tipo" defaultValue={kind ?? ""} aria-label="Tipo">
+          <option value="">Todos os tipos</option>
+          {KINDS.map((k) => <option key={k} value={k}>{KIND_LABEL[k]}</option>)}
+        </select>
+        <select className={inputCls} name="fato" defaultValue={fact ?? ""} aria-label="Fato, hipótese ou previsão">
+          <option value="">Fato, hipótese e previsão</option>
+          {FACT_LEVELS.map((f) => <option key={f} value={f}>{FACT_LABEL[f]}</option>)}
+        </select>
+        <input className={inputCls} name="regiao" defaultValue={params.regiao} aria-label="Cidade, região ou zona" placeholder="Cidade, região ou zona" />
+        <button className={ghostCls}>Filtrar</button>
+      </form>
+
+      {status === "new" && rows.length > 0 && (
+        <details className="mb-4 rounded-lg border border-stone-200 bg-white p-3">
+          <summary className="cursor-pointer text-sm font-medium">Aceitar em lote</summary>
+          <div className="mt-3 space-y-4">
+            <form id="batch" action={acceptSelected}>
+              <button className={buttonCls}>Aceitar os marcados</button>
+              <span className="ml-2 text-sm text-stone-600">Marque as caixas na lista (até 20).</span>
+            </form>
+            <form action={acceptByCriteria} className="flex flex-wrap items-end gap-3 text-sm">
+              <Field label="Prioridade mínima"><input className={inputCls} type="number" name="min_priority" min={1} max={100} required /></Field>
+              <Field label="Tipo">
+                <select className={inputCls} name="kind" defaultValue="">
+                  <option value="">Qualquer</option>
+                  {KINDS.map((k) => <option key={k} value={k}>{KIND_LABEL[k]}</option>)}
+                </select>
+              </Field>
+              <label className="flex items-center gap-2"><input type="checkbox" name="confirmed" />Só fato confirmado</label>
+              <label className="flex items-center gap-2"><input type="checkbox" name="with_source" defaultChecked />Só com link da fonte</label>
+              <button className={ghostCls}>Aceitar pelos critérios</button>
+            </form>
+          </div>
+        </details>
+      )}
+
+      {!rows.length ? <Empty>Nenhum sinal com esses filtros.</Empty> : (
         <ul className="space-y-2">
-          {rows.slice(0, PAGE_SIZE).map((s) => (
-            <li key={s.id} className="rounded-lg border border-stone-200 bg-white p-3">
-              <p className="font-medium">{s.company_name}</p>
-              <p className="text-sm">{s.description}</p>
-              <p className="text-sm text-stone-600">
-                {s.occurs_on ? date(s.occurs_on) : "sem data"} · {s.city || "cidade não informada"} ·{" "}
-                {s.source_url ? <a className="underline" href={s.source_url} target="_blank" rel="noreferrer">{s.source_name}</a> : s.source_name}
-              </p>
-              {s.evidence && <p className="mt-1 text-sm text-stone-600">Evidência: {s.evidence}</p>}
-              <div className="mt-2 flex flex-wrap items-center gap-2">
-                <Badge>{KIND_LABEL[s.kind]}</Badge>
-                {s.score !== null && <Badge>Nota {s.score}</Badge>}
-                {status === "new" && (
-                  <>
-                    <form action={accept}><input type="hidden" name="id" value={s.id} /><button className={buttonCls}>Aceitar</button></form>
-                    <form action={dismiss}><input type="hidden" name="id" value={s.id} /><button className={ghostCls}>Descartar</button></form>
-                  </>
+          {rows.slice(0, PAGE_SIZE).map((s) => {
+            const d = deadlines(s.kind, s.occurs_on, workspace.commercial_rules);
+            const open = s.status === "new" || s.status === "needs_review";
+            const late = d.deadlineOn && day > d.deadlineOn;
+            const doubt = s.status === "needs_review" ? [...s.history].reverse().find((h) => h.action === "needs_review")?.note : null;
+            return (
+              <li key={s.id} className="rounded-lg border border-stone-200 bg-white p-3">
+                <div className="flex flex-wrap items-center gap-2">
+                  {s.status === "new" && <input type="checkbox" form="batch" name="ids" value={s.id} aria-label={`Marcar ${s.company_name}`} />}
+                  <p className="font-medium">{s.company_name}</p>
+                  <Badge tone={(s.priority ?? 0) >= 70 ? "good" : "neutral"}>Prioridade {s.priority ?? NA}</Badge>
+                  <Badge>{KIND_LABEL[s.kind]}</Badge>
+                  <Badge tone={s.fact_level === "confirmed" ? "good" : "warn"}>{FACT_LABEL[s.fact_level]}</Badge>
+                </div>
+                <p className="mt-1 text-sm">{s.description}</p>
+                {doubt && <p className="mt-1 text-sm text-amber-900">Revisar: {doubt}</p>}
+                {s.status === "dismissed" && <p className="mt-1 text-sm text-stone-600">Motivo do descarte: {s.dismiss_reason ?? NA}</p>}
+                <dl className="mt-2 grid gap-x-4 gap-y-1 text-sm text-stone-600 sm:grid-cols-2">
+                  <div>Fonte: {s.source_url ? <a className="underline" href={s.source_url} target="_blank" rel="noreferrer">{s.source_name}</a> : `${s.source_name} (sem link)`}</div>
+                  <div>Confiança: {s.confidence === null ? NA : `${s.confidence}/100`}{s.score !== null && ` · nota ${s.score}`}</div>
+                  <div>Ocorre em: {s.occurs_on ? date(s.occurs_on) : NA}</div>
+                  <div>Local: {[s.city, s.zone, s.region].filter(Boolean).join(" · ") || NA}</div>
+                  <div>Abordar: {d.approachFrom ? `de ${date(d.approachFrom)} a ${date(d.approachUntil)}` : "sem janela calculada"}</div>
+                  <div className={late ? "text-red-900" : undefined}>
+                    {s.kind === "public_purchase" ? "Propostas até" : "Limite para produzir e entregar"}: {d.deadlineOn ? date(d.deadlineOn) : NA}
+                    {late && " (vencido: confirmar viabilidade)"}
+                  </div>
+                  <div>Publicado: {s.published_on ? date(s.published_on) : NA} · coletado: {date(s.collected_at, tz)}</div>
+                  <div>Validado: {s.validated_at ? date(s.validated_at, tz) : "ainda não"}{s.expires_on && ` · vale até ${date(s.expires_on)}`}</div>
+                  <div>CNPJ: {s.company_document ?? NA} · site: {s.company_domain ?? NA}</div>
+                  <div>Evidência: {s.evidence ?? NA}</div>
+                </dl>
+                {s.kind === "public_purchase" && <p className="mt-1 text-xs text-stone-600">Edital aberto não é venda confirmada.</p>}
+                {d.deadlineOn && d.assumed.length > 0 && <p className="mt-1 text-xs text-stone-600">Prazo calculado com dias padrão em {d.assumed.length} etapa(s); ajuste em Configurações &gt; Operação.</p>}
+                <div className="mt-2 flex flex-wrap items-center gap-2">
+                  {open && <form action={accept}><input type="hidden" name="id" value={s.id} /><button className={buttonCls}>Aceitar</button></form>}
+                  {s.status === "needs_review" && (
+                    <form action={review}><input type="hidden" name="id" value={s.id} /><input type="hidden" name="decision" value="approve" /><button className={ghostCls}>Confirmar revisão</button></form>
+                  )}
+                  {(s.status === "new" || s.status === "dismissed" || s.status === "expired") && (
+                    <form action={review}><input type="hidden" name="id" value={s.id} /><button className={ghostCls}>{s.status === "new" ? "Marcar revisão" : "Reabrir para revisão"}</button></form>
+                  )}
+                  {open && (
+                    <form action={dismiss} className="flex flex-wrap items-center gap-2">
+                      <input type="hidden" name="id" value={s.id} />
+                      <select className={inputCls + " !w-auto"} name="reason" required defaultValue="" aria-label="Motivo do descarte">
+                        <option value="" disabled>Motivo…</option>
+                        {DISMISS_REASONS.map((r) => <option key={r}>{r}</option>)}
+                      </select>
+                      <input className={inputCls + " !w-40"} name="note" maxLength={200} aria-label="Observação do descarte" placeholder="Observação" />
+                      <button className={ghostCls}>Descartar</button>
+                    </form>
+                  )}
+                  {s.opportunity_id && <Link className="text-sm underline" href={`/funil/${s.opportunity_id}`}>Ver oportunidade</Link>}
+                </div>
+                {s.history.length > 0 && (
+                  <details className="mt-2 text-xs text-stone-600">
+                    <summary className="cursor-pointer">Histórico</summary>
+                    <ul>{s.history.map((h, i) => <li key={i}>{date(h.at, tz)}: {HISTORY[h.action] ?? h.action}{h.note && ` (${h.note})`}</li>)}</ul>
+                  </details>
                 )}
-                {s.opportunity_id && <Link className="text-sm underline" href={`/funil/${s.opportunity_id}`}>Ver oportunidade</Link>}
-              </div>
-            </li>
-          ))}
+              </li>
+            );
+          })}
         </ul>
       )}
-      <Pagination page={page} hasNext={rows.length > PAGE_SIZE} base={`/sinais?status=${status}`} />
-      <div className="mt-6">
+      <Pagination page={page} hasNext={rows.length > PAGE_SIZE} base={link(status)} />
+
+      <div className="mt-6 space-y-4">
+        <SmartSearch />
+        <Card title="Importar planilha (CSV ou XLSX)">
+          <form action={importSignals} className="flex flex-wrap items-end gap-3">
+            <Field label="Arquivo (até 500 linhas, 1 MB)"><input className={inputCls} type="file" name="file" required accept=".csv,.xlsx" /></Field>
+            <button className={buttonCls}>Importar</button>
+          </form>
+          <p className="mt-2 text-sm text-stone-600">
+            Colunas: Empresa e Descrição (obrigatórias); Tipo, Data, Cidade, Fonte, Link, Evidência, CNPJ, Site, Publicado.
+          </p>
+        </Card>
         <NewSignal />
       </div>
     </>

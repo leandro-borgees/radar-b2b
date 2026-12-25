@@ -1,0 +1,116 @@
+/** Regras puras do radar de intenção (sem banco), cobertas por tests/intel.test.ts. */
+import { addDays, daysBetween, leadDays } from "@/modules/radar/deadline";
+import { fold, matchCompany, normalizeDocument, normalizeName } from "@/modules/radar/match";
+import { dedupeKey, type Candidate, type Kind } from "@/modules/signals/signal";
+
+export const FACT_LEVELS = ["confirmed", "hypothesis", "forecast"] as const;
+export type FactLevel = (typeof FACT_LEVELS)[number];
+export const FACT_LABEL: Record<FactLevel, string> = { confirmed: "Fato confirmado", hypothesis: "Hipótese", forecast: "Previsão" };
+
+export const DISMISS_REASONS = ["Fora do perfil", "Fora da região", "Sem prazo viável", "Informação incorreta",
+  "Duplicado", "Já é atendido", "Não indica necessidade", "Outro"] as const;
+
+/** Feiras e encontros: a prospecção começa de 60 a 90 dias antes (ajustável). */
+const FAIR_KINDS: Kind[] = ["exhibiting", "fair", "sponsor", "organizer", "convention"];
+export const FAIR_LEAD_DEFAULT = 90;
+const FAIR_LEAD_END = 60;
+/** Tipos em que a data é a ocasião de uso do brinde. */
+const OCCASION: Kind[] = [...FAIR_KINDS, "anniversary", "inauguration", "launch", "campaign", "endomarketing",
+  "enrollment", "university", "seasonal", "franchise", "expansion"];
+/** Contato que partiu do cliente não vence sozinho. */
+const NEVER_EXPIRES: Kind[] = ["ad_lead", "inbound", "referral"];
+/** Sinal sem data volta para revisão depois deste prazo. */
+export const REVALIDATE_DAYS = 90;
+
+export function fairLeadDays(rules: Record<string, unknown> | null | undefined) {
+  const v = rules?.fair_lead_days;
+  return typeof v === "number" && Number.isInteger(v) && v >= 1 && v <= 365 ? v : FAIR_LEAD_DEFAULT;
+}
+
+export type Deadlines = {
+  /** Início e fim da janela ideal de abordagem (fim nulo quando não há janela). */
+  approachFrom: string | null; approachUntil: string | null;
+  /** Último dia para fechar e ainda produzir e entregar (ou enviar a proposta). */
+  deadlineOn: string | null;
+  /** Campos das regras comerciais que usaram o padrão. */
+  assumed: string[];
+};
+
+export function deadlines(kind: Kind, occursOn: string | null, rules: Record<string, unknown> | null | undefined): Deadlines {
+  const { total, assumed } = leadDays(rules);
+  const none = { approachFrom: null, approachUntil: null, deadlineOn: null, assumed };
+  if (!occursOn) return none;
+  // Em compra pública a data é o fim das propostas; o fornecimento segue o edital.
+  if (kind === "public_purchase") return { ...none, deadlineOn: occursOn, assumed: [] };
+  if (!OCCASION.includes(kind)) return none;
+  const deadlineOn = addDays(occursOn, -total);
+  if (!FAIR_KINDS.includes(kind)) return { approachFrom: addDays(deadlineOn, -30), approachUntil: deadlineOn, deadlineOn, assumed };
+  const lead = fairLeadDays(rules);
+  const approachFrom = addDays(occursOn, -lead);
+  const end = addDays(occursOn, -Math.min(FAIR_LEAD_END, lead));
+  const approachUntil = end < deadlineOn ? end : deadlineOn;
+  return { approachFrom: approachFrom < approachUntil ? approachFrom : approachUntil, approachUntil, deadlineOn, assumed };
+}
+
+export function expiresOn(kind: Kind, occursOn: string | null) {
+  return NEVER_EXPIRES.includes(kind) ? null : occursOn;
+}
+
+const INTENT: Record<Kind, number> = {
+  ad_lead: 50, inbound: 50, repurchase: 40, referral: 40, public_purchase: 35, exhibiting: 35,
+  inauguration: 30, anniversary: 30, convention: 30, sponsor: 30, launch: 30,
+  campaign: 25, endomarketing: 25, fair: 25, organizer: 25, enrollment: 25, university: 25, franchise: 25,
+  expansion: 22, hiring: 15, seasonal: 15, partnership: 15, news: 10, other: 10,
+};
+
+export type Strategy = { regions?: string[] | null; priority_zones?: string[] | null };
+export function inPriorityRegion(s: { city?: string | null; region?: string | null; zone?: string | null }, strategy?: Strategy | null) {
+  const wanted = [...(strategy?.regions ?? []), ...(strategy?.priority_zones ?? [])].map(fold).filter((w) => w.length > 1);
+  const have = [s.city, s.region, s.zone].filter(Boolean).map((v) => fold(v!));
+  return have.some((h) => wanted.some((w) => h === w || h === `zona ${w}` || `zona ${h}` === w));
+}
+
+export type Scored = {
+  kind: Kind; occursOn: string | null; factLevel: FactLevel; sourceUrl: string | null;
+  score: number | null; confidence: number | null; city?: string | null; region?: string | null; zone?: string | null;
+};
+/** 0 a 100: intenção (50), momento (25), evidência (15), nota/confiança (5) e região (5). */
+export function priority(s: Scored, today: string, rules?: Record<string, unknown> | null, strategy?: Strategy | null) {
+  const d = deadlines(s.kind, s.occursOn, rules);
+  let timing = 8;
+  if (s.occursOn && s.occursOn < today) timing = 0;
+  else if (d.deadlineOn && today > d.deadlineOn) timing = 5;
+  else if (d.approachFrom) {
+    const wait = daysBetween(today, d.approachFrom);
+    timing = wait <= 0 ? 25 : wait <= 30 ? 18 : 10;
+  } else if (d.deadlineOn) timing = 25;
+  const evidence = { confirmed: 10, hypothesis: 4, forecast: 2 }[s.factLevel] + (s.sourceUrl ? 5 : 0);
+  const strength = Math.round((s.score ?? s.confidence ?? 0) / 20);
+  return Math.min(100, INTENT[s.kind] + timing + evidence + strength + (inPriorityRegion(s, strategy) ? 5 : 0));
+}
+
+export type Known = {
+  kind: string; company_name: string; company_document: string | null; occurs_on: string | null;
+  dedupe_key: string;
+};
+/**
+ * Mesma identidade e ocasião com chave diferente: não junta nem descarta, pede revisão.
+ * Chave igual é o mesmo sinal (tratado pelo índice único).
+ */
+export function ambiguity(c: Candidate & { companyDocument?: string | null }, known: Known[]): string | null {
+  if (c.kind === "public_purchase") return null; // o link do edital identifica
+  const key = dedupeKey(c);
+  if (known.some((k) => k.dedupe_key === key)) return null;
+  const document = normalizeDocument(c.companyDocument);
+  const name = normalizeName(c.companyName);
+  for (const k of known) {
+    if (k.kind !== c.kind) continue;
+    const sameDocument = Boolean(document && k.company_document && normalizeDocument(k.company_document) === document);
+    const similar = sameDocument || (name !== "" && matchCompany({ company: c.companyName },
+      [{ id: "k", name: k.company_name, document: null, domain: null, aliases: [] }]).kind !== "new");
+    if (!similar) continue;
+    if (c.occursOn && k.occurs_on && Math.abs(daysBetween(c.occursOn, k.occurs_on)) > 7) continue;
+    return `Pode repetir um sinal de "${k.company_name}" na mesma ocasião.`;
+  }
+  return null;
+}

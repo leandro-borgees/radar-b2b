@@ -4,17 +4,32 @@ import { z } from "zod";
 import { requireContext } from "@/lib/auth";
 import { done, fail } from "@/lib/flash";
 import { COMMERCIAL } from "@/lib/roles";
+import { parseXlsx } from "@/lib/xlsx";
+import { rowsToSignals } from "@/modules/intel/import";
+import { DISMISS_REASONS, FACT_LEVELS } from "@/modules/intel/rules";
+import { parseCsv } from "@/modules/radar/csv";
+import { decodeBody } from "@/modules/radar/net";
+import { isoDate } from "@/modules/radar/text";
+import { normalizeDocument, normalizeDomain } from "@/modules/radar/match";
 import { manualConnector } from "@/modules/signals/connectors";
-import { acceptSignal, dismissSignal, saveSignals, type Accepted, type Choice } from "@/modules/signals/service";
+import { acceptBatch, acceptSignal, approveReview, BATCH_MAX, dismissSignal, flagForReview, saveSignals, storeSignals,
+  type Accepted, type Choice } from "@/modules/signals/service";
+import { KINDS } from "@/modules/signals/signal";
 
 const back = "/sinais";
+const uuid = (v: unknown) => z.uuid().safeParse(v).data;
 
 export async function addSignal(form: FormData) {
   const { supabase, workspace } = await requireContext(COMMERCIAL);
   let added = 0, problem = "";
   try {
-    const list = await manualConnector.collect(Object.fromEntries(form));
-    added = await saveSignals(supabase, workspace.id, list);
+    const [c] = await manualConnector.collect(Object.fromEntries(form));
+    added = await saveSignals(supabase, workspace.id, [{
+      ...c, factLevel: z.enum(FACT_LEVELS).safeParse(form.get("factLevel")).data,
+      publishedOn: isoDate(form.get("publishedOn")),
+      companyDocument: normalizeDocument(String(form.get("companyDocument") ?? "")),
+      companyDomain: normalizeDomain(String(form.get("companyDomain") ?? "")),
+    }]);
   } catch (e) {
     if (e instanceof z.ZodError) problem = e.issues[0]?.message ?? "Dados inválidos.";
     else { console.error(e); problem = "Não foi possível salvar o sinal."; }
@@ -24,11 +39,33 @@ export async function addSignal(form: FormData) {
   done(back, added ? "Sinal registrado." : "Esse sinal já existia.");
 }
 
+export async function importSignals(form: FormData) {
+  const { supabase, workspace } = await requireContext(COMMERCIAL);
+  const file = form.get("file");
+  if (!(file instanceof File) || !file.size) return fail(back, "Escolha um arquivo CSV ou XLSX.");
+  if (file.size > 1_000_000) return fail(back, "Arquivo acima de 1 MB.");
+  let message = "", problem = "";
+  try {
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    const rows = /\.xlsx$/i.test(file.name) ? await parseXlsx(bytes) : parseCsv(decodeBody(Buffer.from(bytes)));
+    const { items, errors } = rowsToSignals(rows);
+    const saved = await storeSignals(supabase, workspace.id, items);
+    message = `${saved.added} sinal(is) novo(s), ${saved.review} para revisão, ${items.length - saved.added} já existente(s).` +
+      (errors.length ? ` ${errors.length} linha(s) recusada(s): ${errors.slice(0, 5).join(" ")}` : "");
+  } catch (e) {
+    console.error(e);
+    problem = e instanceof Error ? e.message.slice(0, 200) : "Não foi possível importar.";
+  }
+  if (problem) return fail(back, problem);
+  revalidatePath(back);
+  done(back, message);
+}
+
 export async function accept(form: FormData) {
   const { supabase, user, workspace } = await requireContext(COMMERCIAL);
-  const id = z.uuid().safeParse(form.get("id")).data;
+  const id = uuid(form.get("id"));
   if (!id) return fail(back, "Sinal inválido.");
-  const companyId = z.uuid().safeParse(form.get("company_id")).data;
+  const companyId = uuid(form.get("company_id"));
   const choice: Choice = companyId ? { companyId } : form.get("new_company") ? "new" : null;
   let result: Accepted | null = null;
   try { result = await acceptSignal(supabase, workspace, user.id, id, choice); }
@@ -41,14 +78,61 @@ export async function accept(form: FormData) {
   done(`/funil/${result.opportunityId}`, "Oportunidade criada a partir do sinal.");
 }
 
+const report = (r: Awaited<ReturnType<typeof acceptBatch>>) =>
+  `${r.accepted} aceito(s); ${r.review} com empresa parecida (decidir um a um); ${r.blocked} de conta protegida; ` +
+  `${r.skipped} fora da situação "novo"; ${r.failed} com erro.`;
+
+export async function acceptSelected(form: FormData) {
+  const { supabase, user, workspace } = await requireContext(COMMERCIAL);
+  const ids = form.getAll("ids").flatMap((v) => uuid(v) ?? []);
+  if (!ids.length) return fail(back, "Marque ao menos um sinal novo.");
+  if (ids.length > BATCH_MAX) return fail(back, `Aceite no máximo ${BATCH_MAX} por vez.`);
+  const result = await acceptBatch(supabase, workspace, user.id, ids);
+  revalidatePath(back);
+  done(back, report(result));
+}
+
+export async function acceptByCriteria(form: FormData) {
+  const { supabase, user, workspace } = await requireContext(COMMERCIAL);
+  const min = z.coerce.number().int().min(1).max(100).safeParse(form.get("min_priority") || undefined).data;
+  const kind = z.enum(KINDS).safeParse(form.get("kind")).data;
+  if (!min) return fail(back, "Informe a prioridade mínima (1 a 100).");
+  let q = supabase.from("signals").select("id").eq("workspace_id", workspace.id).eq("status", "new").gte("priority", min);
+  if (kind) q = q.eq("kind", kind);
+  if (form.get("confirmed")) q = q.eq("fact_level", "confirmed");
+  if (form.get("with_source")) q = q.not("source_url", "is", null);
+  const { data, error } = await q.order("priority", { ascending: false }).limit(BATCH_MAX);
+  if (error) { console.error(error); return fail(back, "Não foi possível selecionar os sinais."); }
+  if (!data.length) return fail(back, "Nenhum sinal novo atende a esses critérios.");
+  const result = await acceptBatch(supabase, workspace, user.id, data.map((r) => r.id));
+  revalidatePath(back);
+  done(back, `Critérios (até ${BATCH_MAX}): ${report(result)}`);
+}
+
 export async function dismiss(form: FormData) {
-  const { supabase, workspace } = await requireContext(COMMERCIAL);
-  const id = z.uuid().safeParse(form.get("id")).data;
+  const { supabase, workspace, user } = await requireContext(COMMERCIAL);
+  const id = uuid(form.get("id"));
+  const reason = z.enum(DISMISS_REASONS).safeParse(form.get("reason")).data;
+  const note = String(form.get("note") ?? "").trim().slice(0, 200);
   if (!id) return fail(back, "Sinal inválido.");
+  if (!reason) return fail(back, "Escolha o motivo do descarte.");
   let ok = false;
-  try { ok = await dismissSignal(supabase, workspace.id, id); }
+  try { ok = await dismissSignal(supabase, workspace.id, id, note ? `${reason}: ${note}` : reason, user.id); }
   catch (e) { console.error(e); }
   if (!ok) return fail(back, "Não foi possível descartar o sinal.");
   revalidatePath(back);
   done(back, "Sinal descartado.");
+}
+
+export async function review(form: FormData) {
+  const { supabase, workspace, user } = await requireContext(COMMERCIAL);
+  const id = uuid(form.get("id"));
+  if (!id) return fail(back, "Sinal inválido.");
+  const approve = form.get("decision") === "approve";
+  let ok = false;
+  try { ok = await (approve ? approveReview : flagForReview)(supabase, workspace.id, id, user.id); }
+  catch (e) { console.error(e); }
+  if (!ok) return fail(back, "Não foi possível alterar a situação do sinal.");
+  revalidatePath(back);
+  done(back, approve ? "Revisão concluída: o sinal voltou para Novos." : "Sinal enviado para revisão.");
 }

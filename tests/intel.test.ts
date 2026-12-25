@@ -1,0 +1,192 @@
+import type { PGlite } from "@electric-sql/pglite";
+import { beforeAll, describe, expect, it } from "vitest";
+import { denial } from "@/modules/agents/registry";
+import type { AgentContext } from "@/modules/agents/types";
+import { agents } from "@/modules/intel/agent";
+import { BASE_EVENTS, CONFIRMED, prospectFrom } from "@/modules/intel/calendar";
+import { copyYear, importBase } from "@/modules/intel/calendar-service";
+import { runSignalSource } from "@/modules/intel/collect";
+import { recommendations } from "@/modules/intel/competitors";
+import { extractCandidates, feedItems } from "@/modules/intel/extract";
+import { rowsToSignals } from "@/modules/intel/import";
+import { schedule } from "@/modules/intel/jobs";
+import { ambiguity, deadlines, priority } from "@/modules/intel/rules";
+import { BlockedError } from "@/modules/radar/net";
+import { acceptBatch, acceptSignal, approveReview, dismissSignal, refreshSignals, saveSignals, storeSignals, type NewSignal } from "@/modules/signals/service";
+import { dedupeKey } from "@/modules/signals/signal";
+import { freshDb, seedWorkspace } from "./db-harness";
+import { pgClient } from "./pg-client";
+
+const signal = (over: Partial<NewSignal> = {}): NewSignal => ({
+  kind: "inauguration", companyName: "Padaria Alfa", description: "Nova loja", occursOn: "2099-06-20", city: "São Paulo",
+  sourceName: "Teste", sourceUrl: "https://exemplo.invalid/a", evidence: null, score: null, ...over,
+});
+
+describe("prazos e prioridade", () => {
+  it("separa a janela de abordagem do limite de produção", () => {
+    const d = deadlines("fair", "2027-06-21", {});
+    // Padrões: 24 dias de cadeia; feira começa 90 dias antes e a janela fecha 60 antes.
+    expect([d.approachFrom, d.approachUntil, d.deadlineOn]).toEqual(["2027-03-23", "2027-04-22", "2027-05-28"]);
+    expect(d.assumed).toHaveLength(6);
+    expect(deadlines("fair", "2027-06-21", { fair_lead_days: 60 }).approachFrom).toBe("2027-04-22");
+    expect(deadlines("inauguration", null, {}).deadlineOn).toBeNull();
+    expect(deadlines("public_purchase", "2027-01-10", {})).toMatchObject({ deadlineOn: "2027-01-10", approachFrom: null });
+    expect(deadlines("ad_lead", "2027-01-10", {}).deadlineOn).toBeNull();
+  });
+  it("prioriza intenção e momento, e rebaixa o que passou", () => {
+    const base = { factLevel: "hypothesis" as const, sourceUrl: null, score: null, confidence: null };
+    const now = priority({ ...base, kind: "inauguration", occursOn: "2027-02-10" }, "2027-01-05");
+    expect(now).toBeGreaterThan(priority({ ...base, kind: "news", occursOn: "2027-02-10" }, "2027-01-05"));
+    expect(now).toBeGreaterThan(priority({ ...base, kind: "inauguration", occursOn: "2027-01-01" }, "2027-01-05"));
+    expect(priority({ ...base, kind: "inauguration", occursOn: "2027-02-10", zone: "leste" }, "2027-01-05", {}, { priority_zones: ["Zona leste"] })).toBe(now + 5);
+  });
+  it("marca como ambíguo o parecido na mesma ocasião, sem juntar", () => {
+    const known = [{ kind: "inauguration", company_name: "Padaria Alfa", company_document: null, occurs_on: "2099-06-20", dedupe_key: dedupeKey(signal()) }];
+    expect(ambiguity(signal(), known)).toBeNull(); // mesmo sinal: o índice único resolve
+    expect(ambiguity(signal({ occursOn: "2099-06-22" }), known)).toContain("Padaria Alfa");
+    expect(ambiguity(signal({ companyName: "Padaria Alfa Matriz" }), known)).not.toBeNull();
+    expect(ambiguity(signal({ occursOn: "2099-09-01" }), known)).toBeNull();
+    expect(ambiguity(signal({ kind: "launch" }), known)).toBeNull();
+  });
+});
+
+describe("calendário e entradas", () => {
+  it("só confirma o que tem dia e fonte lidos; o resto fica sem dia", () => {
+    expect(new Set(BASE_EVENTS.map((e) => e.name)).size).toBe(BASE_EVENTS.length);
+    for (const name of Object.keys(CONFIRMED)) expect(BASE_EVENTS.some((e) => e.name === name), name).toBe(true);
+    for (const e of BASE_EVENTS) {
+      if (e.date_status === "confirmed") expect(e.starts_on && e.source_url && Number(e.starts_on.slice(5, 7)) === e.month, e.name).toBeTruthy();
+      else expect([e.starts_on, e.ends_on], e.name).toEqual([null, null]);
+    }
+    expect(BASE_EVENTS.find((e) => e.name === "CCXP")?.date_status).toBe("estimated");
+    expect(prospectFrom({ year: 2027, month: 3, starts_on: null, lead_days: 75 })).toEqual({ date: "2026-12-16", approximate: true });
+  });
+  it("extrai empresa de RSS só quando o título deixa claro", () => {
+    const rss = `<rss><channel>
+      <item><title>Mercado Beta inaugura loja na zona leste</title><link>https://n.invalid/1</link><pubDate>Fri, 25 Dec 2026 10:00:00 GMT</pubDate></item>
+      <item><title>Inauguração movimenta o bairro</title><link>https://n.invalid/2</link></item>
+      <item><title>Previsão do tempo</title></item></channel></rss>`;
+    const out = extractCandidates(feedItems("rss", rss, "https://n.invalid/feed", {}), { name: "Jornal" });
+    expect(out).toMatchObject({ matched: 2, unnamed: 1 });
+    expect(out.candidates).toMatchObject([{ kind: "inauguration", companyName: "Mercado Beta", publishedOn: "2026-12-25", occursOn: null }]);
+  });
+  it("importa planilha recusando linhas inválidas", () => {
+    const out = rowsToSignals([["Empresa", "Descrição", "Tipo", "Data", "CNPJ"],
+      ["Gama", "Convenção anual", "Convenção", "10/03/2027", "11.222.333/0001-81"],
+      ["Delta", "Algo", "inexistente", "", ""], ["Épsilon", "Lead", "ad_lead", "", ""]]);
+    expect(out.items).toMatchObject([{ kind: "convention", occursOn: "2027-03-10", companyDocument: "11222333000181" }]);
+    expect(out.errors).toHaveLength(2);
+    expect(() => rowsToSignals([["Nome"]])).toThrow();
+  });
+  it("não inventa preço e avisa sobre observação antiga", () => {
+    const list = recommendations([{ competitor_id: "a", kind: "product", price_cents: null, observed_at: "2026-12-20" },
+      { competitor_id: "a", kind: "ad", price_cents: null, observed_at: "2026-01-01" }], "2026-12-25");
+    expect(list.join(" ")).toContain("não estime");
+    expect(list.join(" ")).toContain("mais de 90 dias");
+    expect(recommendations([], "2026-12-25")).toEqual([]);
+  });
+});
+
+describe("fonte -> sinal -> dedupe -> aceite (PGlite)", () => {
+  let pg: PGlite, ws: string, user: string;
+  beforeAll(async () => {
+    pg = await freshDb();
+    ({ ws, user } = await seedWorkspace(pg, "radar"));
+    await pg.query("insert into funnel_stages (workspace_id, name, position, kind) values ($1, 'Nova', 1, 'open')", [ws]);
+  }, 120_000);
+  const q = async <T = Record<string, unknown>>(sql: string, p: unknown[] = []) => (await pg.query<T>(sql, p)).rows;
+  const workspace = () => ({ id: ws, timezone: "America/Sao_Paulo", commercial_rules: {} });
+  const source = async (allowed: boolean, enabled: boolean, name: string) => (await q<{ id: string }>(
+    "insert into signal_sources (workspace_id,kind,name,url,collection_allowed,enabled) values ($1,'rss',$2,'https://n.invalid/feed',$3,$4) returning id",
+    [ws, name, allowed, enabled]))[0].id;
+  const rss = async () => ({ url: "https://n.invalid/feed",
+    text: "<rss><item><title>Clínica Zeta inaugura unidade em Itaquera</title><link>https://n.invalid/z</link></item></rss>" });
+
+  it("respeita permissão e interruptor", async () => {
+    const off = await source(false, true, "sem permissão"), stopped = await source(true, false, "desligada");
+    const db = pgClient(pg);
+    const never = async () => { throw new Error("não deveria buscar"); };
+    expect((await runSignalSource(db, ws, off, { manual: true, get: never })).status).toBe("skipped");
+    expect((await runSignalSource(db, ws, stopped, { get: never })).status).toBe("skipped");
+    await schedule(db);
+    expect(await q("select 1 from jobs where kind='intel.collect'")).toHaveLength(0);
+    await source(true, true, "ligada");
+    await schedule(db);
+    await schedule(db);
+    expect(await q("select 1 from jobs where kind='intel.collect'")).toHaveLength(1);
+  });
+
+  it("coleta, não duplica, revisa e vira oportunidade", async () => {
+    const db = pgClient(pg);
+    const id = await source(true, true, "Jornal");
+    expect((await runSignalSource(db, ws, id, { get: rss })).status).toBe("ok");
+    expect((await runSignalSource(db, ws, id, { get: rss })).status).toBe("ok");
+    const found = await q<{ id: string; status: string; priority: number; confidence: number; source_id: string }>(
+      "select id,status,priority,confidence,source_id from signals where company_name='Clínica Zeta'");
+    expect(found).toHaveLength(1);
+    expect(found[0]).toMatchObject({ status: "needs_review", confidence: 40, source_id: id });
+    expect(found[0].priority).toBeGreaterThan(0);
+    // Fora do lote enquanto não revisado.
+    expect(await acceptBatch(db, workspace(), user, [found[0].id])).toMatchObject({ accepted: 0, skipped: 1 });
+    expect(await approveReview(db, ws, found[0].id, user)).toBe(true);
+    expect(await acceptBatch(db, workspace(), user, [found[0].id])).toMatchObject({ accepted: 1 });
+    const [done] = await q<{ status: string; opportunity_id: string; history: { action: string }[] }>(
+      "select status,opportunity_id,history from signals where id=$1", [found[0].id]);
+    expect(done.status).toBe("accepted");
+    expect(done.opportunity_id).toBeTruthy();
+    expect(done.history.map((h) => h.action)).toEqual(["needs_review", "validated", "accepted"]);
+    expect((await acceptSignal(db, workspace(), user, found[0].id)).status).toBe("gone");
+  });
+
+  it("deixa a falha visível e bloqueio desativa a fonte", async () => {
+    const db = pgClient(pg);
+    const id = await source(true, true, "instável");
+    await runSignalSource(db, ws, id, { get: async () => { throw new Error("Resposta HTTP 500."); } });
+    expect((await q("select health,last_error from signal_sources where id=$1", [id]))[0]).toEqual({ health: "error", last_error: "Resposta HTTP 500." });
+    await runSignalSource(db, ws, id, { manual: true, get: async () => { throw new BlockedError("robots"); } });
+    expect((await q("select health,next_run_at from signal_sources where id=$1", [id]))[0]).toEqual({ health: "disabled", next_run_at: null });
+    await runSignalSource(db, ws, id, { manual: true, get: rss });
+    expect((await q("select health,last_error from signal_sources where id=$1", [id]))[0]).toEqual({ health: "ok", last_error: null });
+  });
+
+  it("parecido vai para revisão, descartado não volta, vencido expira e antigo é revalidado", async () => {
+    const db = pgClient(pg);
+    expect(await saveSignals(db, ws, [signal(), signal()])).toBe(1);
+    expect(await storeSignals(db, ws, [signal({ occursOn: "2099-06-21" })])).toEqual({ added: 1, review: 1 });
+    const [first] = await q<{ id: string }>("select id from signals where dedupe_key=$1", [dedupeKey(signal())]);
+    expect(await dismissSignal(db, ws, first.id, "Fora do perfil", user)).toBe(true);
+    expect(await saveSignals(db, ws, [signal()])).toBe(0);
+    expect((await q("select status,dismiss_reason from signals where id=$1", [first.id]))[0]).toEqual({ status: "dismissed", dismiss_reason: "Fora do perfil" });
+
+    await saveSignals(db, ws, [signal({ companyName: "Vencida", occursOn: "2020-01-01" }),
+      signal({ companyName: "Antiga", kind: "news", occursOn: null }), signal({ companyName: "Cliente", kind: "inbound", occursOn: "2020-01-01" })]);
+    await q("update signals set collected_at = now() - interval '200 days' where company_name='Antiga'");
+    expect(await refreshSignals(db, ws)).toMatchObject({ expired: 1, stale: 1 });
+    expect((await q("select company_name,status from signals where company_name in ('Vencida','Antiga','Cliente') order by 1"))).toEqual([
+      { company_name: "Antiga", status: "needs_review" }, { company_name: "Cliente", status: "new" }, { company_name: "Vencida", status: "expired" }]);
+    expect(await refreshSignals(db, ws)).toMatchObject({ expired: 0, stale: 0 });
+  });
+
+  it("agentes usam só ferramentas permitidas e não transformam empresa em lead", async () => {
+    const before = await q("select 1 from opportunities");
+    for (const handler of agents) {
+      const ctx = {
+        db: pgClient(pg), workspaceId: ws, workspace: { ...workspace(), name: "radar" }, settings: { priority_zones: ["Zona leste"] },
+        tool: async <T>(name: string, fn: () => Promise<T>) => {
+          expect(denial(handler.agent, name, { autonomy: "draft", disabled_tools: [], manual: false }), name).toBeNull();
+          return fn();
+        },
+      } as unknown as AgentContext;
+      expect((await handler.run(ctx, {})).summary).toBeTruthy();
+    }
+    expect(await q("select 1 from opportunities")).toHaveLength(before.length);
+  });
+
+  it("importa o calendário uma vez e copia o ano só com o mês", async () => {
+    const db = pgClient(pg);
+    expect(await importBase(db, ws)).toBe(BASE_EVENTS.length);
+    expect(await importBase(db, ws)).toBe(0);
+    expect(await copyYear(db, ws, 2027)).toBe(BASE_EVENTS.length);
+    expect(await q("select 1 from calendar_events where year=2028 and (starts_on is not null or date_status<>'estimated')")).toHaveLength(0);
+  });
+});
