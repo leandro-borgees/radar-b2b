@@ -1,5 +1,5 @@
 /**
- * Cria a operação oficial Geobrindes (só configuração, sem dados fictícios) e,
+ * Cria a operação oficial Ageu Brindes (só configuração, sem dados fictícios) e,
  * opcionalmente, convida o proprietário: npm run bootstrap -- --owner email
  * O comando imprime o link de convite; a pessoa define a própria senha nele.
  */
@@ -16,8 +16,8 @@ async function main() {
   };
   let ws = must(await db.from("workspaces").select("id").eq("slug", "geobrindes").maybeSingle().then((r) => ({ ...r, data: r.data ?? { id: "" } }))) as { id: string };
   if (!ws.id) {
-    const org = must(await db.from("organizations").insert({ name: "Geobrindes" }).select("id").single());
-    ws = must(await db.from("workspaces").insert({ organization_id: org.id, name: "Geobrindes", slug: "geobrindes" }).select("id").single());
+    const org = must(await db.from("organizations").insert({ name: "Ageu Brindes" }).select("id").single());
+    ws = must(await db.from("workspaces").insert({ organization_id: org.id, name: "Ageu Brindes", slug: "geobrindes" }).select("id").single());
     must(await db.from("funnel_stages").insert(DEFAULT_STAGES.map((s, i) => ({ ...s, position: i + 1, workspace_id: ws.id }))).select("id"));
     must(await db.from("partners").insert({ workspace_id: ws.id, name: "Print Show" }).select("id"));
   }
@@ -31,6 +31,6 @@ async function main() {
     }).select("id"));
     console.log(`Abra este link em até 7 dias (não compartilhe): ${appUrl()}/convite/${token}`);
   }
-  console.log(`Workspace Geobrindes pronto: ${ws.id}`);
+  console.log(`Workspace Ageu Brindes pronto: ${ws.id}`);
 }
 void main();

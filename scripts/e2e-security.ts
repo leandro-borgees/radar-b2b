@@ -159,7 +159,7 @@ const READERS: Record<string, string> = {
   conversations: "owner cm sales", messages: "owner cm sales", message_templates: "owner cm sales", automations: "owner cm sales",
   sequences: "owner cm sales", campaigns: "owner cm media", campaign_changes: "owner cm media", ad_metrics: "owner cm media finance",
   conversion_events: "owner cm media", import_batches: "owner cm", past_orders: "owner cm sales finance", ai_usage: "owner",
-  reactivation_drafts: "owner cm sales", audit_log: "owner", jobs: "", webhook_events: "",
+  reactivation_drafts: "owner cm sales", signals: "owner cm sales", audit_log: "owner", jobs: "", webhook_events: "",
 };
 
 export async function roles(a: Op, f: Flow) {

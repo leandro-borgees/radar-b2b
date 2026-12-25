@@ -129,7 +129,7 @@ export const WORKSPACE_TABLES = [
   "quote_version_costs", "proposal_links", "proposal_decisions", "art_versions", "production_orders", "production_events",
   "finance_entries", "reactivation_drafts", "connections", "conversations", "messages", "message_templates", "automations",
   "sequences", "webhook_events", "campaigns", "campaign_changes", "ad_metrics", "conversion_events", "import_batches",
-  "past_orders", "ai_usage",
+  "past_orders", "ai_usage", "signals",
 ];
 const BUCKETS = ["private-files", "catalog"];
 

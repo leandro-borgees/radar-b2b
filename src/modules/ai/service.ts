@@ -1,15 +1,19 @@
 import "server-only";
+import Anthropic from "@anthropic-ai/sdk";
 import { today } from "@/lib/format";
 import { adminClient } from "@/lib/supabase/admin";
 import { fetchAll } from "@/modules/reports/fetch";
 import { runTask } from "./client";
+import { pickProvider } from "./provider";
 import type { Product, TaskName } from "./tasks";
 
 /** workspaceId deve vir de requireContext. ai_usage só é gravável pelo servidor. */
 export function assist(workspaceId: string, task: TaskName, text: string, catalog: Product[] = []) {
   const raw = process.env.OPENAI_MONTHLY_TOKEN_LIMIT, limit = Number(raw);
+  const ai = pickProvider(process.env);
   return runTask({
-    apiKey: process.env.OPENAI_API_KEY, model: process.env.OPENAI_MODEL,
+    provider: ai?.provider, apiKey: ai?.apiKey, model: ai?.model,
+    claude: ai?.provider === "anthropic" ? new Anthropic({ apiKey: ai.apiKey, timeout: 45_000, maxRetries: 0 }) : undefined,
     limit: raw && Number.isFinite(limit) && limit >= 0 ? limit : 200000,
     fetch,
     used: async () => {

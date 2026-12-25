@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { runTask, type AiDeps } from "@/modules/ai/client";
 import { asData, hasCommitment, mask } from "@/modules/ai/mask";
+import { pickProvider } from "@/modules/ai/provider";
 
 describe("mascaramento", () => {
   it.each([
@@ -50,5 +51,62 @@ describe("cliente de IA", () => {
   it("recusa ou resposta incompleta cai nas regras", async () => {
     for (const f of [reply([{ type: "refusal", refusal: "não" }]), reply([], "incomplete")])
       expect((await runTask(deps({ fetch: f }), "summary", "oi")).source).toBe("rules");
+  });
+});
+
+const claudeReply = (over: Record<string, unknown> = {}) => vi.fn(async () => ({
+  stop_reason: "end_turn", usage: { input_tokens: 30, output_tokens: 12 },
+  content: [{ type: "thinking", thinking: "" }, { type: "text", text: '{"summary":"ok"}' }], ...over,
+}) as never);
+const claudeDeps = (create: ReturnType<typeof claudeReply>, over: Partial<AiDeps> = {}) =>
+  deps({ provider: "anthropic", model: "claude-opus-5-6", claude: { beta: { messages: { create } } }, ...over });
+
+describe("cliente de IA com Claude", () => {
+  it("envia mascarado, com esquema, esforço e fallback, e soma entrada e saída", async () => {
+    const create = claudeReply();
+    const d = claudeDeps(create);
+    expect(await runTask(d, "summary", "ligar 11999998888")).toEqual({ source: "ai", output: { summary: "ok" } });
+    const params = (create.mock.calls as unknown as [Record<string, unknown>][])[0][0];
+    expect(params).toMatchObject({
+      model: "claude-opus-5-6", fallbacks: "default", betas: ["server-side-fallback-2026-07-01"],
+      output_config: { effort: "low", format: { type: "json_schema", schema: { additionalProperties: false } } },
+    });
+    expect(JSON.stringify(params)).not.toContain("99999");
+    expect(d.record).toHaveBeenCalledWith("summary", 42);
+    expect(d.fetch).not.toHaveBeenCalled();
+  });
+  it("com fallback, conta todas as tentativas", async () => {
+    const d = claudeDeps(claudeReply({ usage: { input_tokens: 1, output_tokens: 1,
+      iterations: [{ input_tokens: 10, output_tokens: 0 }, { input_tokens: 10, output_tokens: 5 }] } }));
+    await runTask(d, "summary", "oi");
+    expect(d.record).toHaveBeenCalledWith("summary", 25);
+  });
+  it.each(["refusal", "schema_enforcement_failed", "max_tokens"])("%s cai nas regras e registra o uso", async (stop_reason) => {
+    const d = claudeDeps(claudeReply({ stop_reason }));
+    expect((await runTask(d, "summary", "oi")).source).toBe("rules");
+    expect(d.record).toHaveBeenCalledWith("summary", 42);
+  });
+  it("limite atingido não chama; erro da API cai nas regras", async () => {
+    const create = claudeReply();
+    expect((await runTask(claudeDeps(create, { used: async () => 100000 }), "summary", "oi")).source).toBe("rules");
+    expect(create).not.toHaveBeenCalled();
+    const failing = vi.fn(async () => { throw new Error("529"); });
+    expect((await runTask(claudeDeps(failing), "summary", "oi")).source).toBe("rules");
+  });
+});
+
+describe("escolha do provedor", () => {
+  const a = { ANTHROPIC_API_KEY: "a" }, o = { OPENAI_API_KEY: "o", OPENAI_MODEL: "m" };
+  it("Claude, depois OpenAI, depois regras", () => {
+    expect(pickProvider({ ...a, ...o, ANTHROPIC_MODEL: "", AI_PROVIDER: "" }))
+      .toMatchObject({ provider: "anthropic", model: "claude-opus-5-6" });
+    expect(pickProvider({ ...a, ANTHROPIC_MODEL: "outro" })?.model).toBe("outro");
+    expect(pickProvider(o)?.provider).toBe("openai");
+    expect(pickProvider({})).toBeNull();
+  });
+  it("AI_PROVIDER força e não troca de fornecedor se faltar chave", () => {
+    expect(pickProvider({ ...a, ...o, AI_PROVIDER: "openai" })?.provider).toBe("openai");
+    expect(pickProvider({ ...o, AI_PROVIDER: "anthropic" })).toBeNull();
+    expect(pickProvider({ ...a, AI_PROVIDER: "openai" })).toBeNull();
   });
 });

@@ -76,8 +76,11 @@ O modelo está em `.env.example`. Os nomes abaixo são os que o código lê.
 | `GOOGLE_OAUTH_CLIENT_ID` / `GOOGLE_OAUTH_CLIENT_SECRET` | Para Google Ads | Cliente OAuth do projeto Google Cloud. |
 | `GOOGLE_ADS_DEVELOPER_TOKEN` | Não | Enviado à API só se definido. Ver a pendência em `docs/integracoes.md`. |
 | `META_APP_ID` / `META_APP_SECRET` | Para Instagram Ads e WhatsApp (conversões) | Credenciais do app na Meta. |
-| `OPENAI_API_KEY` / `OPENAI_MODEL` | Não | Recursos de IA assistida (módulo `src/modules/ai`). |
-| `OPENAI_MONTHLY_TOKEN_LIMIT` | Não (padrão `200000`) | Limite mensal de tokens por operação. |
+| `ANTHROPIC_API_KEY` | Não | IA assistida com Claude (módulo `src/modules/ai`). Tem prioridade sobre a OpenAI. O Claude Opus 5.6 exige retenção de dados de 30 dias na conta Anthropic. |
+| `ANTHROPIC_MODEL` | Não (padrão `claude-opus-5-6`) | Modelo do Claude. |
+| `OPENAI_API_KEY` / `OPENAI_MODEL` | Não | IA assistida com OpenAI, usada quando não há chave da Anthropic. |
+| `AI_PROVIDER` | Não | `anthropic` ou `openai` força o provedor; se ele não estiver configurado, o resultado sai por regras simples. |
+| `OPENAI_MONTHLY_TOKEN_LIMIT` | Não (padrão `200000`) | Limite mensal de tokens por operação (entrada + saída), válido para Claude e OpenAI. |
 
 ## Migrações
 
@@ -105,7 +108,7 @@ As migrações 0001 a 0007 estão aplicadas no projeto Supabase Radar B2B (2026-
 | `npm run build` | Build de produção (`next build`). |
 | `npm start` | Sobe o build gerado (`next start`). |
 | `npm run worker` | Processo do worker (`tsx --env-file=.env.local src/worker/index.ts`). Roda em loop, a cada 30 s. Com `npm run worker -- --once`, executa um único ciclo. |
-| `npm run bootstrap -- --owner <email>` | Cria a operação Geobrindes (se não existir) e, com `--owner`, gera o link de convite do proprietário. Ver a seção abaixo. |
+| `npm run bootstrap -- --owner <email>` | Cria a operação Ageu Brindes (se não existir) e, com `--owner`, gera o link de convite do proprietário. Ver a seção abaixo. |
 | `npm test` | Testes unitários com Vitest (`tests/**/*.test.ts`). |
 | `npm run typecheck` | `next typegen` seguido de `tsc --noEmit`. |
 | `npm run lint` | ESLint. |
