@@ -3,7 +3,7 @@ import { phoneE164 } from "@/lib/format";
 import { normalizeDomain } from "@/modules/radar/match";
 
 const FREEMAIL = /@(gmail|hotmail|outlook|yahoo|uol|bol|terra|live|icloud)\./;
-const IGNORE = /(no-?reply|nao-?responda|privacidade|privacy|lgpd|dpo@|curricul|trabalhe|^rh@|recrutamento|sentry|wixpress|example|seuemail|seu@|\.(png|jpe?g|gif|webp|svg)$)/;
+const IGNORE = /(no-?reply|nao-?responda|privacidade|privacy|lgpd|dpo@|prote[cç][aã]o|dados@|imprensa|government|assessoria|curricul|trabalhe|^rh@|recrutamento|sentry|wixpress|example|seuemail|seu@|\.(png|jpe?g|gif|webp|svg)$)/;
 const RANK = [/^compras/, /^(marketing|mkt)/, /^comercial/, /^vendas/, /^(contato|contact|atendimento|faleconosco)/];
 
 const decode = (html: string) => html.replace(/&#0*64;|&#x40;|%40/gi, "@").replace(/&#0*46;|&#x2e;/gi, ".").replace(/&amp;/g, "&");
@@ -32,7 +32,7 @@ export function phones(html: string): string[] {
       .match(/\(\d{2}\)\s?(?:9\s?)?\d{4}[-.\s]?\d{4}\b/g) ?? []),
   ];
   return unique(raw.map((r) => phoneE164(r.replace(/\D/g, "").replace(/^0+/, "")))
-    .filter((p): p is string => !!p && /^55[1-9]{2}(9\d{8}|[2-5]\d{7})$/.test(p)));
+    .filter((p): p is string => !!p && /^55[1-9]{2}(9\d{8}|[2-5]\d{7})$/.test(p) && !/(\d)\1{7,}$/.test(p)));
 }
 
 const links = (html: string, base: string) => [...html.matchAll(/<a\s[^>]*href=["']([^"'#]+)["']/gi)].flatMap((m) => {

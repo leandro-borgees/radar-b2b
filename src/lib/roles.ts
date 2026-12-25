@@ -13,6 +13,7 @@ export const COMMERCIAL: Role[] = ["owner", "commercial_manager", "sales"];
 
 export const NAV: { href: string; label: string; roles: Role[] }[] = [
   { href: "/inicio", label: "Visão geral", roles: [...ROLES] },
+  { href: "/vendas", label: "Fila de contato", roles: COMMERCIAL },
   { href: "/hoje", label: "Oportunidades de hoje", roles: COMMERCIAL },
   { href: "/radar", label: "Radar de eventos", roles: COMMERCIAL },
   { href: "/empresas/localizar", label: "Localizar empresas", roles: COMMERCIAL },

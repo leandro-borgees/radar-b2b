@@ -11,6 +11,10 @@ describe("contatos do site", () => {
     const html = '<a href="tel:+55 (19) 3232-1000">a</a> wa.me/5511998887766 (65) 99999-0000 CNPJ 12.345.678/0001-90';
     expect(phones(html)).toEqual(["5511998887766", "551932321000", "5565999990000"]);
   });
+  it("descarta e-mail de dados ou imprensa e número de exemplo", () => {
+    expect(emails("protecao.dados@a.com.br imprensa@a.com.br", "a.com.br")).toEqual([]);
+    expect(phones("wa.me/5548900000000")).toEqual([]);
+  });
   it("só assume o site quando há um único domínio externo", () => {
     const base = "https://feira.example.com/expositor/acme/";
     const one = '<a href="https://www.acme.com.br">s</a><a href="https://wa.me/5511">w</a><a href="https://instagram.com/acme">i</a>';
