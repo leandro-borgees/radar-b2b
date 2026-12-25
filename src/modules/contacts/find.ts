@@ -53,10 +53,10 @@ export async function lookup(company: { domain: string | null; pages: string[] }
   };
 }
 
-export type Target = { id: string; domain: string | null; document: string | null; site_url: string | null; pages: string[] };
+export type Target = { id: string; domain: string | null; document: string | null; site_url: string | null; enriched_at?: string | null; pages: string[] };
 
 export async function loadTarget(db: SupabaseClient, ws: string, companyId: string): Promise<Target | null> {
-  const company = must(await db.from("companies").select("id,domain,document,site_url").eq("workspace_id", ws).eq("id", companyId).maybeSingle());
+  const company = must(await db.from("companies").select("id,domain,document,site_url,enriched_at").eq("workspace_id", ws).eq("id", companyId).maybeSingle());
   if (!company) return null;
   const seen = must(await db.from("participations").select("evidence_url").eq("workspace_id", ws).eq("company_id", companyId).limit(5));
   return { ...(company as Omit<Target, "pages">), pages: (seen ?? []).flatMap((p) => p.evidence_url ?? []) };
@@ -284,13 +284,17 @@ export async function findContact(db: SupabaseClient, ws: string, companyId: str
   const dns = deps.dns ?? systemDns();
   await revalidate(db, ws, companyId, dns);
   const current = await loadContacts(db, ws, companyId);
-  if (!deps.force && !needsEnrichment(current)) {
+  // Gravação interrompida: os contatos podem existir sem a fonte, então a busca é refeita.
+  const interrupted = target.enriched_at !== null && Date.parse(target.enriched_at ?? "") === 0;
+  if (!deps.force && !interrupted && !needsEnrichment(current)) {
     // Registra a passada para a empresa não voltar a ocupar o próximo lote.
     must(await db.from("companies").update({ enriched_at: new Date().toISOString() }).eq("workspace_id", ws).eq("id", companyId));
     return none;
   }
   const found = await lookup({ domain: target.domain, pages: target.pages }, deps.get);
   const findings = await assess(db, ws, target, found, dns);
+  // saveCompany troca esta marca pela data real quando contatos e evidências terminam de ser gravados.
+  must(await db.from("companies").update({ enriched_at: new Date(0).toISOString() }).eq("workspace_id", ws).eq("id", companyId));
   const saved = await saveContacts(db, ws, companyId, findings);
   await saveEvidence(db, saved.evidence);
   const status = await saveCompany(db, ws, target, findings);
