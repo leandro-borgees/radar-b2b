@@ -7,7 +7,7 @@ import type { z } from "zod";
 import { enqueue } from "@/lib/jobs";
 import { askJson, type AiDeps } from "@/modules/ai/client";
 import { asData } from "@/modules/ai/mask";
-import type { Tier } from "@/modules/ai/provider";
+import { costMicros, type Tier } from "@/modules/ai/provider";
 import { requestApproval } from "./approvals";
 import { agentDef, denial, type Autonomy } from "./registry";
 import type { AgentContext, AgentHandler, AgentResult } from "./types";
@@ -73,7 +73,7 @@ export async function rejectTask(db: SupabaseClient, workspaceId: string, id: st
 export async function retryTask(db: SupabaseClient, workspaceId: string, id: string, userId: string) {
   const rows = must(await db.from("agent_tasks")
     .update({ status: "queued", error: null, finished_at: null, created_by: userId })
-    .eq("workspace_id", workspaceId).eq("id", id).in("status", ["failed", "cancelled", "rejected", "waiting_human"]).select("id"));
+    .eq("workspace_id", workspaceId).eq("id", id).in("status", ["failed", "cancelled", "rejected", "waiting_human", "waiting_approval"]).select("id"));
   if (rows?.length) {
     await enqueue(db, { workspaceId, kind: "agent.run", payload: { taskId: id }, dedupeKey: `agent:${id}:retry:${Date.now()}` });
   }
@@ -154,7 +154,12 @@ export async function executeTask(db: SupabaseClient, taskId: string, deps: Deps
       const counted: AiDeps = {
         ...base,
         record: async (p, tokens) => { usage.tokens += tokens; await base.record(p, tokens); },
-        settle: base.settle && (async (id, tokens, u) => { usage.tokens += tokens; await base.settle!(id, tokens, u); }),
+        settle: base.settle && (async (id, tokens, u) => {
+          usage.tokens += tokens;
+          const cost = costMicros(base.model ?? "", u.input, u.output);
+          if (cost !== null) usage.cost = (usage.cost ?? 0) + cost;
+          await base.settle!(id, tokens, u);
+        }),
       };
       try {
         const res = await askJson(counted, `${task.agent}.${purpose}`.slice(0, 60).replace(/[^a-zA-Z0-9_-]/g, "_"),
@@ -203,7 +208,7 @@ export async function executeTask(db: SupabaseClient, taskId: string, deps: Deps
     }).eq("id", taskId).eq("status", "running").select("id"));
     must(await db.from("agent_runs").update({
       status: status === "failed" ? "error" : !kept?.length || status === "cancelled" ? "cancelled" : "ok",
-      provider: usage.provider, model: usage.model, tokens: usage.tokens, source: usage.source,
+      provider: usage.provider, model: usage.model, tokens: usage.tokens, cost_micros: usage.cost, source: usage.source,
       summary: patch.summary ?? null, evidence: patch.evidence ?? [], actions, error: patch.error?.slice(0, 500) ?? null, finished_at: at,
     }).eq("id", run.id));
   };

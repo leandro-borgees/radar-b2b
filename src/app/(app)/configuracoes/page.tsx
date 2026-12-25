@@ -8,6 +8,7 @@ export default async function Page() {
     ["equipe", "Equipe e parceiros", "Convites, acessos e parceiros fabricantes"],
     ["etapas", "Etapas do funil", "Nomes, ordem e tipos"],
     ["operacao", "Operação", "Marca e regras comerciais"],
+    ["radar", "Radar e agentes", "Objetivos, perfil ideal, limites e pesos da pontuação"],
     ["conexoes", "Conexões", "Situação das integrações (somente leitura)"],
     ...(role === "owner" ? [
       ["auditoria", "Auditoria", "Trilha de ações da operação"],

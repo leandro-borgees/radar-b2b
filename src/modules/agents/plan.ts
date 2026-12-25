@@ -10,7 +10,7 @@ export function buildPlan(f: PlanFacts): Priority[] {
   const items: [number, string, string, boolean][] = [
     [f.unanswered, "contato(s) recebido(s) sem resposta", "/hoje", true],
     [f.overdueFollowups, "retorno(s) atrasado(s)", "/hoje", true],
-    [f.openTasksDue, "tarefa(s) vencida(s)", "/configuracoes/tarefas", true],
+    [f.openTasksDue, "tarefa(s) vencida(s)", "/comando#tarefas", true],
     [f.pendingApprovals, "aprovação(ões) aguardando decisão", "/comando", true],
     [f.classA, "oportunidade(s) classe A em aberto", "/hoje?classe=A", true],
     [f.newSignals, "sinal(is) novo(s) para triar", "/sinais", true],

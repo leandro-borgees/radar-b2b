@@ -1,0 +1,73 @@
+"use server";
+import { revalidatePath } from "next/cache";
+import { z } from "zod";
+import { requireContext } from "@/lib/auth";
+import { done, fail } from "@/lib/flash";
+import { today } from "@/lib/format";
+import { COMMERCIAL } from "@/lib/roles";
+import { adminClient } from "@/lib/supabase/admin";
+import { createTask } from "@/modules/agents/runtime";
+
+const back = (form: FormData) => (form.get("back") === "aprovacoes" ? "/comando/aprovacoes" : "/comando");
+
+export async function decide(form: FormData) {
+  const { supabase } = await requireContext(["owner"]);
+  const path = back(form);
+  const input = z.object({ id: z.uuid(), hash: z.string().min(1).max(200), decision: z.enum(["approve", "reject"]) })
+    .safeParse(Object.fromEntries(form));
+  if (!input.success) return fail(path, "Pedido inválido.");
+  const approve = input.data.decision === "approve";
+  // O hash é o do conteúdo exibido: se mudou, o banco recusa.
+  const { data, error } = await supabase.rpc("decide_approval", { p_id: input.data.id, p_approve: approve, p_hash: input.data.hash });
+  if (error || data !== true) return fail(path, "Não foi possível decidir: o pedido mudou, venceu ou já foi decidido.");
+  revalidatePath(path);
+  done(path, approve ? "Aprovação registrada." : "Pedido reprovado.");
+}
+
+export async function setPause(form: FormData) {
+  const { supabase, workspace } = await requireContext(["owner", "commercial_manager"]);
+  const paused = form.get("paused") === "1";
+  const { error } = await supabase.from("radar_settings").upsert(
+    { workspace_id: workspace.id, automations_paused: paused, updated_at: new Date().toISOString() }, { onConflict: "workspace_id" });
+  if (error) return fail("/comando", "Não foi possível alterar a interrupção.");
+  revalidatePath("/comando");
+  done("/comando", paused ? "Agentes de IA interrompidos." : "Agentes de IA liberados.");
+}
+
+export async function revokeAll(form: FormData) {
+  const { supabase, workspace } = await requireContext(["owner"]);
+  if (form.get("confirm") !== "on") return fail("/comando", "Marque a confirmação para revogar.");
+  const { data, error } = await supabase.rpc("revoke_approvals", { p_ws: workspace.id });
+  if (error) return fail("/comando", "Não foi possível revogar as autorizações.");
+  revalidatePath("/comando");
+  done("/comando", `${Number(data)} autorização(ões) revogada(s).`);
+}
+
+export async function generatePlan() {
+  const { workspace, user } = await requireContext(["owner", "commercial_manager"]);
+  let problem = "";
+  try {
+    await createTask(adminClient(), workspace.id, {
+      agent: "director", kind: "director.plan", title: "Plano do dia", createdBy: user.id,
+      // Cliques repetidos no mesmo minuto não duplicam.
+      dedupeKey: `manual:director:${today(workspace.timezone)}:${Math.floor(Date.now() / 60_000)}`,
+    });
+  } catch (e) {
+    console.error(e);
+    problem = "Não foi possível colocar o plano na fila.";
+  }
+  if (problem) return fail("/comando", problem);
+  revalidatePath("/comando");
+  done("/comando", "Plano na fila. Ele aparece aqui depois que for executado.");
+}
+
+export async function completeTask(form: FormData) {
+  const { supabase, workspace } = await requireContext(COMMERCIAL);
+  const id = z.uuid().safeParse(form.get("id")).data;
+  if (!id) return fail("/comando", "Tarefa inválida.");
+  const { data, error } = await supabase.from("tasks").update({ done_at: new Date().toISOString() })
+    .eq("workspace_id", workspace.id).eq("id", id).is("done_at", null).select("id");
+  if (error || !data?.length) return fail("/comando", "Não foi possível concluir a tarefa.");
+  revalidatePath("/comando");
+  done("/comando", "Tarefa concluída.");
+}
