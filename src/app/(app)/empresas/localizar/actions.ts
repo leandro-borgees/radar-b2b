@@ -2,7 +2,6 @@
 import { z } from "zod";
 import { requireContext } from "@/lib/auth";
 import { COMMERCIAL } from "@/lib/roles";
-import { adminClient } from "@/lib/supabase/admin";
 import { audit } from "@/modules/crm/server";
 import { isValidCnpj, parseCnpjList } from "@/modules/prospecting/cnpj";
 import { cityCode, lookupMany, MAX_LOOKUP, search, SOURCE, type Company } from "@/modules/prospecting/receita";
@@ -70,7 +69,7 @@ export async function registerSelected(_: Saved, form: FormData): Promise<Saved>
   const found = await lookupMany(picked, {}, 30_000);
   const companies = found.flatMap((r) => (r.ok ? [r.company] : []));
   if (!companies.length) return { error: "Não foi possível consultar as empresas marcadas. Tente novamente." };
-  const results = await registerCompanies(ctx.supabase, adminClient(), ctx.workspace.id, companies);
+  const results = await registerCompanies(ctx.supabase, ctx.workspace.id, companies);
   const origin = form.get("origin") === "busca" ? "busca por perfil" : "lista de CNPJs";
   const queriedAt = new Date().toISOString();
   for (const r of results.filter((x) => x.outcome === "created" || x.outcome === "completed")) {

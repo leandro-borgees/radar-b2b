@@ -11,7 +11,7 @@ export async function signIn(form: FormData) {
     email: String(form.get("email") ?? ""), password: String(form.get("password") ?? ""),
   });
   if (error) fail("/login", "E-mail ou senha inválidos.");
-  redirect("/inicio");
+  redirect("/operacoes");
 }
 export async function signOut() {
   await (await userClient()).auth.signOut();

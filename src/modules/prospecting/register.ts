@@ -1,31 +1,15 @@
 /** Cadastro das empresas escolhidas. workspaceId sempre resolvido no servidor. */
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { isProtected, upsertCompany } from "@/modules/crm/service";
-import { fetchAll } from "@/modules/reports/fetch";
 import { canRegister } from "./cnpj";
 import type { Company } from "./receita";
 
 export type Outcome = "created" | "completed" | "existing" | "protected" | "duplicate" | "unsupported" | "error";
 export type Registered = { cnpj: string; name: string; outcome: Outcome; id?: string };
 
-type Protected = { company_name: string; document: string | null; aliases: string[] | null };
-const key = (s: string) => s.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase()
-  .replace(/[^a-z0-9]+/g, " ").replace(/\b(ltda|eireli|epp|me|s a|sa)\s*$/, "").trim();
-
-/**
- * admin só lê a carteira protegida do próprio workspace (vendedor não a enxerga por RLS)
- * e só devolve "bloqueada". A gravação usa db, o cliente do usuário.
- */
-export async function registerCompanies(db: SupabaseClient, admin: SupabaseClient, workspaceId: string,
+/** A gravação usa db, o cliente do usuário. */
+export async function registerCompanies(db: SupabaseClient, workspaceId: string,
   companies: Company[]): Promise<Registered[]> {
-  const portfolio = await fetchAll<Protected>((a, b) => admin.from("protected_accounts")
-    .select("company_name,document,aliases").eq("workspace_id", workspaceId).eq("active", true).order("id").range(a, b));
-  const isListed = (c: Company) => {
-    const names = [c.name, c.tradeName ?? ""].map(key).filter(Boolean);
-    return portfolio.some((p) => p.document?.replace(/\D/g, "") === c.cnpj
-      || [p.company_name, ...(p.aliases ?? [])].some((n) => names.includes(key(n))));
-  };
-
   const out: Registered[] = [];
   for (const c of companies) {
     const add = (outcome: Outcome, id?: string) => out.push({ cnpj: c.cnpj, name: c.name, outcome, id });
@@ -45,8 +29,6 @@ export async function registerCompanies(db: SupabaseClient, admin: SupabaseClien
         add("completed", id);
         continue;
       }
-      // Empresa nova: a função do banco exige um id, então a carteira é conferida antes de inserir.
-      if (isListed(c)) { add("protected"); continue; }
       // Mesmo nome sem CNPJ: não funde nem duplica; alguém precisa conferir.
       const same = await db.from("companies").select("id").eq("workspace_id", workspaceId)
         .ilike("name", c.name.replace(/[\\%_]/g, "\\$&")).is("document", null).limit(1);
@@ -54,7 +36,7 @@ export async function registerCompanies(db: SupabaseClient, admin: SupabaseClien
       if (same.data?.length) { add("duplicate", same.data[0].id as string); continue; }
       const r = await upsertCompany(db, workspaceId,
         { name: c.name, document: c.cnpj, city: c.city ?? undefined, state: c.state ?? undefined });
-      // Nome fantasia vira apelido: a carteira protegida do banco também compara por ele.
+      // Nome fantasia vira apelido, para a busca reconhecer a empresa.
       if (r.created && c.tradeName) {
         const alias = await db.from("companies").update({ aliases: [c.tradeName] }).eq("workspace_id", workspaceId).eq("id", r.id);
         if (alias.error) console.error("apelido da empresa", alias.error.message);

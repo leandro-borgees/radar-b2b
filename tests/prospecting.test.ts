@@ -102,10 +102,9 @@ function fakeDb(tables: Record<string, Record<string, unknown>[]>, protectedIds:
 
 describe("cadastro", () => {
   const company = toCompany(api(A))!;
-  const account = (x: object) => ({ workspace_id: "w", active: true, company_name: "Outra", document: null, aliases: [], ...x });
   const run = async (tables: Record<string, Record<string, unknown>[]>, ids: string[] = []) => {
     const db = fakeDb(tables, ids);
-    return (await registerCompanies(db, db, "w", [company]))[0].outcome;
+    return (await registerCompanies(db, "w", [company]))[0].outcome;
   };
   it("cadastra nova e reconhece a existente", async () => {
     const tables = { companies: [] as Record<string, unknown>[] };
@@ -113,20 +112,6 @@ describe("cadastro", () => {
     expect(tables.companies[0]).toMatchObject({ workspace_id: "w", document: A, city: "CAMPINAS", state: "SP" });
     expect(await run(tables)).toBe("existing");
     expect(tables.companies).toHaveLength(1);
-  });
-  it("não insere conta protegida, por documento ou nome fantasia", async () => {
-    for (const x of [{ document: "00.000.000/0001-91" }, { aliases: ["Acme"] }, { company_name: "Acme Eventos" }]) {
-      const tables = { companies: [], protected_accounts: [account(x)] };
-      expect(await run(tables)).toBe("protected");
-      expect(tables.companies).toHaveLength(0);
-    }
-  });
-  it("lê a carteira além da primeira página e não casa nomes vazios", async () => {
-    const many = Array.from({ length: 1001 }, (_, i) => account({ company_name: `Conta ${i}` }));
-    many[1000] = account({ document: A });
-    expect(await run({ companies: [], protected_accounts: many })).toBe("protected");
-    const db = fakeDb({ companies: [], protected_accounts: [account({ company_name: "S/A" })] });
-    expect((await registerCompanies(db, db, "w", [{ ...company, tradeName: "SA" }]))[0].outcome).toBe("created");
   });
   it("completa cidade e UF vazias sem sobrescrever", async () => {
     const tables = { companies: [{ id: "c1", workspace_id: "w", document: A, city: "Valinhos", state: null }] as Record<string, unknown>[] };

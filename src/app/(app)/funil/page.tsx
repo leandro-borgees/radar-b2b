@@ -20,7 +20,7 @@ type Row = {
 };
 
 export default async function Page({ searchParams }: { searchParams: Promise<Record<string, string | undefined>> }) {
-  const { supabase, workspace, role, user } = await requireContext(COMMERCIAL);
+  const { supabase, workspace, user } = await requireContext(COMMERCIAL);
   const sp = await searchParams;
   const kanban = sp.view === "kanban";
   const page = pageNumber(sp.p), term = searchTerm(sp.q);
@@ -56,7 +56,6 @@ export default async function Page({ searchParams }: { searchParams: Promise<Rec
       <PageHeader title="Funil">
         <div className="flex flex-wrap gap-2">
           <Link className={ghostCls} href={view(kanban ? "lista" : "kanban")}>{kanban ? "Ver em lista" : "Ver em kanban"}</Link>
-          {role !== "sales" && <Link className={ghostCls} href="/funil/triagem">Triagem</Link>}
         </div>
       </PageHeader>
       <Flash params={sp} />
@@ -116,7 +115,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<Rec
           </>
         )}
       <div className="mt-6"><Card title="Nova oportunidade sem empresa">
-        <p className="mb-3 text-sm text-stone-600">Para prospectar uma empresa, crie pela página dela: é lá que a carteira protegida é verificada.</p>
+        <p className="mb-3 text-sm text-stone-600">Para prospectar uma empresa, crie a oportunidade pela página dela.</p>
         <OpportunityForm action={newOpportunity} />
       </Card></div>
     </>

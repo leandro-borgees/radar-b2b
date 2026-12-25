@@ -6,7 +6,6 @@ export default async function Page() {
   const { role, workspace } = await requireContext(["owner", "commercial_manager"]);
   const items = [
     ["equipe", "Equipe e parceiros", "Convites, acessos e parceiros fabricantes"],
-    ["carteira", "Carteira protegida", "Contas reservadas, outros nomes e exceções"],
     ["etapas", "Etapas do funil", "Nomes, ordem e tipos"],
     ["operacao", "Operação", "Marca e regras comerciais"],
     ["conexoes", "Conexões", "Situação das integrações (somente leitura)"],

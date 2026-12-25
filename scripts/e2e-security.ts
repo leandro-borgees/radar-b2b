@@ -262,23 +262,12 @@ export async function roles(a: Op, f: Flow) {
     workspace_id: ws,
     company_id: (await oneRow<{ id: string }>("companies", { workspace_id: ws, name: `Gama Textil ${a.runId.slice(4)}` })).id,
   }, "company_id");
-  await check("8 vendedor não altera identificadores de conta protegida (0005)", async () => {
-    await raised(sales.db.from("companies").update({ domain: "outro.example.invalid" }).eq("id", guarded.company_id).select("id"), "Conta protegida");
+  await check("8 carteira desligada: nada vai para triagem nem trava o cadastro (0008)", async () => {
     await changes(cm, "companies", guarded.company_id, { aliases: ["Gama E2E"] });
-  });
-  await check("8 conta protegida: entrada do cliente vai para triagem e só a gestão libera (0005)", async () => {
     const made = await createOpportunity(sales.db, ws, {
-      title: "Pedido de conta protegida", signal: "public_request", signalReason: "e2e", companyId: guarded.company_id, inbound: true,
+      title: "Pedido de conta na carteira", signal: "public_request", signalReason: "e2e", companyId: guarded.company_id, inbound: true,
     });
-    ok(!made.blocked, "bloqueou entrada do cliente");
-    eq((await oneRow<{ needs_triage: boolean }>("opportunities", { id: made.id })).needs_triage, true, "needs_triage");
-    await raised(sales.db.from("opportunities").update({ needs_triage: false }).eq("id", made.id).select("id"), "Somente a gestão");
-    await changes(cm, "opportunities", made.id, { needs_triage: false });
-    const stage = await oneRow<{ stage_id: string }>("opportunities", { id: made.id }, "stage_id");
-    const forced = await wrote(sales.db.from("opportunities").insert({
-      workspace_id: ws, company_id: guarded.company_id, stage_id: stage.stage_id, title: "direto", signal_reason: "e2e", needs_triage: false,
-    }).select("needs_triage"));
-    eq((forced as unknown as { needs_triage: boolean }).needs_triage, true, "inserção direta");
+    eq((await oneRow<{ needs_triage: boolean }>("opportunities", { id: (made as { id: string }).id })).needs_triage, false, "needs_triage");
   });
   await check("8 primeira origem imutável; origem atribuída só pela gestão (0005)", async () => {
     await raised(sales.db.from("opportunities").update({ first_origin: { channel: "manual" } }).eq("id", f.oppId).select("id"), "primeira origem");

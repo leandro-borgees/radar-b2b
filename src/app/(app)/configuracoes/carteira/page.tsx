@@ -44,7 +44,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<Rec
   const rows = ((accounts.data ?? []) as Account[]).slice(0, PAGE_SIZE);
   return (
     <>
-      <PageHeader title="Carteira protegida" hint="Bloqueia prospecção por documento, domínio ou nome idêntico (incluindo outros nomes)"><Back /></PageHeader>
+      <PageHeader title="Carteira protegida" hint="Bloqueio desligado: esta lista serve só para consulta"><Back /></PageHeader>
       <Flash params={sp} />
       <div className="mb-4">
         <Card title="Importar carteira por planilha">

@@ -53,15 +53,15 @@ export async function radar(op: Op) {
     eq(initial.companies_new, 1, "empresas novas");
     eq(await count(admin, "participations", { workspace_id: ws, company_id: known }), 1, "participação da existente");
   });
-  await check("2 conta da parceira protegida: participa, sem oportunidade", async () => {
-    eq(initial.blocked, 1, "bloqueadas");
+  await check("2 carteira da parceira não bloqueia: gera oportunidade", async () => {
+    eq(initial.blocked, 0, "bloqueadas");
     eq(await count(admin, "participations", { workspace_id: ws, company_id: guarded }), 1);
-    eq(await count(admin, "opportunities", { workspace_id: ws, company_id: guarded }), 0);
+    eq(await count(admin, "opportunities", { workspace_id: ws, company_id: guarded }), 1);
   });
   await check("2 nome parecido vai para revisão, sem fundir", () => eq(initial.reviews, 1));
   await check("2 prazo de abordagem calculado", async () => {
     const list = await radarOpps();
-    eq(list.length, 2, "oportunidades do radar");
+    eq(list.length, 3, "oportunidades do radar");
     const want = approachBy({ eventStart: first, rules: op.rules }).date;
     ok(list.every((o) => o.approach_by === want), `esperado ${want}: ${JSON.stringify(list)}`);
   });

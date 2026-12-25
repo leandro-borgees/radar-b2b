@@ -33,8 +33,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<Sea
         <p className="mt-3 text-sm text-stone-600">
           Modelos (só o cabeçalho):{" "}
           {KINDS.filter((k) => k !== "protected").map((k) => <a key={k} className="mr-3 underline" href={`/configuracoes/carteira/modelo?tipo=${k}`} download>{KIND_LABEL[k]}</a>)}
-          Formate CNPJ/CPF como texto. A carteira do parceiro é importada em{" "}
-          <Link className="underline" href="/configuracoes/carteira">Carteira protegida</Link>, nunca aqui.
+          Formate CNPJ/CPF como texto.
         </p>
       </Card>
       <h2 className="mb-2 mt-6 font-medium">Histórico</h2>
