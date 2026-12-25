@@ -2,6 +2,8 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Badge, buttonCls, Card, Empty, Field, Flash, ghostCls, inputCls, PageHeader } from "@/components/ui";
 import { requireContext } from "@/lib/auth";
+import { loadContext, purposeOf } from "@/modules/cadence/context";
+import { channelBlock } from "@/modules/cadence/eligibility";
 import { date, today } from "@/lib/format";
 import { COMMERCIAL } from "@/lib/roles";
 import { uuid } from "@/modules/crm/schemas";
@@ -40,7 +42,9 @@ export default async function Page({ params, searchParams }:
   const members = everyone.filter((m) => !m.revokedAt && (COMMERCIAL as string[]).includes(m.role));
   const company = o.companies as unknown as { id: string; name: string } | null;
   const people = contacts?.data ?? [];
-  const reachable = people.filter((c) => c.phone && c.whatsapp_permission !== "opted_out");
+  const eligibility = await loadContext(supabase, ws, o.id);
+  const reachable = eligibility.contacts.filter((c) => people.some((p) => p.id === c.id)
+    && !channelBlock("whatsapp", c, eligibility.suppressions, purposeOf(eligibility)));
   const first = o.first_origin as Origin, pinned = o.attributed_origin as Origin;
   const v = viability(o.desired_delivery, today(tz), workspace.commercial_rules);
   const actor = (uid: string | null) => everyone.find((m) => m.userId === uid)?.email ?? "Sistema";
@@ -50,7 +54,10 @@ export default async function Page({ params, searchParams }:
   return (
     <>
       <PageHeader title={o.title} hint={`${SIGNAL_LABEL[o.signal as Signal]} · ${o.signal_reason}`}>
-        <Link className={ghostCls} href="/funil">Voltar ao funil</Link>
+        <div className="flex flex-wrap gap-2">
+          <Link className={ghostCls} href={`/cadencias?opp=${o.id}`}>Mensagem e cadência</Link>
+          <Link className={ghostCls} href="/funil">Voltar ao funil</Link>
+        </div>
       </PageHeader>
       <Flash params={await searchParams} />
       <div className="mb-4 flex flex-wrap gap-2">
@@ -65,7 +72,7 @@ export default async function Page({ params, searchParams }:
         </Card>
         <Card title="WhatsApp">
           {blocked ? <p className="text-sm">Contato bloqueado pela carteira protegida até haver liberação da gestão.</p>
-            : !reachable.length ? <Empty>Nenhum contato com telefone disponível (descadastrados ficam de fora).</Empty> : (
+            : !reachable.length ? <Empty>Nenhum contato liberado para WhatsApp: é preciso telefone e permissão registrada; descadastrados e suprimidos ficam de fora.</Empty> : (
               <form action={openWhatsApp} className="space-y-2">
                 {hidden}
                 <Field label="Contato"><select className={inputCls} name="contact_id" defaultValue={reachable.find((c) => c.id === o.contact_id)?.id}>

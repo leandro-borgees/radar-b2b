@@ -2,16 +2,24 @@ import Link from "next/link";
 import { Badge, buttonCls, Empty, Flash, ghostCls, inputCls, PageHeader, Pagination } from "@/components/ui";
 import { requireContext } from "@/lib/auth";
 import { COMMERCIAL } from "@/lib/roles";
-import { renderApproach } from "@/modules/crm/approach";
-import { buildQueue, reachable, type Filter, type QueueRow } from "@/modules/crm/queue";
+import { firstResponses, loadSuppressions } from "@/modules/cadence/context";
+import { contactBlock } from "@/modules/cadence/eligibility";
+import { contextualApproach } from "@/modules/crm/approach";
+import { awaitingReply, buildQueue, rowContacts, rowName, type Filter, type QueueRow } from "@/modules/crm/queue";
 import { commercialMembers } from "@/modules/crm/server";
 import { ensureStages } from "@/modules/crm/service";
-import { pageNumber, waLink } from "@/modules/crm/util";
-import { fetchAll } from "@/modules/reports/fetch";
-import { assign, discardContact, registerResult } from "./actions";
-import { CopyButton } from "./copy-button";
+import { pageNumber } from "@/modules/crm/util";
+import { chunks, fetchAll } from "@/modules/reports/fetch";
+import { inboundSince } from "@/modules/scoring/sla";
+import { NEGOTIATION_STAGES } from "@/modules/whatsapp/eligibility";
+import { assign, registerResult } from "./actions";
+import { ContactLinks } from "./contact-links";
 
 const SIZE = 25;
+type Row = QueueRow & {
+  stage_id: string; signal: string; created_at: string;
+  companies: (NonNullable<QueueRow["companies"]> & { segment: string | null }) | null;
+};
 
 export default async function Page({ searchParams }: { searchParams: Promise<Record<string, string | undefined>> }) {
   const { supabase, workspace, user, role } = await requireContext(COMMERCIAL);
@@ -20,18 +28,50 @@ export default async function Page({ searchParams }: { searchParams: Promise<Rec
     contact: sp.contato === "sem" || sp.contato === "todos" ? sp.contato : "com",
     owner: sp.dono === "minhas" || sp.dono === "sem" ? sp.dono : "todas",
   };
-  const open = (await ensureStages(supabase, workspace.id)).filter((s) => s.kind === "open").map((s) => s.id);
-  const rows = await fetchAll<QueueRow>((a, b) => supabase.from("opportunities")
-    .select("id,company_id,owner_id,next_action_at,companies!inner(name,city,state,domain,contacts(id,email,phone,whatsapp_permission)),events(id,name,starts_on,approach_text)")
-    .eq("workspace_id", workspace.id).eq("needs_triage", false).in("stage_id", open).order("id").range(a, b));
-  const queue = buildQueue(rows, filter, user.id);
+  const stages = await ensureStages(supabase, workspace.id);
+  const open = stages.filter((s) => s.kind === "open").map((s) => s.id);
+  const contact = "id,name,email,phone,whatsapp_permission,status,department";
+  const [rows, suppressions] = await Promise.all([
+    fetchAll<Row>((a, b) => supabase.from("opportunities")
+      .select(`id,title,company_id,owner_id,stage_id,next_action_at,score,score_class,score_detail,manual_priority,signal,signal_reason,dedupe_key,first_origin,inbound_at,first_response_at,created_at,companies(name,city,state,domain,segment,contacts(${contact})),contacts(${contact}),events(id,name,starts_on,approach_text)`)
+      .eq("workspace_id", workspace.id).eq("needs_triage", false).in("stage_id", open).order("id").range(a, b)),
+    loadSuppressions(supabase, workspace.id),
+  ]);
+  // Suprimido conta como descadastrado na ordenação.
+  for (const r of rows) {
+    for (const c of rowContacts(r)) if (contactBlock(c, suppressions)) c.whatsapp_permission = "opted_out";
+  }
+  const responded = await firstResponses(supabase, workspace.id,
+    rows.filter((r) => !r.first_response_at && inboundSince({ ...r, signal: r.signal, created_at: r.created_at })).map((r) => r.id));
+  for (const r of rows) r.first_response_at ??= responded.get(r.id) ?? null;
+  const queue = buildQueue(rows, filter, user.id) as Row[];
   const page = pageNumber(sp.p), list = queue.slice((page - 1) * SIZE, page * SIZE);
   const members = await commercialMembers(workspace.id);
   const base = `/vendas?contato=${filter.contact}&dono=${filter.owner}`;
   const back = page > 1 ? `${base}&p=${page}` : base;
+
+  // Só se menciona feira ou inauguração com fato comprovado.
+  const companyIds = list.flatMap((r) => r.company_id ?? []), ids = list.map((r) => r.id);
+  const proofs: { company_id: string; event_id: string; evidence_url: string | null; verified_at: string | null }[] = [];
+  const signals: { opportunity_id: string; kind: string; description: string }[] = [];
+  for (const part of chunks(companyIds)) {
+    const { data, error } = await supabase.from("participations").select("company_id,event_id,evidence_url,verified_at")
+      .eq("workspace_id", workspace.id).in("company_id", part);
+    if (error) throw new Error(error.message);
+    proofs.push(...data);
+  }
+  if (ids.length) {
+    const { data, error } = await supabase.from("signals").select("opportunity_id,kind,description")
+      .eq("workspace_id", workspace.id).eq("fact_level", "confirmed").in("opportunity_id", ids);
+    if (error) throw new Error(error.message);
+    signals.push(...data);
+  }
+
   return (
     <>
-      <PageHeader title="Fila de contato" hint={`${queue.length} empresa(s) para abordar. Retornos vencidos primeiro, depois quem tem contato e feira mais próxima.`} />
+      <PageHeader title="Fila de contato" hint={`${queue.length} oportunidade(s) para abordar, de todas as origens. Retornos vencidos e inbound sem resposta primeiro; depois prioridade manual e score.`}>
+        <Link className={ghostCls} href="/hoje">Central comercial</Link>
+      </PageHeader>
       <Flash params={sp} />
       <form className="mb-4 flex flex-wrap gap-2">
         <select className={inputCls + " sm:max-w-48"} name="contato" defaultValue={filter.contact} aria-label="Contato">
@@ -54,30 +94,38 @@ export default async function Page({ searchParams }: { searchParams: Promise<Rec
             <button className={ghostCls}>{role === "sales" ? "Pegar as marcadas" : "Atribuir as marcadas"}</button>
           </form>
           <ul className="space-y-2">{list.map((r) => {
-            const c = reachable(r), company = r.companies;
-            const text = renderApproach(r.events?.approach_text, { company: company.name, event: r.events?.name, workspace: workspace.name });
+            const people = rowContacts(r);
+            const c = people.find((p) => p.whatsapp_permission !== "opted_out" && (p.phone || p.email)) ?? people.find((p) => p.phone || p.email) ?? null;
+            const inbound = !!inboundSince(r);
+            const proof = proofs.find((p) => p.company_id === r.company_id && p.event_id === r.events?.id && (p.evidence_url || p.verified_at));
+            const signal = signals.find((s) => s.opportunity_id === r.id);
+            const approach = contextualApproach({
+              company: rowName(r), workspace: workspace.name, inbound,
+              event: proof && r.events ? { name: r.events.name, template: r.events.approach_text, evidence: proof.evidence_url ?? "participação verificada" } : null,
+              confirmedSignal: signal ? { kind: signal.kind, evidence: signal.description } : null,
+              segment: r.companies?.segment, department: c?.department,
+            });
+            const stage = stages.find((s) => s.id === r.stage_id)?.name ?? "";
             const owner = members.find((m) => m.userId === r.owner_id)?.email;
             return (
               <li key={r.id} className="rounded-lg border border-stone-200 bg-white p-3 text-sm">
                 <div className="flex flex-wrap items-baseline gap-2">
-                  <input type="checkbox" name="ids" value={r.id} form="atribuir" aria-label={`Marcar ${company.name}`} />
-                  <Link className="font-medium underline" href={`/funil/${r.id}`}>{company.name}</Link>
+                  <input type="checkbox" name="ids" value={r.id} form="atribuir" aria-label={`Marcar ${rowName(r)}`} />
+                  <Link className="font-medium underline" href={`/funil/${r.id}`}>{rowName(r)}</Link>
+                  {awaitingReply(r) && <Badge tone="bad">Inbound sem resposta</Badge>}
                   {r.next_action_at && <Badge tone="warn">Retorno</Badge>}
-                  <span className="text-stone-600">{[r.events?.name, [company.city, company.state].filter(Boolean).join("/"), owner].filter(Boolean).join(" · ")}</span>
+                  <Badge>{r.score_class ? `Classe ${r.score_class} (${r.score})` : "Sem score"}</Badge>
+                  <span className="text-stone-600">{[r.events?.name, [r.companies?.city, r.companies?.state].filter(Boolean).join("/"), owner].filter(Boolean).join(" · ")}</span>
                 </div>
+                <p className="mt-1 text-xs text-stone-600">{approach.label} — base: {approach.evidence}</p>
                 {c ? (
-                  <div className="mt-2 flex flex-wrap items-center gap-3">
-                    {c.phone && <a className="underline" href={`tel:+${c.phone}`}>+{c.phone}</a>}
-                    {c.phone && <a className="underline" href={waLink(c.phone, text)} target="_blank" rel="noreferrer">WhatsApp</a>}
-                    {c.email && <a className="underline" href={`mailto:${c.email}?subject=${encodeURIComponent("Brindes personalizados")}&body=${encodeURIComponent(text)}`}>{c.email}</a>}
-                    <form action={discardContact}>
-                      <input type="hidden" name="back" value={back} /><input type="hidden" name="contact_id" value={c.id} />
-                      <button className="text-stone-500 underline">Contato errado</button>
-                    </form>
+                  <div className="mt-2">
+                    <ContactLinks contact={c} suppressions={suppressions} text={approach.text} opportunityId={r.id} back={back} discard
+                      purpose={inbound ? "inbound" : NEGOTIATION_STAGES.includes(stage) ? "proposal" : "prospecting"} />
                   </div>
-                ) : <p className="mt-2 text-stone-600">Sem contato. {company.domain && <a className="underline" href={`https://${company.domain}`} target="_blank" rel="noreferrer">Abrir o site</a>}</p>}
+                ) : <p className="mt-2 text-stone-600">Sem contato. {r.companies?.domain && <a className="underline" href={`https://${r.companies.domain}`} target="_blank" rel="noreferrer">Abrir o site</a>}</p>}
                 <div className="mt-2 flex flex-wrap items-center gap-3">
-                  <CopyButton text={text} />
+                  <Link className="underline" href={`/cadencias?opp=${r.id}`}>Cadência</Link>
                   {r.events && <Link className="text-stone-500 underline" href={`/radar/eventos/${r.events.id}#abordagem`}>Editar mensagem da feira</Link>}
                 </div>
                 <form action={registerResult} className="mt-2 flex flex-wrap gap-2">

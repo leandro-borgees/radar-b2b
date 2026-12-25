@@ -1,6 +1,10 @@
 import { describe, expect, it, vi } from "vitest";
 import { companySchema, contactSchema, exceptionSchema, inviteSchema } from "@/modules/crm/schemas";
+import { loadCentral, loadIndicators } from "@/app/(app)/hoje/data";
+import { buildQueue, duplicates, filterItems, oppItem, sortItems, type CentralOpp, type QueueRow } from "@/modules/crm/queue";
 import { createOpportunity } from "@/modules/crm/service";
+import { freshDb, seedWorkspace } from "./db-harness";
+import { pgClient } from "./pg-client";
 import {
   csvCell, detectFile, inviteState, isoToZoned, safeFileName, searchTerm, stagesProblem, toCsv, viability, waLink, zonedToIso,
 } from "@/modules/crm/util";
@@ -88,4 +92,67 @@ describe("carteira protegida", () => {
     expect(r).toEqual({ blocked: true });
     expect(from).not.toHaveBeenCalled();
   });
+});
+
+describe("fila e central comercial", () => {
+  const row = (id: string, o: Partial<QueueRow> = {}): QueueRow =>
+    ({ id, title: id, company_id: null, owner_id: null, next_action_at: null, companies: null, events: null, ...o });
+  const now = new Date("2027-01-04T15:00:00Z");
+  const run = (rows: QueueRow[]) => buildQueue(rows, { contact: "todos", owner: "todas" }, "u", now).map((r) => r.id);
+
+  it("ordena inbound, prioridade manual e score; bloqueio vence tudo", () => {
+    expect(run([
+      row("c", { score: 40 }), row("a", { score: 90 }), row("manual", { score: 10, manual_priority: 1 }),
+      row("inbound", { signal: "quote_received", created_at: "2027-01-04T14:00:00Z" }),
+      row("bloqueada", { score: 99, manual_priority: 1, score_detail: { blocks: ["opt-out"] } }),
+    ])).toEqual(["inbound", "manual", "a", "c"]);
+  });
+
+  const opp = (id: string, o: Partial<CentralOpp> = {}): CentralOpp => ({
+    id, title: id, company_id: null, contact_id: null, event_id: null, owner_id: null, stage_name: "Oportunidade",
+    signal: "observed_participation", signal_reason: "r", dedupe_key: null, first_origin: null, created_at: "2027-01-01T12:00:00Z",
+    inbound_at: null, first_response_at: null, next_action: null, next_action_at: null, desired_delivery: null, approach_by: null,
+    manual_priority: null, priority_reason: null, score: null, score_class: null, score_coverage: null, scored_at: null,
+    score_detail: null, companyName: null, contactName: null, lastActivityAt: null, taskDueAt: null, hasProposal: false, ...o,
+  });
+  const x = { now, timeZone: "America/Sao_Paulo", dup: new Set<string>(), leadDays: 24 };
+
+  it("detecta pendências e separa seções", () => {
+    const dup = duplicates([opp("1", { company_id: "e" }), opp("2", { company_id: "e" }), opp("3")]);
+    expect([...dup]).toEqual(["1", "2"]);
+    const item = oppItem(opp("1", { created_at: "2026-11-01T00:00:00Z", desired_delivery: "2027-01-10" }), { ...x, dup });
+    expect(item.alerts).toEqual(["sem_acao", "duplicada", "estagnada", "prazo", "score_velho"]);
+    expect(item.sections).toEqual(["prospeccao"]);
+    const inbound = oppItem(opp("i", { signal: "quote_received", created_at: "2027-01-04T12:00:00Z" }), x);
+    expect(inbound.sections).toContain("inbound");
+    expect(inbound.sla?.state).toBe("overdue");
+  });
+  it("filtra por seção, sem evento e responsável; bloqueada vai para o fim", () => {
+    const items = sortItems([
+      oppItem(opp("bloq", { score: 99, score_detail: { blocks: ["x"] } }), x),
+      oppItem(opp("feira", { event_id: "ev", score: 10 }), x),
+      oppItem(opp("minha", { owner_id: "u", score: 50 }), x),
+    ]);
+    expect(items.map((i) => i.key)).toEqual(["minha", "feira", "bloq"]);
+    expect(filterItems(items, { event: "sem" }, "u").map((i) => i.key)).toEqual(["minha", "bloq"]);
+    expect(filterItems(items, { owner: "eu" }, "u").map((i) => i.key)).toEqual(["minha"]);
+    expect(filterItems(items, { alert: "bloqueada" }, "u").map((i) => i.key)).toEqual(["bloq"]);
+  });
+});
+
+describe("central no banco", () => {
+  it("mostra oportunidade sem evento e sem empresa, além de sinais", async () => {
+    const pg = await freshDb();
+    const { ws } = await seedWorkspace(pg, "central");
+    const stage = (await pg.query<{ id: string }>(
+      "insert into funnel_stages (workspace_id,name,kind,position) values ($1,'Oportunidade','open',1) returning id", [ws])).rows[0].id;
+    await pg.query("insert into opportunities (workspace_id,stage_id,title,signal_reason) values ($1,$2,'Pedido avulso','indicação')", [ws, stage]);
+    await pg.query("insert into signals (workspace_id,kind,company_name,description,source_name,dedupe_key) values ($1,'inauguration','Loja Nova','abre em breve','site','k')", [ws]);
+    const db = pgClient(pg);
+    const workspace = { id: ws, timezone: "America/Sao_Paulo", commercial_rules: {} };
+    const items = await loadCentral(db, workspace);
+    expect(items.map((i) => i.title).sort()).toEqual(["Loja Nova", "Pedido avulso"]);
+    const ind = await loadIndicators(db, workspace);
+    expect(ind).toMatchObject({ companies: 0, contacts: 0, contacted: 0, responseMinutes: null });
+  }, 60_000);
 });

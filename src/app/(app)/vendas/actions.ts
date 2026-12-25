@@ -1,15 +1,22 @@
 "use server";
+import { redirect } from "next/navigation";
 import { requireContext } from "@/lib/auth";
 import { done, fail } from "@/lib/flash";
 import { COMMERCIAL } from "@/lib/roles";
 import { adminClient } from "@/lib/supabase/admin";
+import { loadContext, purposeOf } from "@/modules/cadence/context";
+import { channelBlock } from "@/modules/cadence/eligibility";
+import { optOut, registerContact, stopEnrollments } from "@/modules/cadence/service";
 import { uuid } from "@/modules/crm/schemas";
 import { commercialMembers } from "@/modules/crm/server";
 import { advanceStage, ensureStages, moveStage } from "@/modules/crm/service";
+import { waLink } from "@/modules/crm/util";
+import { rescore } from "@/modules/scoring/service";
 
+/** Volta para a mesma tela com os filtros; nunca para fora do Radar. */
 const backTo = (form: FormData) => {
   const b = String(form.get("back") ?? "");
-  return /^\/vendas(\?[\w=&-]*)?$/.test(b) ? b : "/vendas";
+  return /^\/(vendas|hoje|cadencias)(\?[\w=&%+.-]*)?$/.test(b) ? b : "/vendas";
 };
 const RESULTS = { no_answer: "Não atendeu", interested: "Falei: há interesse", refused: "Sem interesse" } as const;
 
@@ -21,10 +28,16 @@ export async function registerResult(form: FormData) {
   const { data: opp } = await supabase.from("opportunities").select("id,owner_id")
     .eq("workspace_id", workspace.id).eq("id", id.data).maybeSingle();
   if (!opp) return fail(back, "Oportunidade não encontrada.");
-  const log = await supabase.from("activities")
-    .insert({ workspace_id: workspace.id, opportunity_id: opp.id, kind: "contact_manual", body: RESULTS[result] });
-  if (log.error) fail(back, "Não foi possível registrar.");
   const retry = result === "no_answer";
+  // Tentativa sem resposta não conta como primeiro atendimento (SLA).
+  if (retry) {
+    const log = await supabase.from("activities")
+      .insert({ workspace_id: workspace.id, opportunity_id: opp.id, kind: "contact_manual", body: RESULTS[result] });
+    if (log.error) fail(back, "Não foi possível registrar.");
+  } else {
+    await registerContact(supabase, workspace.id, opp.id, RESULTS[result]);
+    await stopEnrollments(supabase, workspace.id, { opportunityId: opp.id }, result === "refused" ? "Sem interesse" : "Houve resposta");
+  }
   const saved = await supabase.from("opportunities").update({
     owner_id: opp.owner_id ?? user.id,
     next_action: retry ? "Tentar contato de novo" : result === "interested" ? "Enviar proposta" : null,
@@ -61,9 +74,50 @@ export async function discardContact(form: FormData) {
   const { supabase, workspace } = await requireContext(COMMERCIAL);
   const back = backTo(form), id = uuid.safeParse(form.get("contact_id"));
   if (!id.success) return fail(back, "Contato inválido.");
+  await stopEnrollments(supabase, workspace.id, { contactId: id.data }, "Contato marcado como errado");
   const { data, error } = await supabase.from("contacts")
-    .update({ name: "Contato descartado (errado)", email: null, phone: null })
+    .update({ name: "Contato descartado (errado)", email: null, phone: null, status: "invalid" })
     .eq("workspace_id", workspace.id).eq("id", id.data).select("id");
   if (error || !data?.length) fail(back, "Não foi possível descartar.");
   done(back, "Contato descartado.");
+}
+
+export async function optOutContact(form: FormData) {
+  const { supabase, workspace } = await requireContext(COMMERCIAL);
+  const back = backTo(form), id = uuid.safeParse(form.get("contact_id"));
+  if (!id.success) return fail(back, "Contato inválido.");
+  let problem = false;
+  try {
+    await optOut(supabase, workspace.id, id.data, "Descadastro registrado pelo operador");
+  } catch (e) {
+    console.error(e);
+    problem = true;
+  }
+  if (problem) fail(back, "Não foi possível registrar o descadastro.");
+  const { data: person } = await supabase.from("contacts").select("company_id").eq("workspace_id", workspace.id).eq("id", id.data).maybeSingle();
+  let affected = supabase.from("opportunities").select("id").eq("workspace_id", workspace.id);
+  affected = person?.company_id ? affected.or(`contact_id.eq.${id.data},company_id.eq.${person.company_id}`) : affected.eq("contact_id", id.data);
+  await rescore(supabase, workspace.id, ((await affected.limit(50)).data ?? []).map((o) => o.id));
+  done(back, "Descadastro registrado. Cadências encerradas e envios bloqueados em todos os canais.");
+}
+
+/** Abre o wa.me só depois de conferir a permissão no servidor. Não significa que foi enviado. */
+export async function openWhatsAppLink(form: FormData) {
+  const { supabase, workspace } = await requireContext(COMMERCIAL);
+  const back = backTo(form), id = uuid.safeParse(form.get("id")), contactId = uuid.safeParse(form.get("contact_id"));
+  const text = String(form.get("text") ?? "").trim().slice(0, 1500);
+  if (!id.success || !contactId.success || !text) return fail(back, "Dados inválidos.");
+  const ctx = await loadContext(supabase, workspace.id, id.data, contactId.data);
+  const contact = ctx.contacts.find((c) => c.id === contactId.data);
+  if (!contact) return fail(back, "Contato inválido para esta oportunidade.");
+  if (ctx.opp.needs_triage) fail(back, "Aguardando triagem da gestão (carteira protegida).");
+  if (ctx.protectedAccount) fail(back, "Conta protegida: contato bloqueado sem exceção vigente.");
+  const block = channelBlock("whatsapp", contact, ctx.suppressions, purposeOf(ctx));
+  if (block) fail(back, `WhatsApp recusado: ${block}.`);
+  const { error } = await supabase.from("activities").insert({
+    workspace_id: workspace.id, opportunity_id: id.data, kind: "whatsapp_click",
+    body: `Abriu o WhatsApp com rascunho (envio não confirmado): ${text}`,
+  });
+  if (error) fail(back, "Não foi possível registrar o clique.");
+  redirect(waLink(contact.phone!, text));
 }

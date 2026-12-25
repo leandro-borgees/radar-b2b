@@ -1,6 +1,9 @@
 "use server";
 import { redirect } from "next/navigation";
 import { requireContext } from "@/lib/auth";
+import { loadContext, purposeOf } from "@/modules/cadence/context";
+import { channelBlock } from "@/modules/cadence/eligibility";
+import { registerContact, stopEnrollments } from "@/modules/cadence/service";
 import { done, fail } from "@/lib/flash";
 import { COMMERCIAL } from "@/lib/roles";
 import { adminClient } from "@/lib/supabase/admin";
@@ -10,6 +13,7 @@ import { ensureStages, isProtected, moveStage } from "@/modules/crm/service";
 import { CHANNELS, LOSS_REASONS, MAX_FILE_BYTES, waLink, zonedToIso } from "@/modules/crm/util";
 import { inspectUpload, isUploadPath, signUpload } from "@/modules/sales/direct-upload";
 import { ALL_MIMES, safeName } from "@/modules/sales/files";
+import { rescore } from "@/modules/scoring/service";
 
 type Ctx = Awaited<ReturnType<typeof requireContext>>;
 
@@ -54,6 +58,10 @@ export async function moveOpportunity(form: FormData) {
     problem = true;
   }
   if (problem) fail(back, "Não foi possível mudar a etapa.");
+  // "Cotação" e "Proposta enviada" são conferidas no avanço: a cadência de proposta continua.
+  if (stage.kind === "won" || stage.kind === "lost" || stage.name === "Negociação") {
+    await stopEnrollments(ctx.supabase, ctx.workspace.id, { opportunityId: id }, `Etapa: ${stage.name}`);
+  }
   done(back, "Etapa atualizada.");
 }
 
@@ -69,6 +77,7 @@ export async function updateOpportunity(form: FormData) {
     next_action: v.next_action ?? null, next_action_at: deadline(v.next_action_at, ctx.workspace.timezone, path),
   }).eq("workspace_id", ctx.workspace.id).eq("id", id).select("id");
   if (error || !data?.length) fail(path, "Não foi possível salvar.");
+  await rescore(ctx.supabase, ctx.workspace.id, [id]);
   done(path, "Oportunidade atualizada.");
 }
 
@@ -95,6 +104,7 @@ export async function saveViability(form: FormData) {
     .eq("workspace_id", ctx.workspace.id).eq("id", id).select("id");
   if (error || !data?.length) fail(path, "Não foi possível salvar.");
   await ctx.supabase.from("activities").insert({ workspace_id: ctx.workspace.id, opportunity_id: id, kind: "viability", body: note });
+  await rescore(ctx.supabase, ctx.workspace.id, [id]);
   done(path, "Viabilidade registrada.");
 }
 
@@ -106,9 +116,14 @@ export async function logActivity(form: FormData) {
     fail(path, "Conta protegida: contato bloqueado sem exceção vigente.");
   }
   const nextAt = deadline(v.next_action_at, ctx.workspace.timezone, path);
-  const { error } = await ctx.supabase.from("activities")
-    .insert({ workspace_id: ctx.workspace.id, opportunity_id: id, kind: v.kind, body: v.body });
-  if (error) fail(path, "Não foi possível registrar.");
+  if (v.kind === "contact_manual") {
+    await registerContact(ctx.supabase, ctx.workspace.id, id, v.body);
+  } else {
+    const { error } = await ctx.supabase.from("activities")
+      .insert({ workspace_id: ctx.workspace.id, opportunity_id: id, kind: v.kind, body: v.body });
+    if (error) fail(path, "Não foi possível registrar.");
+    if (v.kind === "return_manual") await stopEnrollments(ctx.supabase, ctx.workspace.id, { opportunityId: id }, "Houve resposta");
+  }
   if (nextAt || v.next_action) {
     const patch = { ...(nextAt && { next_action_at: nextAt }), ...(v.next_action && { next_action: v.next_action }) };
     const r = await ctx.supabase.from("opportunities").update(patch).eq("workspace_id", ctx.workspace.id).eq("id", id);
@@ -183,14 +198,17 @@ export async function openWhatsApp(form: FormData) {
   if (!contact || (contact.id !== opp.contact_id && (!opp.company_id || contact.company_id !== opp.company_id))) {
     return fail(path, "Contato inválido para esta oportunidade.");
   }
-  if (contact.whatsapp_permission === "opted_out") fail(path, "Este contato pediu descadastro.");
-  if (!contact.phone) return fail(path, "Contato sem telefone.");
+  const full = await loadContext(ctx.supabase, ctx.workspace.id, id, contact.id);
+  const person = full.contacts.find((c) => c.id === contact.id);
+  if (!person) return fail(path, "Contato inválido para esta oportunidade.");
+  const block = channelBlock("whatsapp", person, full.suppressions, purposeOf(full));
+  if (block) fail(path, `WhatsApp recusado: ${block}.`);
   const { error } = await ctx.supabase.from("activities").insert({
     workspace_id: ctx.workspace.id, opportunity_id: id, kind: "whatsapp_click",
     body: `Abriu o WhatsApp com rascunho (envio não confirmado): ${draft}`,
   });
   if (error) fail(path, "Não foi possível registrar o clique.");
-  redirect(waLink(contact.phone, draft));
+  redirect(waLink(person.phone!, draft));
 }
 
 /** Triagem de pedido espontâneo de conta protegida: liberar com exceção ou encerrar. */
@@ -213,6 +231,7 @@ export async function decideTriage(form: FormData) {
     if (error) fail(path, "Não foi possível registrar a exceção.");
     const r = await clear();
     if (r.error || !r.data?.length) fail(path, "Exceção registrada, mas a triagem não foi encerrada.");
+    await rescore(ctx.supabase, ctx.workspace.id, [id]);
     await audit(ctx, "triage_release", "opportunities", id, { justificativa: v.data.justification, dias: v.data.days });
     done(path, "Atendimento liberado com exceção registrada.");
   }

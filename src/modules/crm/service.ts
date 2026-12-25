@@ -1,5 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { queueConversion } from "@/modules/ads/conversions";
+import { stopEnrollments } from "@/modules/cadence/service";
 import { stopSequences } from "@/modules/whatsapp/sequences";
 import type { Origin, Signal } from "./types";
 
@@ -99,6 +100,8 @@ export async function createOpportunity(db: SupabaseClient, workspaceId: string,
     company_id: o.companyId ?? null, contact_id: o.contactId ?? null, event_id: o.eventId ?? null,
     first_origin: origin, attributed_origin: origin, desired_delivery: o.desiredDelivery ?? null,
     approach_by: o.approachBy ?? null, dedupe_key: o.dedupeKey ?? null, needs_triage: protectedAccount,
+    // Quem nos procurou entra no prazo de primeiro atendimento.
+    ...(o.inbound ? { inbound_at: new Date().toISOString() } : {}),
   }).select("id").single();
   if (error) {
     const raced = unique(error.code) ? await findByKey() : null;
@@ -137,7 +140,10 @@ export async function moveStage(db: SupabaseClient, admin: SupabaseClient, works
   await db.from("activities").insert({ workspace_id: workspaceId, opportunity_id: opportunityId, kind: "stage", body: stage.name });
   if (qualifies) await queueConversion(admin, { workspaceId, opportunityId, kind: "qualified_quote" });
   if (wins) await queueConversion(admin, { workspaceId, opportunityId, kind: "sale_won" });
-  if (stage.kind === "won" || stage.kind === "lost") await stopSequences(admin, workspaceId, { opportunityId }, stage.kind);
+  if (stage.kind === "won" || stage.kind === "lost") {
+    await stopSequences(admin, workspaceId, { opportunityId }, stage.kind);
+    await stopEnrollments(admin, workspaceId, { opportunityId }, stage.kind);
+  }
   return true;
 }
 

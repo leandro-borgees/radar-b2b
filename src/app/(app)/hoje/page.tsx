@@ -1,109 +1,158 @@
 import Link from "next/link";
-import { Badge, buttonCls, Card, Empty, Field, Flash, ghostCls, inputCls, PageHeader, Pagination } from "@/components/ui";
+import { Badge, Card, Empty, Field, Flash, ghostCls, inputCls, PageHeader, Pagination } from "@/components/ui";
 import { requireContext } from "@/lib/auth";
-import { date, today } from "@/lib/format";
+import { brl, date, today } from "@/lib/format";
 import { COMMERCIAL } from "@/lib/roles";
+import { ALERTS, filterItems, SECTIONS, type Item } from "@/modules/crm/queue";
+import { commercialMembers } from "@/modules/crm/server";
 import { isProtected } from "@/modules/crm/service";
-import { SIGNAL_LABEL, type Signal } from "@/modules/crm/types";
-import { addDays, adequacy, isStale } from "@/modules/radar/deadline";
-import { httpUrl } from "@/modules/radar/text";
-import { saveDraft, savePlan } from "./actions";
+import { isoToZoned, pageNumber } from "@/modules/crm/util";
+import { loadReport } from "@/modules/reports/data";
+import type { Line } from "@/modules/scoring/score";
+import { logQuick, recalcScores, savePlan, setPriority } from "./actions";
+import { loadCentral, loadIndicators } from "./data";
 
-const SIZE = 10;
-const QUALITY = { low: "baixa", medium: "média", high: "alta" } as const;
-type Row = {
-  id: string; company_id: string; event_id: string; owner_id: string | null; signal: Signal; signal_reason: string;
-  signal_quality: keyof typeof QUALITY; desired_delivery: string | null; approach_by: string | null; next_action: string | null; needs_triage: boolean;
-  companies: { name: string }; funnel_stages: { name: string };
-  events: { name: string; starts_on: string | null; verified_at: string | null };
-};
+const SIZE = 15;
+const SLA = { pending: ["Responder em até", "warn"], overdue: ["SLA estourado desde", "bad"], met: ["Respondido no SLA", "good"], late: ["Respondido fora do SLA", "warn"] } as const;
 
-export default async function Page({ searchParams }: { searchParams: Promise<{ q?: string; meus?: string; p?: string; ok?: string; erro?: string }> }) {
-  const params = await searchParams;
-  const { supabase, workspace, user } = await requireContext(COMMERCIAL);
-  const page = Math.max(1, Number(params.p) || 1);
-  const now = today(workspace.timezone);
-  let query = supabase.from("opportunities")
-    .select("id,company_id,event_id,owner_id,signal,signal_reason,signal_quality,desired_delivery,approach_by,next_action,needs_triage,companies!inner(name),funnel_stages!inner(name,kind),events!inner(name,starts_on,ends_on,verified_at)")
-    .eq("workspace_id", workspace.id).eq("funnel_stages.kind", "open")
-    .or(`approach_by.is.null,approach_by.lte.${addDays(now, 7)}`)
-    // Eventos já encerrados saem da lista.
-    .or(`ends_on.gte.${now},and(ends_on.is.null,starts_on.gte.${now}),and(ends_on.is.null,starts_on.is.null)`, { referencedTable: "events" })
-    .order("approach_by", { ascending: true, nullsFirst: false }).order("id").range((page - 1) * SIZE, page * SIZE);
-  if (params.q) query = query.ilike("title", `%${params.q.replace(/[\\%_]/g, "\\$&")}%`);
-  if (params.meus) query = query.eq("owner_id", user.id);
-  const { data, error } = await query;
-  if (error) throw new Error(error.message);
-  const rows = (data as unknown as Row[]).slice(0, SIZE);
-  // Sem linhas, as consultas com .in() vazio não são necessárias.
-  const none = Promise.resolve({ data: [], error: null });
-  const [parts, drafts, blocked] = await Promise.all([
-    !rows.length ? none : supabase.from("participations").select("company_id,event_id,evidence_url,verified_at").eq("workspace_id", workspace.id)
-      .in("company_id", rows.map((r) => r.company_id)).in("event_id", rows.map((r) => r.event_id)),
-    !rows.length ? none : supabase.from("activities").select("opportunity_id,body").eq("workspace_id", workspace.id).eq("kind", "draft")
-      .in("opportunity_id", rows.map((r) => r.id)).order("occurred_at", { ascending: false }),
-    Promise.all(rows.map(async (r) => !r.needs_triage && (await isProtected(supabase, workspace.id, r.company_id)))),
+export default async function Page({ searchParams }: { searchParams: Promise<Record<string, string | undefined>> }) {
+  const sp = await searchParams;
+  const { supabase, workspace, user, role } = await requireContext(COMMERCIAL);
+  const tz = workspace.timezone;
+  const [items, ind, report, members, settings] = await Promise.all([
+    loadCentral(supabase, workspace),
+    loadIndicators(supabase, workspace),
+    loadReport(supabase, workspace.id, role, { from: today(tz, new Date(Date.now() - 30 * 86_400_000)), to: today(tz) }, tz),
+    commercialMembers(workspace.id),
+    supabase.from("radar_settings").select("daily_capacity").eq("workspace_id", workspace.id).maybeSingle(),
   ]);
-  if (parts.error || drafts.error) throw new Error((parts.error ?? drafts.error)!.message);
+  const filter = {
+    q: sp.q, section: sp.secao && Object.hasOwn(SECTIONS, sp.secao) ? sp.secao : "",
+    alert: sp.alerta && Object.hasOwn(ALERTS, sp.alerta) ? sp.alerta : "",
+    scoreClass: ["A", "B", "C"].includes(sp.classe ?? "") ? sp.classe : "",
+    owner: sp.dono === "eu" || sp.dono === "sem" ? sp.dono : "", event: sp.evento === "sem" ? "sem" : "",
+  };
+  const filtered = filterItems(items, filter, user.id);
+  const page = pageNumber(sp.p), list = filtered.slice((page - 1) * SIZE, page * SIZE);
+  const query = new URLSearchParams(Object.entries({ q: filter.q ?? "", secao: filter.section, alerta: filter.alert,
+    classe: filter.scoreClass ?? "", dono: filter.owner, evento: filter.event }).filter(([, v]) => v));
+  const base = `/hoje?${query}`;
+  const back = page > 1 ? `${base}&p=${page}` : base;
+  const blocked = new Map(await Promise.all(list.flatMap((i) => (i.opp?.company_id ? [i.opp.company_id] : []))
+    .map(async (id) => [id, await isProtected(supabase, workspace.id, id)] as const)));
+  const owner = (id: string | null) => (id === user.id ? "Você" : members.find((m) => m.userId === id)?.email ?? "Sem responsável");
+  const late = items.filter((i) => i.sections.includes("atrasos")).length;
+
+  const stats: [string, string][] = [
+    ["Empresas únicas", String(ind.companies)], ["Contatos", String(ind.contacts)],
+    ["Empresas com contato utilizável", String(ind.companiesWithContact)],
+    ["Empresas qualificadas", String(ind.qualified)], ["Empresas abordadas", String(ind.contacted)],
+    ["Empresas que responderam", String(ind.answered)],
+    ["Propostas publicadas e válidas", report.can.pipeline ? String(report.proposals.count) : "não informado"],
+    ["Vendas", report.can.pipeline ? String(report.result.orders) : "não informado"],
+    ["Margem das vendas", report.can.finance && report.result.marginCents !== null ? brl(report.result.marginCents) : "não informado"],
+    ["Perdas", String(ind.losses)],
+    ["Tempo até o 1º atendimento (mediana)", ind.responseMinutes === null ? "não informado" : `${Math.round(ind.responseMinutes)} min`],
+  ];
 
   return (
     <>
-      <PageHeader title="Quem abordar esta semana" hint="Prazos em dias corridos, pelas regras comerciais. Nada é enviado por aqui." />
-      <Flash params={params} />
-      <form className="mb-4 flex flex-wrap items-center gap-2">
-        <input className={inputCls + " sm:max-w-xs"} name="q" defaultValue={params.q} placeholder="Buscar empresa ou evento" aria-label="Buscar" />
-        <label className="flex gap-1 text-sm"><input type="checkbox" name="meus" value="1" defaultChecked={Boolean(params.meus)} /> Só as minhas</label>
+      <PageHeader title="Central comercial" hint={`${items.length} item(ns) de todas as origens; ${late} em atraso${settings.data?.daily_capacity ? ` · capacidade diária configurada: ${settings.data.daily_capacity}` : ""}.`}>
+        <div className="flex flex-wrap gap-2">
+          <form action={recalcScores}><input type="hidden" name="back" value={back} /><button className={ghostCls}>Recalcular score</button></form>
+          <Link className={ghostCls} href="/vendas">Fila de contato</Link>
+          <Link className={ghostCls} href="/cadencias">Cadências</Link>
+        </div>
+      </PageHeader>
+      <Flash params={sp} />
+      <details className="mb-4">
+        <summary className="cursor-pointer text-sm font-medium">Indicadores dos últimos 30 dias</summary>
+        <dl className="mt-2 grid grid-cols-2 gap-2 text-sm sm:grid-cols-4">
+          {stats.map(([label, v]) => <div key={label} className="rounded-md border border-stone-200 bg-white p-2"><dt className="text-xs text-stone-600">{label}</dt><dd className="font-medium">{v}</dd></div>)}
+        </dl>
+        {report.can.finance && report.result.withoutCost > 0 && <p className="mt-1 text-xs text-stone-600">{report.result.withoutCost} venda(s) sem custo lançado ficam fora da margem.</p>}
+      </details>
+      <form className="mb-4 grid gap-2 sm:grid-cols-3 lg:grid-cols-7">
+        <input className={inputCls} name="q" defaultValue={sp.q} placeholder="Buscar empresa ou título" aria-label="Buscar" />
+        <select className={inputCls} name="secao" defaultValue={filter.section} aria-label="Seção"><option value="">Todas as seções</option>
+          {Object.entries(SECTIONS).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select>
+        <select className={inputCls} name="alerta" defaultValue={filter.alert} aria-label="Alerta"><option value="">Todos os alertas</option>
+          {Object.entries(ALERTS).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select>
+        <select className={inputCls} name="classe" defaultValue={filter.scoreClass} aria-label="Classe do score"><option value="">Todas as classes</option>
+          <option value="A">Classe A</option><option value="B">Classe B</option><option value="C">Classe C</option></select>
+        <select className={inputCls} name="dono" defaultValue={filter.owner} aria-label="Responsável"><option value="">Todos os responsáveis</option>
+          <option value="eu">Minhas</option><option value="sem">Sem responsável</option></select>
+        <label className="flex items-center gap-2 text-sm"><input type="checkbox" name="evento" value="sem" defaultChecked={!!filter.event} /> Sem evento</label>
         <button className={ghostCls}>Filtrar</button>
       </form>
-      {!rows.length ? <Empty>Nada para abordar nesta semana. <Link className="underline" href="/radar">Abrir o radar</Link></Empty> : (
-        <div className="space-y-3">
-          {rows.map((r, i) => {
-            const part = parts.data.find((p) => p.company_id === r.company_id && p.event_id === r.event_id);
-            const verified = part?.verified_at ?? r.events.verified_at;
-            const evidence = httpUrl(part?.evidence_url);
-            const fit = adequacy(r.approach_by, now);
-            const draft = drafts.data.find((d) => d.opportunity_id === r.id)?.body
-              ?? `Olá! Vi que a ${r.companies.name} aparece ligada ao evento ${r.events.name}. Podemos ajudar com brindes para a ocasião? Se fizer sentido, envio algumas opções.`;
-            return (
-              <Card key={r.id} title={r.companies.name}>
-                <p className="text-sm"><Link className="underline" href={`/radar/eventos/${r.event_id}`}>{r.events.name}</Link> · {date(r.events.starts_on)}</p>
-                <p className="my-2 flex flex-wrap gap-1">
-                  <Badge tone={fit.tone}>{fit.label}</Badge>
-                  <Badge>Sinal de qualidade {QUALITY[r.signal_quality]}</Badge>
-                  {isStale(verified) && <Badge tone="warn">Sinal desatualizado</Badge>}
-                </p>
-                <dl className="grid gap-x-4 text-sm sm:grid-cols-2">
-                  <div>Evidência: {evidence ? <a className="underline" href={evidence} target="_blank" rel="noopener noreferrer">abrir fonte</a> : "sem link"}</div>
-                  <div>Última verificação: {date(verified, workspace.timezone)}</div>
-                  <div>Estágio: {r.funnel_stages.name}</div>
-                  <div>Prazo útil (abordar até): {date(r.approach_by)}</div>
-                  <div>Responsável: {r.owner_id === user.id ? "Você" : r.owner_id ? "Outro membro da equipe" : "Sem responsável"}</div>
-                  <div>Próxima ação: {r.next_action ?? "definir"}</div>
-                </dl>
-                <p className="mt-1 break-words text-sm text-stone-600">Motivo ({SIGNAL_LABEL[r.signal]}): {r.signal_reason}</p>
-                {blocked[i] ? <p className="mt-2 text-sm text-amber-900">Conta protegida: não faça prospecção. Fale com a gestão comercial.</p> : (
-                  <details className="mt-3">
-                    <summary className="cursor-pointer text-sm font-medium">Planejar e rascunhar</summary>
-                    <form action={savePlan} className="mt-2 grid gap-2 sm:grid-cols-2">
-                      <input type="hidden" name="id" value={r.id} />
-                      <Field label="Próxima ação"><input className={inputCls} name="next_action" defaultValue={r.next_action ?? ""} /></Field>
-                      <Field label="Entrega desejada"><input className={inputCls} type="date" name="desired_delivery" defaultValue={r.desired_delivery ?? ""} /></Field>
-                      <label className="flex gap-2 text-sm"><input type="checkbox" name="assume" /> Assumir como responsável</label>
-                      <button className={ghostCls}>Salvar plano</button>
-                    </form>
-                    <form action={saveDraft} className="mt-3 space-y-2">
-                      <input type="hidden" name="id" value={r.id} />
-                      <Field label="Rascunho (copie e envie pelo canal adequado)"><textarea className={inputCls} rows={4} name="body" defaultValue={draft} /></Field>
-                      <button className={buttonCls}>Salvar rascunho</button>
-                    </form>
-                  </details>
-                )}
-              </Card>
-            );
-          })}
-        </div>
+      {!list.length ? <Empty>Nada encontrado. {items.length ? <Link className="underline" href="/hoje">Limpar filtros</Link> : <Link className="underline" href="/sinais">Ver sinais</Link>}</Empty> : (
+        <div className="space-y-3">{list.map((i) => <ItemCard key={i.key} item={i} />)}</div>
       )}
-      <Pagination page={page} hasNext={(data?.length ?? 0) > SIZE} base={`/hoje?${new URLSearchParams({ q: params.q ?? "", meus: params.meus ?? "" })}`} />
+      <Pagination page={page} hasNext={filtered.length > page * SIZE} base={base} />
     </>
   );
+
+  function ItemCard({ item }: { item: Item }) {
+    const o = item.opp;
+    if (!o) {
+      return (
+        <Card title={item.title}>
+          <p className="mb-1 flex flex-wrap gap-1">{item.sections.map((s) => <Badge key={s}>{SECTIONS[s]}</Badge>)}</p>
+          <p className="break-words text-sm">{item.loose!.detail}{item.dueAt && ` · ${date(item.dueAt, tz)}`}</p>
+          <Link className="text-sm underline" href={item.loose!.href}>Abrir</Link>
+        </Card>
+      );
+    }
+    const lines = (o.score_detail as { lines?: Line[] } | null)?.lines ?? [];
+    const isBlockedAccount = !!o.company_id && blocked.get(o.company_id);
+    const hidden = <><input type="hidden" name="id" value={o.id} /><input type="hidden" name="back" value={back} /></>;
+    return (
+      <Card title={item.title}>
+        <p className="mb-2 flex flex-wrap gap-1">
+          {item.sections.map((s) => <Badge key={s} tone={s === "atrasos" ? "bad" : "neutral"}>{SECTIONS[s]}</Badge>)}
+          {item.sla && <Badge tone={SLA[item.sla.state][1]}>{SLA[item.sla.state][0]}{item.sla.state === "pending" || item.sla.state === "overdue" ? ` ${date(item.sla.dueAt, tz)}` : ""}</Badge>}
+          <Badge tone={o.score_class === "A" ? "good" : "neutral"}>{o.score === null ? "Score não calculado" : o.score_class ? `Classe ${o.score_class} · ${o.score}` : `Sem classe (bloqueada) · ${o.score}`}</Badge>
+          {o.score_coverage !== null && <Badge>Cobertura {o.score_coverage}%</Badge>}
+          {o.manual_priority && <Badge tone="warn">Prioridade {o.manual_priority}</Badge>}
+          {item.alerts.map((a) => <Badge key={a} tone="warn">{ALERTS[a]}</Badge>)}
+        </p>
+        <p className="text-sm"><Link className="underline" href={`/funil/${o.id}`}>{o.title}</Link> · {o.stage_name} · {owner(o.owner_id)}</p>
+        <p className="break-words text-sm text-stone-600">{o.signal_reason}</p>
+        <p className="text-sm">Próximo passo: {o.next_action ?? "não informado"}{item.dueAt && ` · prazo ${date(item.dueAt, tz)}`}</p>
+        {o.score_detail?.blocks?.length ? <p className="text-sm text-amber-900">Bloqueios: {o.score_detail.blocks.join("; ")}.</p> : null}
+        {o.priority_reason && <p className="text-sm">Motivo da prioridade: {o.priority_reason}</p>}
+        {lines.length > 0 && (
+          <details className="mt-2 text-sm">
+            <summary className="cursor-pointer">Como o score foi calculado</summary>
+            <ul className="mt-1">{lines.map((l) => <li key={l.key}>{l.label}: {l.points === null ? "desconhecido" : `${l.points} de ${l.weight}`} — {l.reason}</li>)}</ul>
+          </details>
+        )}
+        {isBlockedAccount ? <p className="mt-2 text-sm text-amber-900">Conta protegida: não faça prospecção. Fale com a gestão comercial.</p> : (
+          <div className="mt-3 flex flex-wrap items-start gap-2">
+            <form action={logQuick} className="flex flex-wrap gap-2">{hidden}
+              <button className={ghostCls} name="kind" value="contact">Registrar contato feito</button>
+              <button className={ghostCls} name="kind" value="reply">Cliente respondeu</button>
+            </form>
+            <Link className={ghostCls} href={`/cadencias?opp=${o.id}`}>Mensagem e cadência</Link>
+            <details className="w-full">
+              <summary className="cursor-pointer text-sm font-medium">Planejar e priorizar</summary>
+              <form action={savePlan} className="mt-2 grid gap-2 sm:grid-cols-2">{hidden}
+                <Field label="Próxima ação"><input className={inputCls} name="next_action" defaultValue={o.next_action ?? ""} /></Field>
+                <Field label="Quando"><input className={inputCls} type="datetime-local" name="next_action_at" defaultValue={o.next_action_at ? isoToZoned(o.next_action_at, tz) : ""} /></Field>
+                <Field label="Entrega desejada"><input className={inputCls} type="date" name="desired_delivery" defaultValue={o.desired_delivery ?? ""} /></Field>
+                <label className="flex items-center gap-2 text-sm"><input type="checkbox" name="assume" /> Assumir como responsável</label>
+                <button className={ghostCls}>Salvar plano</button>
+              </form>
+              <form action={setPriority} className="mt-3 grid gap-2 sm:grid-cols-2">{hidden}
+                <Field label="Prioridade manual"><select className={inputCls} name="priority" defaultValue={o.manual_priority ?? ""}>
+                  <option value="">Nenhuma (vale o score)</option><option value="1">1 - urgente</option><option value="2">2 - alta</option><option value="3">3 - atenção</option></select></Field>
+                <Field label="Justificativa"><input className={inputCls} name="reason" defaultValue={o.priority_reason ?? ""} /></Field>
+                <button className={ghostCls}>Salvar prioridade</button>
+              </form>
+            </details>
+          </div>
+        )}
+      </Card>
+    );
+  }
 }
