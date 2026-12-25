@@ -1,3 +1,23 @@
 import type { AgentHandler } from "@/modules/agents/types";
+import type { Cursor } from "@/modules/signals/pncp";
+import { scanTenders, START } from "./pncp";
+import { loadTerms, saveTenders } from "./service";
 
-export const agents: AgentHandler[] = [];
+export const agents: AgentHandler[] = [{
+  agent: "tenders", kind: "tenders.scan", title: "Buscar editais no PNCP", standalone: true,
+  async run(ctx) {
+    // Continua de onde a execução anterior parou.
+    const cursor = (await ctx.memory.get<Cursor>("cursor")) ?? START;
+    const today = new Intl.DateTimeFormat("en-CA", { timeZone: ctx.workspace.timezone }).format(new Date());
+    const scan = await ctx.tool("pncp.read", async () =>
+      scanTenders(cursor, { today, terms: await loadTerms(ctx.db, ctx.workspaceId), maxPages: 8, budgetMs: 50_000 }));
+    const saved = await ctx.tool("tenders.save", () => saveTenders(ctx.db, ctx.workspaceId, scan.found));
+    await ctx.memory.set("cursor", scan.next ?? START, "varredura do PNCP");
+    return {
+      summary: `PNCP: ${scan.pages} página(s), ${saved.created} edital(is) novo(s), ${saved.changed} alterado(s).`
+        + (scan.limited ? " A fonte limitou as consultas." : scan.next ? " Varredura parcial; continua na próxima execução." : ""),
+      output: { ...saved, pages: scan.pages },
+      evidence: scan.found.slice(0, 10).map((p) => ({ label: p.agency, url: p.url, detail: p.object.slice(0, 200) })),
+    };
+  },
+}];
