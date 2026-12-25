@@ -20,7 +20,9 @@ export default async function Catalog({ searchParams }: { searchParams: Promise<
   const canWrite = role === "owner" || role === "commercial_manager";
   return (
     <>
-      <PageHeader title="Catálogo" hint="Só produtos publicados e disponíveis aparecem no site." />
+      <PageHeader title="Catálogo" hint="Só produtos publicados e disponíveis aparecem no site.">
+        {role !== "media" && <Link className={ghostCls} href="/catalogo/pendencias">Pendências e importação</Link>}
+      </PageHeader>
       <Flash params={sp} />
       {canWrite && (
         <div className="mb-4 grid gap-4 md:grid-cols-2">

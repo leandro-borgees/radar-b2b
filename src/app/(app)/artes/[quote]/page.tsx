@@ -7,6 +7,9 @@ import { COMMERCIAL } from "@/lib/roles";
 import { LinkButton } from "../../cotacoes/link-button";
 import { createArtLink, prepareArtUpload, revokeArtLink, uploadArt } from "../actions";
 import { DirectUploadForm } from "@/components/direct-upload-form";
+import { MOCKUP_WARNING } from "@/modules/sales/mockup";
+import { catalogUrl } from "@/modules/site/data";
+import { MockupForm } from "./mockup-form";
 
 export default async function QuoteArt({ params, searchParams }: { params: Promise<{ quote: string }>; searchParams: Promise<{ ok?: string; erro?: string }> }) {
   const { supabase, workspace } = await requireContext(COMMERCIAL);
@@ -15,6 +18,13 @@ export default async function QuoteArt({ params, searchParams }: { params: Promi
   if (!quote) notFound();
   const { data: versions } = await supabase.from("art_versions").select("id,version,status,token_expires_at,decided_by_name,decided_at,comment")
     .eq("workspace_id", workspace.id).eq("quote_id", id).order("version", { ascending: false });
+  const [{ data: photographed }, { data: mockups }] = await Promise.all([
+    supabase.from("products").select("id,name,photos").eq("workspace_id", workspace.id).order("name").limit(1000),
+    supabase.from("creative_assets").select("id,body,created_at").eq("workspace_id", workspace.id).eq("quote_id", id).eq("kind", "mockup")
+      .order("created_at", { ascending: false }),
+  ]);
+  const products = (photographed ?? []).filter((p) => p.photos.length)
+    .map((p) => ({ id: p.id as string, name: p.name as string, photos: (p.photos as string[]).map((path) => ({ path, url: catalogUrl(path) })) }));
   return (
     <>
       <PageHeader title={`Arte do orçamento ${quote.number}`}><Link className={ghostCls} href={`/cotacoes/${id}`}>Ver orçamento</Link></PageHeader>
@@ -44,6 +54,21 @@ export default async function QuoteArt({ params, searchParams }: { params: Promi
             )}
           </Card>
         ))}
+      </div>
+      <div className="mt-4">
+        <Card title="Simulações (mockups)">
+          <p className="mb-3 text-sm text-stone-600">{MOCKUP_WARNING} Não é foto de produto entregue nem substitui a arte aprovada.</p>
+          {!!mockups?.length && (
+            <ul className="mb-4 space-y-1 text-sm">
+              {mockups.map((m) => (
+                <li key={m.id}><Badge tone="warn">Simulação</Badge> {m.body} {date(m.created_at)}{" "}
+                  <Link className="underline" href={`/artes/mockup/${m.id}`} prefetch={false}>Abrir</Link></li>
+              ))}
+            </ul>
+          )}
+          {products.length ? <MockupForm quoteId={id} products={products} />
+            : <Empty>Nenhum produto com foto. <Link className="underline" href="/catalogo/pendencias">Ver pendências do catálogo</Link></Empty>}
+        </Card>
       </div>
     </>
   );

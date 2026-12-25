@@ -12,7 +12,11 @@ import { opportunityBlocked } from "@/modules/crm/protection";
 import { advanceStage } from "@/modules/crm/service";
 import { ENTRY_LABEL } from "@/modules/production/finance";
 import { productionSpec } from "@/modules/production/flow";
+import { loadCatalog } from "@/modules/kits/catalog";
+import { optionalCents } from "@/modules/kits/enrich";
 import { artReleases } from "@/modules/sales/art";
+import { approvalReasons, isOption, kitOption, productOption, type Briefing, type Kit } from "@/modules/sales/briefing";
+import { createOptionVersion, marginFloor } from "@/modules/sales/quoting";
 import { must, text } from "@/modules/sales/db";
 import { addDays, COST_FIELDS, forecastDays, money, parseItems, priceQuote, publicItems, type Costs, type Item } from "@/modules/sales/pricing";
 
@@ -51,34 +55,94 @@ export async function createQuote(form: FormData) {
   redirect(`/cotacoes/${quote.id}`);
 }
 
+/** Opção do briefing -> rascunho. O navegador só manda identificadores; o servidor recalcula tudo. */
+export async function generateQuote(form: FormData) {
+  const { supabase, workspace } = await requireContext(COMMERCIAL);
+  const query = text(form, "query");
+  const back = `/cotacoes/gerar?${query}`;
+  const opportunityId = text(form, "opportunity_id");
+  const billedBy = text(form, "billed_by");
+  const quantity = Number(text(form, "quantity"));
+  if (!opportunityId || !billedBy) fail(back, "Escolha a oportunidade e informe quem fatura.");
+  if (!Number.isInteger(quantity) || quantity < 1) fail(back, "Quantidade inválida.");
+  if (await opportunityBlocked(supabase, workspace.id, opportunityId)) fail(back, "Carteira protegida: cotação bloqueada até a gestão liberar.");
+  let briefing: Briefing;
+  try {
+    briefing = {
+      quantity, today: today(workspace.timezone), neededBy: text(form, "needed_by") || null, rules: workspace.commercial_rules,
+      extras: {
+        freightCents: money(text(form, "freight"), "frete"), discountCents: money(text(form, "discount"), "desconto"),
+        engravingCostCents: optionalCents(text(form, "engraving_cost"), "custo de gravação"),
+        packagingCostCents: optionalCents(text(form, "packaging_cost"), "custo de embalagem"),
+        freightCostCents: optionalCents(text(form, "freight_cost"), "custo de frete"),
+      },
+    };
+  } catch (e) {
+    return fail(back, (e as Error).message);
+  }
+  const products = await loadCatalog(supabase, workspace.id);
+  const refId = text(form, "ref_id");
+  let option;
+  try {
+    if (text(form, "kind") === "kit") {
+      const { data: kit } = await supabase.from("kits").select("id,name,occasion,tier,items,active")
+        .eq("workspace_id", workspace.id).eq("id", refId).maybeSingle();
+      option = kit?.active ? kitOption(kit as Kit, products, briefing, "") : undefined;
+    } else {
+      const product = products.find((p) => p.id === refId);
+      option = product ? productOption(product, briefing, "", { engraving: text(form, "engraving"), variant: text(form, "variant") }) : undefined;
+    }
+  } catch (e) {
+    return fail(back, (e as Error).message);
+  }
+  if (!option) return fail(back, "Produto ou kit não encontrado.");
+  if (!isOption(option)) return fail(back, `${option.title}: ${option.problems.join(", ")}.`);
+  const result = await createOptionVersion(supabase, {
+    workspaceId: workspace.id, opportunityId, billedBy, option, neededBy: briefing.neededBy,
+    freightCents: briefing.extras.freightCents, discountCents: briefing.extras.discountCents,
+    today: briefing.today, quoteDays: workspace.commercial_rules.quote_days ?? 2,
+  });
+  if ("error" in result) return fail(result.quoteId ? `/cotacoes/${result.quoteId}` : back, result.error);
+  await advanceFunnel(supabase, workspace.id, opportunityId, "Cotação");
+  const partial = option.missingCosts.length ? ` Margem parcial: custo de ${option.missingCosts.join(", ")} não informado (contado como zero).` : "";
+  done(`/cotacoes/${result.quoteId}`, `Rascunho gerado. Confira insumo, prazo e custos antes de publicar.${partial}`);
+}
+
 export async function saveDraft(form: FormData) {
   const { supabase, workspace, role } = await requireContext(COMMERCIAL);
   const quoteId = text(form, "quote_id");
   const versionId = text(form, "version_id");
   const back = `/cotacoes/${quoteId}`;
-  const { data: version } = await supabase.from("quote_versions").select("status,margin_approved_by")
+  const { data: version } = await supabase.from("quote_versions").select("status,margin_approved_by,created_at")
     .eq("workspace_id", workspace.id).eq("id", versionId).eq("quote_id", quoteId).single();
   if (version?.status !== "draft") fail(back, "Só rascunhos podem ser editados. Crie uma nova versão.");
   // Alterar números invalida a aprovação de margem; só a gestão consegue removê-la.
   if (version!.margin_approved_by && role !== "owner" && role !== "commercial_manager") {
     fail(back, "A margem deste rascunho já foi aprovada. Peça à gestão para alterar.");
   }
-  let priced: ReturnType<typeof priceQuote>, items: Item[], costs: Costs, freight: number, discount: number;
+  const { data: stored } = await supabase.from("quote_version_costs").select("*")
+    .eq("workspace_id", workspace.id).eq("quote_version_id", versionId).maybeSingle();
+  let priced: ReturnType<typeof priceQuote>, items: Item[], costs: Costs, freight: number, discount: number, minMarginBps: number;
   try {
     items = parseItems((n) => text(form, n), Number(text(form, "rows")) || 0);
     freight = money(text(form, "freight"), "frete");
     discount = money(text(form, "discount"), "desconto");
     costs = Object.fromEntries(COST_FIELDS.map(([k, label]) => [k, money(text(form, k), label)])) as Costs;
-    priced = priceQuote({ items, freightCents: freight, discountCents: discount, costs, minMarginBps: workspace.commercial_rules.min_margin_bps ?? 0 });
+    minMarginBps = await marginFloor(supabase, workspace.id, items, workspace.commercial_rules.min_margin_bps, stored?.min_margin_bps);
+    priced = priceQuote({ items, freightCents: freight, discountCents: discount, costs, minMarginBps });
   } catch (e) {
     return fail(back, (e as Error).message);
   }
   const validUntil = text(form, "valid_until");
   if (!validUntil) fail(back, "Informe a validade.");
+  const reasons = approvalReasons({
+    priced, minMarginBps, deliveryEstimate: text(form, "delivery_estimate") || null,
+    neededBy: stored?.needed_by, leadDays: stored?.lead_days, today: today(workspace.timezone, new Date(version!.created_at)),
+  });
   await must(supabase.from("quote_versions").update({
     items, freight_cents: freight, discount_cents: discount, total_cents: priced.total, scope: text(form, "scope") || null,
     delivery_estimate: text(form, "delivery_estimate") || null, valid_until: validUntil,
-    needs_margin_approval: priced.needsApproval, margin_approved_by: null,
+    needs_margin_approval: reasons.length > 0, margin_approved_by: null,
   }).eq("workspace_id", workspace.id).eq("id", versionId).select("id"), back);
   const { error } = await supabase.from("quote_version_costs")
     .upsert({ quote_version_id: versionId, workspace_id: workspace.id, ...costs, margin_bps: priced.marginBps });
@@ -91,7 +155,7 @@ export async function approveMargin(form: FormData) {
   const back = `/cotacoes/${text(form, "quote_id")}`;
   await must(supabase.from("quote_versions").update({ margin_approved_by: user.id })
     .eq("workspace_id", workspace.id).eq("id", text(form, "version_id")).eq("status", "draft").select("id"), back);
-  done(back, "Margem aprovada.");
+  done(back, "Exceção aprovada.");
 }
 
 export async function publishVersion(form: FormData) {
@@ -101,7 +165,7 @@ export async function publishVersion(form: FormData) {
   const back = `/cotacoes/${quoteId}`;
   if (form.get("supply_confirmed") !== "on") fail(back, "Confirme insumo, personalização e prazo antes de publicar.");
   const [{ data: versions }, { data: costs }] = await Promise.all([
-    supabase.from("quote_versions").select("id,version,status,items,freight_cents,discount_cents,valid_until,margin_approved_by")
+    supabase.from("quote_versions").select("id,version,status,items,freight_cents,discount_cents,valid_until,delivery_estimate,margin_approved_by,created_at")
       .eq("workspace_id", workspace.id).eq("quote_id", quoteId).order("version", { ascending: false }),
     supabase.from("quote_version_costs").select("*").eq("workspace_id", workspace.id).eq("quote_version_id", versionId).maybeSingle(),
   ]);
@@ -115,13 +179,26 @@ export async function publishVersion(form: FormData) {
     .eq("workspace_id", workspace.id).in("quote_version_id", versions!.map((v) => v.id)).neq("status", "cancelled");
   if (orders?.length) fail(back, "Há ordem de produção ativa. Cancele-a antes de publicar outra versão.");
   // A exigência de margem é recalculada dos custos gravados, não lida da tela.
+  let minMarginBps = 0;
+  try {
+    minMarginBps = await marginFloor(supabase, workspace.id, items, workspace.commercial_rules.min_margin_bps, costs!.min_margin_bps);
+  } catch (e) {
+    fail(back, (e as Error).message);
+  }
   const priced = priceQuote({
-    items, freightCents: latest!.freight_cents, discountCents: latest!.discount_cents, costs: costs as Costs,
-    minMarginBps: workspace.commercial_rules.min_margin_bps ?? 0,
+    items, freightCents: latest!.freight_cents, discountCents: latest!.discount_cents, costs: costs as Costs, minMarginBps,
   });
-  if (priced.needsApproval && !latest!.margin_approved_by) fail(back, "Margem abaixo do mínimo: peça aprovação à gestão.");
+  const reasons = approvalReasons({
+    priced, minMarginBps, deliveryEstimate: latest!.delivery_estimate,
+    neededBy: costs!.needed_by, leadDays: costs!.lead_days, today: today(workspace.timezone, new Date(latest!.created_at)),
+  });
+  if (reasons.length && !latest!.margin_approved_by) {
+    // Grava a exigência para o botão de aprovação aparecer à gestão.
+    await supabase.from("quote_versions").update({ needs_margin_approval: true }).eq("workspace_id", workspace.id).eq("id", versionId);
+    fail(back, `Peça aprovação à gestão: ${reasons.join("; ")}.`);
+  }
   await must(supabase.from("quote_versions")
-    .update({ status: "published", supply_confirmed: true, needs_margin_approval: priced.needsApproval, total_cents: priced.total })
+    .update({ status: "published", supply_confirmed: true, needs_margin_approval: reasons.length > 0, total_cents: priced.total })
     .eq("workspace_id", workspace.id).eq("id", versionId).select("id"), back);
   done(back, "Versão publicada. Gere o link para o cliente.");
 }
@@ -134,13 +211,16 @@ export async function newVersion(form: FormData) {
     .order("version", { ascending: false }).limit(1).single();
   if (!last || last.status === "draft") fail(back, "Já existe um rascunho aberto.");
   const start = today(workspace.timezone);
+  const { data: costs } = await supabase.from("quote_version_costs").select("*").eq("workspace_id", workspace.id).eq("quote_version_id", last.id).maybeSingle();
+  // Versão nova recomeça o prazo de produção: não promete antes do que dá para cumprir.
+  const earliest = costs?.lead_days == null ? null : addDays(start, costs.lead_days);
+  const delivery = earliest && last.delivery_estimate && last.delivery_estimate < earliest ? earliest : last.delivery_estimate;
   const [row] = await must(supabase.from("quote_versions").insert({
     workspace_id: workspace.id, quote_id: quoteId, version: last.version + 1, items: last.items,
     freight_cents: last.freight_cents, discount_cents: last.discount_cents, total_cents: last.total_cents, scope: last.scope,
-    delivery_estimate: last.delivery_estimate, valid_until: addDays(start, workspace.commercial_rules.quote_days ?? 2),
+    delivery_estimate: delivery, valid_until: addDays(start, workspace.commercial_rules.quote_days ?? 2),
     needs_margin_approval: true,
   }).select("id"), back);
-  const { data: costs } = await supabase.from("quote_version_costs").select("*").eq("workspace_id", workspace.id).eq("quote_version_id", last.id).maybeSingle();
   if (costs) await supabase.from("quote_version_costs").insert({ ...costs, quote_version_id: row.id });
   done(back, "Nova versão criada como rascunho.");
 }

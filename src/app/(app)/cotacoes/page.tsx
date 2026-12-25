@@ -36,7 +36,10 @@ export default async function Quotes({ searchParams }: { searchParams: Promise<{
 
   return (
     <>
-      <PageHeader title="Cotações e propostas">{role !== "sales" && <Link className={ghostCls} href="/cotacoes/financeiro">Financeiro</Link>}</PageHeader>
+      <PageHeader title="Cotações e propostas">
+        {commercial && <Link className={ghostCls} href="/cotacoes/gerar">Gerar opções por briefing</Link>}
+        {role !== "sales" && <Link className={ghostCls} href="/cotacoes/financeiro">Financeiro</Link>}
+      </PageHeader>
       <Flash params={sp} />
       <form className="mb-4 flex flex-wrap gap-2">
         <input className={`${inputCls} max-w-xs`} name="q" defaultValue={sp.q} placeholder="Buscar por oportunidade ou nome" aria-label="Buscar" />

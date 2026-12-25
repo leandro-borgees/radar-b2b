@@ -2,11 +2,13 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Badge, buttonCls, Card, Field, Flash, ghostCls, inputCls, PageHeader, Table } from "@/components/ui";
 import { requireContext } from "@/lib/auth";
-import { brl, date } from "@/lib/format";
+import { brl, date, today } from "@/lib/format";
 import { COMMERCIAL } from "@/lib/roles";
 import { ENTRY_LABEL } from "@/modules/production/finance";
 import { artReleases } from "@/modules/sales/art";
-import { COST_FIELDS, publicItems } from "@/modules/sales/pricing";
+import { approvalReasons } from "@/modules/sales/briefing";
+import { COST_FIELDS, priceQuote, publicItems, type Costs } from "@/modules/sales/pricing";
+import { marginFloor } from "@/modules/sales/quoting";
 import { addEntry, approveMargin, createOrder, createProposalLink, newVersion, publishVersion, revokeLink, saveDraft } from "../actions";
 import { LinkButton } from "../link-button";
 
@@ -37,6 +39,13 @@ export default async function Quote({ params, searchParams }: { params: Promise<
   const draft = current.status === "draft" && sales;
   const items = publicItems(current.items);
   const rows = draft ? items.length + 3 : items.length;
+  const floor = await marginFloor(supabase, workspace.id, items, workspace.commercial_rules.min_margin_bps, costs?.min_margin_bps);
+  // Mesma conta feita ao publicar, para a gestão ver o que está aprovando.
+  const reasons = costs && current.status === "draft" ? approvalReasons({
+    priced: priceQuote({ items, freightCents: current.freight_cents, discountCents: current.discount_cents, costs: costs as Costs, minMarginBps: floor }),
+    minMarginBps: floor, deliveryEstimate: current.delivery_estimate, neededBy: costs.needed_by, leadDays: costs.lead_days,
+    today: today(workspace.timezone, new Date(current.created_at)),
+  }) : [];
   const activeOrder = orders?.find((o) => o.status !== "cancelled");
   const approvedVersion = versions!.find((v) => v.status === "approved");
   const approvedArt = arts?.find((a) => a.status === "approved");
@@ -77,13 +86,15 @@ export default async function Quote({ params, searchParams }: { params: Promise<
                 {COST_FIELDS.map(([k, label]) => <Field key={k} label={label}><input className={inputCls} name={k} defaultValue={reais(costs?.[k])} inputMode="decimal" /></Field>)}
               </div>
             </fieldset>
-            <p className="text-sm">Total: <strong>{brl(current.total_cents)}</strong>{costs && <> · Margem: {(costs.margin_bps / 100).toFixed(1)}% (mínimo {((workspace.commercial_rules.min_margin_bps ?? 0) / 100).toFixed(1)}%)</>}
-              {current.needs_margin_approval && <> <Badge tone={current.margin_approved_by ? "good" : "warn"}>{current.margin_approved_by ? "Margem aprovada" : "Exige aprovação de margem"}</Badge></>}</p>
+            <p className="text-sm">Total: <strong>{brl(current.total_cents)}</strong>{costs && <> · Margem: {(costs.margin_bps / 100).toFixed(1)}% (mínimo {(floor / 100).toFixed(1)}%)</>}
+              {current.needs_margin_approval && <> <Badge tone={current.margin_approved_by ? "good" : "warn"}>{current.margin_approved_by ? "Aprovada pela gestão" : "Exige aprovação da gestão"}</Badge></>}</p>
+            {!!reasons.length && <p className="text-sm text-amber-900">Motivo da exceção: {reasons.join("; ")}.</p>}
+            {costs?.needed_by && <p className="text-sm">Data pedida no briefing: {date(costs.needed_by)}</p>}
             {draft && <button className={buttonCls}>Salvar rascunho</button>}
           </form>
           {draft && (
             <div className="mt-3 flex flex-wrap items-center gap-3 border-t border-stone-200 pt-3">
-              {manager && current.needs_margin_approval && !current.margin_approved_by && <form action={approveMargin}>{hidden}<button className={ghostCls}>Aprovar margem</button></form>}
+              {manager && current.needs_margin_approval && !current.margin_approved_by && <form action={approveMargin}>{hidden}<button className={ghostCls}>Aprovar exceção (margem ou prazo)</button></form>}
               <form action={publishVersion} className="flex flex-wrap items-center gap-3">
                 {hidden}
                 <label className="text-sm"><input type="checkbox" name="supply_confirmed" required /> Confirmei insumo, personalização e prazo</label>

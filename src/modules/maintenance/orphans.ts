@@ -5,9 +5,9 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { isUploadPath, isUuid } from "@/modules/sales/direct-upload";
 
-const FOLDERS = ["quote-requests", "art", "opportunities"] as const;
+const FOLDERS = ["quote-requests", "art", "opportunities", "mockup"] as const;
 /** Toda tabela que guarda caminho do bucket private-files precisa estar aqui. */
-const REFERENCES = ["attachments", "art_versions"] as const;
+const REFERENCES = ["attachments", "art_versions", "creative_assets"] as const;
 export const MIN_AGE_MS = 24 * 3_600_000;
 export const MAX_REMOVALS = 50;
 /** Teto de subpastas examinadas por pasta e execução; a ordem é sorteada para cobrir todas com o tempo. */

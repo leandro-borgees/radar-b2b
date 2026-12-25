@@ -1,0 +1,120 @@
+/** Briefing -> opções. Tudo calculado no servidor a partir do catálogo; nenhum preço é criado por markup. */
+import { kitItems, kitViability, tiersOf, viability, type CatalogProduct, type Rules, type Tier } from "@/modules/kits/rules";
+import { addDays, priceQuote, type Costs, type Item } from "./pricing";
+
+/** Valores da proposta informados pelo operador; null = não informado. */
+export type Extras = {
+  freightCents: number; discountCents: number;
+  engravingCostCents: number | null; packagingCostCents: number | null; freightCostCents: number | null;
+};
+export const NO_EXTRAS: Extras = { freightCents: 0, discountCents: 0, engravingCostCents: null, packagingCostCents: null, freightCostCents: null };
+export type Briefing = { quantity: number; today: string; neededBy: string | null; rules: Rules; extras: Extras };
+export type Kit = { id: string; name: string; occasion: string; tier: Tier; items: unknown; active: boolean };
+
+export const floorBps = (...values: (number | null | undefined)[]) => Math.max(0, ...values.map((v) => v ?? 0));
+
+/** Motivos que exigem a gestão. Vazio = pode publicar. */
+export function approvalReasons(o: {
+  priced: { total: number; marginBps: number }; minMarginBps: number; deliveryEstimate: string | null;
+  neededBy?: string | null; leadDays?: number | null; today: string;
+}): string[] {
+  const reasons: string[] = [];
+  if (o.priced.total === 0 || o.priced.marginBps < o.minMarginBps) reasons.push("margem abaixo do mínimo");
+  if (o.neededBy && (!o.deliveryEstimate || o.deliveryEstimate > o.neededBy)) reasons.push("entrega depois da data pedida");
+  if (o.leadDays != null && o.deliveryEstimate && o.deliveryEstimate < addDays(o.today, o.leadDays)) reasons.push("entrega antes do prazo de produção");
+  return reasons;
+}
+
+export type Option = {
+  key: string; label: string; title: string; kind: "product" | "kit"; refId: string; quantity: number;
+  items: Item[]; costs: Costs; minMarginBps: number; leadDays: number; deliveryEstimate: string;
+  totalCents: number; costCents: number; marginBps: number; reasons: string[]; missingCosts: string[];
+};
+export type Excluded = { title: string; problems: string[] };
+
+type Line = { product: CatalogProduct; quantity: number; unitPriceCents: number };
+
+function assemble(base: Pick<Option, "key" | "label" | "title" | "kind" | "refId" | "quantity">, lines: Line[], lead: number,
+  b: Briefing, engraving = "", variant = ""): Option {
+  const x = b.extras;
+  const items: Item[] = lines.map((l) => ({
+    description: l.product.name, quantity: l.quantity, unit_price_cents: l.unitPriceCents,
+    variant: l.product.variants.some((v) => v.name === variant) ? variant : "",
+    engraving: l.product.engraving_types.includes(engraving) ? engraving : "",
+  }));
+  const costs: Costs = {
+    supply_cents: lines.reduce((s, l) => s + l.product.commercial!.cost_cents! * l.quantity, 0),
+    engraving_cents: x.engravingCostCents ?? 0, other_direct_cents: 0,
+    packaging_cents: x.packagingCostCents ?? 0, freight_cost_cents: x.freightCostCents ?? 0,
+  };
+  const minMarginBps = floorBps(b.rules.min_margin_bps, ...lines.map((l) => l.product.commercial?.min_margin_bps));
+  const priced = priceQuote({ items, freightCents: x.freightCents, discountCents: x.discountCents, costs, minMarginBps });
+  const deliveryEstimate = addDays(b.today, lead);
+  const missingCosts = ([["gravação", x.engravingCostCents], ["embalagem", x.packagingCostCents], ["frete", x.freightCostCents]] as const)
+    .filter(([, v]) => v === null).map(([k]) => k);
+  return {
+    ...base, items, costs, minMarginBps, leadDays: lead, deliveryEstimate, missingCosts,
+    totalCents: priced.total, costCents: priced.cost, marginBps: priced.marginBps,
+    reasons: approvalReasons({ priced, minMarginBps, deliveryEstimate, neededBy: b.neededBy, leadDays: lead, today: b.today }),
+  };
+}
+
+/** Desconto maior que o valor derruba só esta opção, não a lista. */
+function attempt(title: string, build: () => Option): Option | Excluded {
+  try {
+    return build();
+  } catch (e) {
+    return { title, problems: [(e as Error).message] };
+  }
+}
+
+export type Choice = { engraving?: string; variant?: string };
+
+export function productOption(p: CatalogProduct, b: Briefing, label: string, choice: Choice = {}, quantity = b.quantity): Option | Excluded {
+  const v = viability(p, { quantity, today: b.today, neededBy: b.neededBy, rules: b.rules });
+  const problems = [...v.problems];
+  if (p.commercial?.cost_cents == null) problems.push("custo não informado");
+  if (problems.length) return { title: p.name, problems };
+  return attempt(p.name, () => assemble({ key: `p:${p.id}:${quantity}`, label, title: p.name, kind: "product", refId: p.id, quantity },
+    [{ product: p, quantity, unitPriceCents: v.unitPriceCents! }], v.lead!, b, choice.engraving, choice.variant));
+}
+
+export function kitOption(kit: Kit, products: CatalogProduct[], b: Briefing, label: string): Option | Excluded {
+  const list = kitItems(kit.items);
+  const v = kitViability(list, products, { quantity: b.quantity, today: b.today, neededBy: b.neededBy, rules: b.rules });
+  const lines = list.flatMap((i) => {
+    const product = products.find((p) => p.id === i.product_id);
+    return product ? [{ product, perKit: i.per_kit }] : [];
+  });
+  const problems = [...v.problems, ...lines.filter((l) => l.product.commercial?.cost_cents == null).map((l) => `${l.product.name}: custo não informado`)];
+  if (problems.length) return { title: kit.name, problems };
+  return attempt(kit.name, () => assemble({ key: `k:${kit.id}:${b.quantity}`, label, title: kit.name, kind: "kit", refId: kit.id, quantity: b.quantity },
+    lines.map((l) => {
+      const quantity = l.perKit * b.quantity;
+      return { product: l.product, quantity, unitPriceCents: viability(l.product, { quantity, today: b.today, rules: b.rules }).unitPriceCents! };
+    }), v.lead!, b));
+}
+
+export const isOption = (o: Option | Excluded): o is Option => "items" in o;
+
+/**
+ * Alternativas reais por preço: a mais barata, a do meio e a mais cara entre os produtos viáveis da
+ * mesma categoria (ou de todo o catálogo, sem produto escolhido). Com menos de três, mostra só as que há.
+ */
+export function rangeOptions(products: CatalogProduct[], b: Briefing, categoryId: string | null, choice: Choice = {}) {
+  const viable = products.filter((p) => !categoryId || p.category_id === categoryId)
+    .map((p) => productOption(p, b, "", choice)).filter(isOption)
+    .filter((o) => !b.neededBy || o.deliveryEstimate <= b.neededBy)
+    .sort((a, c) => a.totalCents - c.totalCents);
+  if (!viable.length) return [];
+  const n = viable.length;
+  const picks: [number, string][] = n === 1 ? [[0, "Única viável"]] : n === 2 ? [[0, "Econômica"], [1, "Premium"]]
+    : [[0, "Econômica"], [Math.floor((n - 1) / 2), "Intermediária"], [n - 1, "Premium"]];
+  return picks.map(([i, label]) => ({ ...viable[i], label }));
+}
+
+/** A quantidade pedida e as próximas faixas de preço, para comparar custo e prazo. */
+export function quantityOptions(p: CatalogProduct, b: Briefing, choice: Choice = {}) {
+  const next = tiersOf(p.commercial?.price_tiers).map((t) => t.min_quantity).filter((q) => q > b.quantity).slice(0, 2);
+  return [b.quantity, ...next].map((q) => productOption(p, b, q === b.quantity ? "Pedido" : "Outra quantidade", choice, q));
+}
