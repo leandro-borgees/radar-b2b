@@ -19,7 +19,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ con
   }
   try {
     const admin = adminClient();
-    const { data: conn, error } = await admin.from("connections").select("id,workspace_id,status,config")
+    const { data: conn, error } = await admin.from("connections").select("id,workspace_id,status,config,external_account_id")
       .eq("id", connection).eq("provider", "google_ads").maybeSingle();
     if (error) throw new Error(error.message);
     if (!conn || conn.status === "disabled" || conn.status === "demo") return reply(404, "Unknown webhook");
@@ -27,7 +27,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ con
     if (typeof body?.google_key !== "string" || !safeEqual(body.google_key, expected)) return reply(401, "Invalid google_key");
     const lead = parseGoogleLead(body);
     if (!lead) return reply(400, "Missing lead_id");
-    await recordLead(admin, conn.workspace_id, lead);
+    await recordLead(admin, conn.workspace_id, lead, { id: conn.id, external_account_id: conn.external_account_id });
     return reply(200);
   } catch (e) {
     console.error(JSON.stringify({ level: "error", webhook: "google-leads", message: e instanceof Error ? e.message : String(e) }));

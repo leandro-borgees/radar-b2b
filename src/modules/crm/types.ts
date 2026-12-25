@@ -2,7 +2,7 @@ export type Origin = {
   channel: "google_ads" | "instagram_ads" | "site" | "whatsapp" | "event" | "import" | "manual" | "unknown"
     | "meta_ads" | "email" | "phone" | "linkedin" | "visit" | "referral" | "repurchase" | "partnership" | "tender" | "marketplace";
   utm_source?: string; utm_medium?: string; utm_campaign?: string; utm_content?: string; utm_term?: string;
-  campaign_id?: string; gclid?: string; gbraid?: string; wbraid?: string; fbclid?: string; ctwa_clid?: string;
+  campaign_id?: string; connection_id?: string; account_id?: string; ad_id?: string; adgroup_id?: string; form_id?: string; gclid?: string; gbraid?: string; wbraid?: string; fbclid?: string; ctwa_clid?: string;
 };
 export type Signal = "observed_participation" | "public_request" | "confirmed_interest" | "quote_received";
 export const SIGNAL_LABEL: Record<Signal, string> = {

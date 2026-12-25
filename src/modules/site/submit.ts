@@ -3,6 +3,8 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { sha256 } from "@/lib/crypto";
 import { today } from "@/lib/format";
 import { createOpportunity, upsertCompany, upsertContact } from "@/modules/crm/service";
+import { recordTouchpoint } from "@/modules/marketing/attribution";
+import { classify } from "@/modules/marketing/channels";
 import { inspectUpload, isUploadPath } from "@/modules/sales/direct-upload";
 import { MB, readUpload, safeName, storagePath, type Mime, type Upload } from "@/modules/sales/files";
 import { publishedProduct } from "./data";
@@ -129,6 +131,11 @@ async function linkToCrm(db: SupabaseClient, workspaceId: string, requestId: str
   if (opportunity.blocked) return;
   await db.from("quote_requests").update({ opportunity_id: opportunity.id }).eq("workspace_id", workspaceId).eq("id", requestId);
   await db.from("attachments").update({ opportunity_id: opportunity.id }).eq("workspace_id", workspaceId).eq("quote_request_id", requestId);
+  // Falha aqui não perde o pedido: a sincronização diária recupera pela mesma chave.
+  await recordTouchpoint(db, workspaceId, {
+    opportunityId: opportunity.id, kind: "quote_request", origin, dedupeKey: `quote_request:${requestId}`,
+    channel: classify(origin as never) ?? "site",
+  }).catch((e) => console.error("touchpoint", e instanceof Error ? e.message : e));
   if (!consent) return;
   // Consentimento do próprio cliente vale para avisos deste pedido, não para ofertas, e não reverte descadastro.
   await db.from("contacts").update({

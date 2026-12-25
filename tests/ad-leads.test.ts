@@ -154,6 +154,16 @@ describe("Meta", () => {
     const raw = `{"object":"page","entry":[{"id":"1","changes":[{"field":"leadgen","value":{"leadgen_id":${LEAD},"page_id":${PAGE}}}]}]}`;
     expect(parseMetaWebhook(parseJson(raw))).toEqual([change]);
   });
+  it("lead da Meta leva conta, anúncio e campanha reconhecida pelas métricas", async () => {
+    db = leadDb({ connections: [conn("a", WS)], connection_secrets: secrets(["a"]),
+      ad_metrics: [{ workspace_id: WS, channel: "instagram", creative_key: "55", campaign_external_id: "900" }] });
+    const f = (async (url: string) => Response.json(url.includes(`/${LEAD}?`)
+      ? { id: LEAD, form_id: "1", ad_id: "55", field_data: [{ name: "full_name", values: ["Bia"] }] }
+      : { access_token: "page" })) as typeof fetch;
+    expect(await ingestMetaLeads(client(), [change], f)).toBe(true);
+    expect(db.tables.opportunities[0].first_origin).toMatchObject({ channel: "meta_ads", connection_id: "a", ad_id: "55", campaign_id: "900", form_id: "1" });
+    expect(db.tables.touchpoints).toHaveLength(1);
+  });
   it("mesma Página em dois workspaces: só entra onde o token lê o lead", async () => {
     two();
     expect(await ingestMetaLeads(client(), [change], graph(["a"]))).toBe(true);

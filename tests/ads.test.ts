@@ -226,6 +226,34 @@ describe("conversões", () => {
     expect(c.writes[0].row.detail).toBeTruthy();
   });
 
+  it("com duas contas usa a da origem e nunca troca quando ela está com erro", async () => {
+    vi.stubEnv("ALLOW_LIVE_CONVERSIONS", "true");
+    const connections = ["a", "b"].map((id) => ({ id, workspace_id: "w", provider: "google_ads", status: id === "a" ? "connected" : "error", config: {} }));
+    const q = fakeDb({ opportunities: [opp({ channel: "google_ads", gclid: "g", connection_id: "b" })], connections });
+    await queueConversion(q.db, input);
+    expect(q.writes[0].row.payload).toMatchObject({ connectionId: "b" });
+
+    const row = {
+      workspace_id: "w", id: "1", opportunity_id: "o", status: "pending", provider: "google", kind: "qualified_quote",
+      occurred_at: new Date().toISOString(), payload: { currency: "BRL", identifier: { type: "gclid", value: "g" }, connectionId: "b" },
+    };
+    const f = vi.fn();
+    const send = fakeDb({ conversion_events: [row], connections });
+    await sendConversion(send.db, "w", "1", f);
+    expect(f).not.toHaveBeenCalled();
+    expect(send.writes[0].row.detail).toContain("Aguardando");
+
+    const unknown = fakeDb({ opportunities: [opp({ channel: "google_ads", gclid: "g" })], connections });
+    await queueConversion(unknown.db, input);
+    expect(unknown.writes[0].row).toMatchObject({ status: "pending" });
+    expect((unknown.writes[0].row.payload as Record<string, unknown>).connectionId).toBeUndefined();
+    const ambiguous = fakeDb({ conversion_events: [{ ...row, payload: { currency: "BRL", identifier: row.payload.identifier } }], connections,
+      opportunities: [opp({ channel: "google_ads", gclid: "g" })] });
+    await sendConversion(ambiguous.db, "w", "1", f);
+    expect(f).not.toHaveBeenCalled();
+    expect(ambiguous.writes[0].row.detail).toContain("mais de uma conta");
+  });
+
   it("nunca lança para o CRM quando o banco falha", async () => {
     const q: Record<string, unknown> = {
       select: () => q, eq: () => q, maybeSingle: async () => ({ data: null, error: { message: "fora do ar" } }),

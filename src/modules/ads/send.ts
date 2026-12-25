@@ -1,19 +1,29 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { flag } from "@/lib/env";
-import { googleAuth, metaToken, type Connection } from "./connections";
+import { resolveConnection, type AccountOrigin } from "./account";
+import { getConnection, googleAuth, metaToken } from "./connections";
 import { googleIngest, metaEvent, withinWindow, type Event, type Provider } from "./conversion-payloads";
 import { json, ProviderError, type Fetch } from "./http";
 import { metaUrl } from "./meta";
 
-type Row = Event & { id: string; workspace_id: string; provider: Provider; status: string; sent_at: string | null };
+type Row = Event & { id: string; workspace_id: string; opportunity_id: string; provider: Provider; status: string; sent_at: string | null };
 const UNCERTAIN = "Resultado incerto; não reenviado para evitar duplicidade. Confira no Gerenciador de Eventos.";
 const DATA_MANAGER = "https://datamanager.googleapis.com/v1";
 
-async function connectionFor(db: SupabaseClient, workspaceId: string, provider: Provider) {
-  const { data, error } = await db.from("connections").select("*").eq("workspace_id", workspaceId)
-    .eq("provider", provider === "google" ? "google_ads" : "instagram_ads").eq("status", "connected").order("id").limit(1);
-  if (error) throw new Error(error.message);
-  return (data?.[0] ?? null) as Connection | null;
+/** Conta presa ao evento; sem ela, resolve pela origem. Indisponível = esperar, sem trocar de conta. */
+async function connectionFor(db: SupabaseClient, row: Row) {
+  let conn = row.payload.connectionId ? await getConnection(db, row.workspace_id, row.payload.connectionId) : null;
+  if (!row.payload.connectionId) {
+    const opp = await db.from("opportunities").select("attributed_origin").eq("workspace_id", row.workspace_id)
+      .eq("id", row.opportunity_id).maybeSingle();
+    if (opp.error) throw new Error(opp.error.message);
+    const found = await resolveConnection(db, row.workspace_id, row.provider, opp.data?.attributed_origin as AccountOrigin);
+    if (!found.conn) return { conn: null, reason: found.reason };
+    conn = found.conn;
+    row.payload = { ...row.payload, connectionId: conn.id };
+  }
+  return conn?.status === "connected" ? { conn, reason: "" }
+    : { conn: null, reason: "Aguardando conexão ativa com o provedor." };
 }
 async function patch(db: SupabaseClient, row: Row, values: Record<string, unknown>) {
   const { error } = await db.from("conversion_events").update(values).eq("workspace_id", row.workspace_id).eq("id", row.id);
@@ -41,9 +51,9 @@ export async function sendConversion(db: SupabaseClient, workspaceId: string, id
     await patch(db, row, { status: "skipped", detail: "Fora da janela de envio do provedor." });
     return;
   }
-  const conn = await connectionFor(db, workspaceId, row.provider);
+  const { conn, reason } = await connectionFor(db, row);
   if (!conn) {
-    await patch(db, row, { detail: "Aguardando conexão ativa com o provedor.", sent_at: new Date().toISOString() });
+    await patch(db, row, { detail: reason, sent_at: new Date().toISOString() });
     return;
   }
   let attempted = false;
@@ -113,8 +123,8 @@ export async function sendConversion(db: SupabaseClient, workspaceId: string, id
 }
 
 async function checkGoogleStatus(db: SupabaseClient, row: Row, f: Fetch) {
-  const conn = await connectionFor(db, row.workspace_id, "google");
-  if (!conn) throw new Error("Sem conexão ativa para o Google.");
+  const { conn, reason } = await connectionFor(db, row);
+  if (!conn) throw new Error(reason);
   const auth = await googleAuth(db, conn, f);
   const res = await json<{ requestStatusPerDestination?: { requestStatus?: string; errorInfo?: unknown }[] }>(f,
     `${DATA_MANAGER}/requestStatus:retrieve?requestId=${encodeURIComponent(row.payload.requestId!)}`,

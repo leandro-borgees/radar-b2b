@@ -1,5 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Origin } from "@/modules/crm/types";
+import { resolveConnection, type AccountOrigin } from "./account";
 import { eventId, route, withinWindow, type Kind } from "./conversion-payloads";
 
 type Input = { workspaceId: string; opportunityId: string; kind: Kind };
@@ -48,6 +49,9 @@ async function register(admin: SupabaseClient, input: Input) {
       if (versions.data?.length) value = Number(versions.data[0].total_cents);
     }
   }
+  // A conta fica presa ao evento: o envio nunca escolhe outra.
+  const account = target.reason ? null : await resolveConnection(admin, workspaceId, target.provider,
+    opp.data.attributed_origin as AccountOrigin);
   const reason = target.reason
     ?? (target.provider === "meta" && kind === "sale_won" && value === null
       ? "Venda sem valor aprovado; Purchase exige valor." : undefined)
@@ -56,7 +60,7 @@ async function register(admin: SupabaseClient, input: Input) {
   const row = {
     workspace_id: workspaceId, opportunity_id: opportunityId, provider: target.provider, kind,
     event_id: eventId(workspaceId, opportunityId, kind), value_cents: value, occurred_at: occurredAt,
-    payload: { identifier: target.identifier, currency: "BRL" },
+    payload: { identifier: target.identifier, currency: "BRL", ...(account?.conn ? { connectionId: account.conn.id } : {}) },
     status: reason ? "skipped" : "pending", detail: reason ?? null,
   };
   // Um "skipped" anterior é reavaliado (ex.: identificador chegou depois); os demais nunca são sobrescritos.

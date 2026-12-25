@@ -1,0 +1,81 @@
+"use server";
+import { requireContext } from "@/lib/auth";
+import { done, fail } from "@/lib/flash";
+import { toCents } from "@/lib/format";
+import { adminClient } from "@/lib/supabase/admin";
+import { ACTIONS, executeAdChange, requestAdChange, type Action, type Change } from "@/modules/ads/executor";
+import { zonedToIso } from "@/modules/crm/util";
+
+const PAGE = "/anuncios/autorizacoes";
+const field = (f: FormData, k: string) => String(f.get(k) ?? "").trim();
+const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
+
+export async function createAuthorization(f: FormData) {
+  const { supabase, workspace } = await requireContext(["owner"]);
+  const actions = f.getAll("actions").map(String).filter((a) => Object.hasOwn(ACTIONS, a));
+  const max = toCents(field(f, "max"));
+  const perDay = Number(field(f, "per_day"));
+  const expires = zonedToIso(field(f, "expires"), workspace.timezone);
+  const connection = field(f, "connection"), campaign = field(f, "campaign") || null;
+  if (!actions.length || !connection) fail(PAGE, "Escolha a conta e ao menos uma ação.");
+  if (max === null || max < 0 || !Number.isInteger(perDay) || perDay < 1 || perDay > 50) fail(PAGE, "Informe limite de verba e de 1 a 50 mudanças por dia.");
+  if (!expires || Date.parse(expires) <= Date.now()) fail(PAGE, "A expiração precisa estar no futuro.");
+  if (campaign) {
+    const { data } = await supabase.from("campaigns").select("id").eq("workspace_id", workspace.id).eq("id", campaign)
+      .eq("connection_id", connection).maybeSingle();
+    if (!data) fail(PAGE, "A campanha não é dessa conta.");
+  }
+  const { error } = await supabase.from("ad_authorizations").insert({
+    workspace_id: workspace.id, connection_id: connection, campaign_id: campaign, actions,
+    max_daily_budget_cents: max, max_changes_per_day: perDay, expires_at: expires,
+  });
+  if (error) fail(PAGE, error.message);
+  done(PAGE, "Autorização criada.");
+}
+
+export async function revokeAuthorization(f: FormData) {
+  const { supabase, workspace } = await requireContext(["owner"]);
+  const { data, error } = await supabase.from("ad_authorizations").update({ revoked_at: new Date().toISOString() })
+    .eq("workspace_id", workspace.id).eq("id", field(f, "id")).select("id");
+  if (error || !data?.length) fail(PAGE, error?.message ?? "Autorização não encontrada.");
+  done(PAGE, "Autorização revogada.");
+}
+
+export async function requestChange(f: FormData) {
+  const { workspace } = await requireContext(["owner", "media"]);
+  const action = field(f, "action") as Action;
+  if (!Object.hasOwn(ACTIONS, action)) fail(PAGE, "Ação inválida.");
+  const change: Change = {
+    authorizationId: field(f, "authorization"), campaignId: field(f, "campaign"), action,
+    newDailyBudgetCents: action === "set_budget" ? toCents(field(f, "budget")) : null,
+  };
+  let problem = "";
+  try {
+    const r = await requestAdChange(adminClient(), workspace.id, change, workspace.timezone);
+    problem = r.blockers.join(" ");
+  } catch (e) {
+    problem = message(e);
+  }
+  if (problem) fail(PAGE, problem);
+  done(PAGE, "Pedido enviado para aprovação.");
+}
+
+export async function executeChange(f: FormData) {
+  const { workspace } = await requireContext(["owner"]);
+  const admin = adminClient();
+  const { data } = await admin.from("approvals").select("id,content").eq("workspace_id", workspace.id)
+    .eq("id", field(f, "approval")).eq("action_kind", "ads.change").maybeSingle();
+  if (!data) fail(PAGE, "Pedido não encontrado.");
+  const c = data!.content as Change;
+  let problem = "";
+  try {
+    const r = await executeAdChange(admin, workspace.id, data!.id, {
+      authorizationId: c.authorizationId, campaignId: c.campaignId, action: c.action, newDailyBudgetCents: c.newDailyBudgetCents,
+    }, { timeZone: workspace.timezone });
+    if (r.status !== "applied") problem = `Nada foi enviado à plataforma. ${r.blockers.join(" ")}`;
+  } catch (e) {
+    problem = message(e);
+  }
+  if (problem) fail(PAGE, problem);
+  done(PAGE, "Mudança aplicada.");
+}

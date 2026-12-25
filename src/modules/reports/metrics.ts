@@ -6,7 +6,7 @@ export type Opp = { id: string; title: string; created_at: string; qualified_at:
 export type Sale = { opportunityId: string; netCents: number; costCents: number | null };
 export type Period = { from: string; to: string };
 
-export const PAID: Record<string, Spend["channel"]> = { google_ads: "google_search", instagram_ads: "instagram" };
+export const PAID: Record<string, Spend["channel"]> = { google_ads: "google_search", instagram_ads: "instagram", meta_ads: "instagram" };
 export const channelOf = (o: Opp) => o.attributed_origin?.channel || "unknown";
 /** Data AAAA-MM-DD no fuso da operação. */
 export const localDay = (iso: string, timeZone: string) =>

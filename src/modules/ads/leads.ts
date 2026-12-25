@@ -12,7 +12,7 @@ export const META_LEAD_SCOPES = ["leads_retrieval", "pages_show_list", "pages_re
 
 export type Lead = {
   provider: "google" | "meta"; leadId: string; formId: string | null; campaignId: string | null;
-  gclid: string | null; test: boolean;
+  gclid: string | null; adId: string | null; adGroupId: string | null; test: boolean;
   /** Chaves em minúsculas (full_name, email, ...). */
   fields: Record<string, string>;
   answers: [string, string][];
@@ -50,7 +50,7 @@ export function parseGoogleLead(body: any): Lead | null {
   if (!leadId) return null;
   return {
     provider: "google", leadId: leadId.slice(0, 200), formId: str(body.form_id), campaignId: str(body.campaign_id),
-    gclid: str(body.gcl_id), test: body.is_test === true,
+    gclid: str(body.gcl_id), adId: str(body.creative_id), adGroupId: str(body.adgroup_id), test: body.is_test === true,
     ...collect(list(body.user_column_data).map((c) => [str(c?.column_id), str(c?.column_name), str(c?.string_value)])),
   };
 }
@@ -75,7 +75,7 @@ export function parseMetaLead(body: any): Lead | null {
   const data = collect(list(body.field_data).map((f) =>
     [str(f?.name), null, list(f?.values).map(str).filter(Boolean).join(", ") || null]));
   return {
-    provider: "meta", leadId, formId: str(body.form_id), campaignId: null, gclid: null,
+    provider: "meta", leadId, formId: str(body.form_id), campaignId: null, gclid: null, adId: str(body.ad_id), adGroupId: null,
     // A ferramenta de teste da Meta preenche os campos com "<test lead: ...>".
     test: Object.values(data.fields).some((v) => v.startsWith("<test lead:")),
     ...data,

@@ -5,7 +5,7 @@ import { digits } from "./google";
 export type Kind = "qualified_quote" | "sale_won";
 export type Provider = "google" | "meta";
 export type Identifier = { type: "gclid" | "gbraid" | "wbraid" | "ctwa_clid" | "fbc"; value: string };
-export type StoredPayload = { identifier?: Identifier; currency: string; requestId?: string; attemptedAt?: string };
+export type StoredPayload = { identifier?: Identifier; currency: string; requestId?: string; attemptedAt?: string; connectionId?: string };
 
 export const eventId = (workspaceId: string, opportunityId: string, kind: Kind) =>
   `${kind}_${sha256(`${workspaceId}:${opportunityId}:${kind}`).slice(0, 32)}`;
@@ -20,10 +20,10 @@ export function route(origin: Origin, firstSeen: string):
   const meta: Identifier | undefined = origin.ctwa_clid
     ? { type: "ctwa_clid", value: origin.ctwa_clid }
     // fbclid também vem de links orgânicos: só vale com origem em anúncio do Instagram.
-    : origin.fbclid && origin.channel === "instagram_ads"
+    : origin.fbclid && (origin.channel === "instagram_ads" || origin.channel === "meta_ads")
       ? { type: "fbc", value: `fb.1.${Date.parse(firstSeen)}.${origin.fbclid}` }
       : undefined;
-  if (origin.channel === "instagram_ads" || (meta && origin.channel !== "google_ads")) {
+  if (origin.channel === "instagram_ads" || origin.channel === "meta_ads" || (meta && origin.channel !== "google_ads")) {
     return meta ? { provider: "meta", identifier: meta }
       : { provider: "meta", reason: "Sem ctwa_clid ou fbclid na origem." };
   }

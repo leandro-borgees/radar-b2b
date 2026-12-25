@@ -25,9 +25,11 @@ export default async function Page({ searchParams }: {
   return (
     <>
       <PageHeader title="Anúncios" hint="Somente Google (Busca) e Instagram.">
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
           <Link className={ghostCls} href="/anuncios/conexoes">Contas</Link>
           <Link className={ghostCls} href="/anuncios/metricas">Desempenho e conversões</Link>
+          <Link className={ghostCls} href="/anuncios/recomendacoes">Recomendações</Link>
+          <Link className={ghostCls} href="/anuncios/autorizacoes">Autorizações</Link>
         </div>
       </PageHeader>
       <Flash params={sp} />
