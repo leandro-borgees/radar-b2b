@@ -4,10 +4,11 @@ import { requireContext } from "@/lib/auth";
 import { COMMERCIAL } from "@/lib/roles";
 import { audit } from "@/modules/crm/server";
 import { isValidCnpj, parseCnpjList } from "@/modules/prospecting/cnpj";
-import { cityCode, lookupMany, MAX_LOOKUP, search, SOURCE, type Company } from "@/modules/prospecting/receita";
+import { cityCode, fold, lookupMany, MAX_LOOKUP, search, SOURCE, ZONE_PAGE_SIZE, type Company } from "@/modules/prospecting/receita";
 import { registerCompanies, type Registered } from "@/modules/prospecting/register";
+import { byZone, ZONES, type Zone } from "@/modules/prospecting/zones";
 
-export type Query = { uf: string; cnae: string; city: string; secondary: boolean };
+export type Query = { uf: string; cnae: string; city: string; secondary: boolean; zone: string };
 export type Results = {
   error?: string; companies?: Company[]; notes?: string[];
   query?: Query; job?: string; cursor?: string | null;
@@ -33,6 +34,7 @@ const querySchema = z.object({
   cnae: z.string().transform((v) => v.replace(/\D/g, "")).refine((v) => v.length === 7, "O CNAE tem 7 dígitos, como 8230-0/01."),
   city: z.string().trim().max(80),
   secondary: z.boolean(),
+  zone: z.enum(["", ...(Object.keys(ZONES) as Zone[])]),
 });
 const token = z.string().min(1).max(500).nullable();
 
@@ -40,19 +42,24 @@ export async function searchProfile(_: Results, form: FormData): Promise<Results
   await requireContext(COMMERCIAL);
   const parsed = querySchema.safeParse({
     uf: form.get("uf"), cnae: form.get("cnae"), city: form.get("city") ?? "", secondary: form.get("secondary") === "on",
+    zone: form.get("zone") ?? "",
   });
   if (!parsed.success) return { error: parsed.error.issues[0].message };
   const query = parsed.data;
+  // Zona só existe na capital: fora dela o filtro é ignorado.
+  const zone = query.uf === "SP" && fold(query.city) === "sao paulo" ? query.zone : "";
   try {
     const job = token.parse(form.get("job"));
     const code = !job && query.city ? await cityCode(query.uf, query.city) : null;
-    const page = await search({ ...query, cityCode: code, cursor: token.parse(form.get("cursor")) }, {}, job);
+    const page = await search({ ...query, cityCode: code, cursor: token.parse(form.get("cursor")), limit: zone ? ZONE_PAGE_SIZE : undefined }, {}, job);
     // Token e cursor são da fonte: ao retomar, o cursor já está embutido no token.
     if (page.job !== undefined) return { query, job: page.job };
+    const companies = byZone(page.companies.filter((c) => !zone || c.zone === zone));
     const notes = [];
-    if (page.inactive) notes.push(`${page.inactive} empresa(s) não ativa(s) omitida(s) nesta página.`);
-    if (!page.companies.length) notes.push(page.cursor ? "Nenhuma ativa nesta página: veja a próxima." : "Nenhuma empresa ativa encontrada.");
-    return { query, companies: page.companies, cursor: page.cursor, notes };
+    if (query.zone && !zone) notes.push("O filtro de zona só vale para a cidade de São Paulo (UF SP) e foi ignorado.");
+    if (page.inactive) notes.push(`${page.inactive} empresa(s) não ativa(s) omitida(s) neste trecho da busca.`);
+    if (!companies.length) notes.push(page.cursor ? "Nenhuma ativa neste trecho: veja a próxima página." : "Nenhuma empresa ativa encontrada.");
+    return { query, companies, cursor: page.cursor, notes };
   } catch (e) {
     return { query, error: e instanceof z.ZodError ? "Resposta inesperada da fonte." : e instanceof Error ? e.message : "Falha na busca." };
   }

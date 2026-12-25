@@ -49,6 +49,7 @@ describe("fonte", () => {
   it("monta a busca, segue o token da fila e omite inativas", async () => {
     expect(searchUrl({ uf: "SP", cnae: "8230001", cityCode: "3509502" }))
       .toBe("https://minhareceita.org/?uf=SP&cnae_fiscal=8230001&limit=50&municipio=3509502");
+    expect(searchUrl({ uf: "SP", cnae: "8230001", limit: 500 })).toContain("&limit=500");
     const urls: string[] = [];
     const replies = [json({ job: "T1" }, 202, { "retry-after": "1" }),
       json({ data: [api(A), api(B, { descricao_situacao_cadastral: "BAIXADA" })], cursor: "c1" })];

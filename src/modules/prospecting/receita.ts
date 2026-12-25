@@ -4,24 +4,28 @@
  * A resposta traz sócios, e-mail e telefones: só os campos de `Company` saem deste arquivo.
  */
 import { z } from "zod";
+import { zoneOf, type Zone } from "./zones";
 
 export const BASE = "https://minhareceita.org";
 export const SOURCE = "Minha Receita (dados abertos da Receita Federal)";
 export const MAX_LOOKUP = 30;
 export const PAGE_SIZE = 50;
+/** O filtro de zona é nosso (a fonte não filtra por CEP): pede páginas maiores, que levam o mesmo tempo. */
+export const ZONE_PAGE_SIZE = 500;
 
 export type Fetch = (url: string, init?: RequestInit) => Promise<Response>;
 export type Deps = { fetch?: Fetch; sleep?: (ms: number) => Promise<void>; now?: () => number };
 export type Company = {
   cnpj: string; name: string; tradeName: string | null; cnae: string | null; cnaeLabel: string | null;
   city: string | null; state: string | null; size: string | null; status: string | null;
+  district: string | null; zone: Zone | null;
 };
 
 const text = z.string().nullish();
 const raw = z.object({
   cnpj: z.string(), razao_social: z.string().min(1), nome_fantasia: text,
   cnae_fiscal: z.union([z.number(), z.string()]).nullish(), cnae_fiscal_descricao: text,
-  municipio: text, uf: text, porte: text, descricao_situacao_cadastral: text,
+  municipio: text, uf: text, porte: text, descricao_situacao_cadastral: text, bairro: text, cep: z.union([z.number(), z.string()]).nullish(),
 });
 
 /** Razão social de MEI costuma terminar com o CPF do titular: não guardamos. */
@@ -37,7 +41,8 @@ export function toCompany(data: unknown): Company | null {
     tradeName: withoutCpf(d.nome_fantasia ?? "") || null,
     cnae: d.cnae_fiscal ? String(d.cnae_fiscal).padStart(7, "0") : null,
     cnaeLabel: d.cnae_fiscal_descricao || null, city: d.municipio || null, state: d.uf || null,
-    size: d.porte || null, status: d.descricao_situacao_cadastral || null,
+    size: d.porte || null, status: d.descricao_situacao_cadastral || null, district: d.bairro || null,
+    zone: zoneOf(d.cep ? String(d.cep).padStart(8, "0") : null, d.municipio, d.uf),
   };
 }
 
@@ -80,13 +85,13 @@ export async function lookupMany(cnpjs: string[], deps: Deps = {}, budgetMs = 40
   return out;
 }
 
-export type SearchQuery = { uf: string; cnae: string; secondary?: boolean; cityCode?: string | null; cursor?: string | null };
+export type SearchQuery = { uf: string; cnae: string; secondary?: boolean; cityCode?: string | null; cursor?: string | null; limit?: number };
 export type SearchPage =
   | { companies: Company[]; inactive: number; cursor: string | null; job?: undefined }
   | { job: string };
 
 export function searchUrl(q: SearchQuery) {
-  const p = new URLSearchParams({ uf: q.uf, [q.secondary ? "cnae" : "cnae_fiscal"]: q.cnae, limit: String(PAGE_SIZE) });
+  const p = new URLSearchParams({ uf: q.uf, [q.secondary ? "cnae" : "cnae_fiscal"]: q.cnae, limit: String(q.limit ?? PAGE_SIZE) });
   if (q.cityCode) p.set("municipio", q.cityCode);
   if (q.cursor) p.set("cursor", q.cursor);
   return `${BASE}/?${p}`;
@@ -123,7 +128,7 @@ export async function search(q: SearchQuery, deps: Deps = {}, job?: string | nul
   }
 }
 
-const fold = (s: string) => s.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+export const fold = (s: string) => s.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
 
 /** Código IBGE do município, pela API de localidades do IBGE. */
 export async function cityCode(uf: string, city: string, deps: Deps = {}): Promise<string> {
