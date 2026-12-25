@@ -1,5 +1,16 @@
 import { backoffSeconds, type Job, type ModuleJobs } from "@/lib/jobs";
 import { adminClient } from "@/lib/supabase/admin";
+import { jobs as agents } from "@/modules/agents/jobs";
+import { jobs as intel } from "@/modules/intel/jobs";
+import { jobs as cadence } from "@/modules/cadence/jobs";
+import { jobs as attendance } from "@/modules/attendance/jobs";
+import { jobs as marketing } from "@/modules/marketing/jobs";
+import { jobs as studio } from "@/modules/studio/jobs";
+import { jobs as partnerships } from "@/modules/partnerships/jobs";
+import { jobs as tenders } from "@/modules/tenders/jobs";
+import { jobs as retention } from "@/modules/retention/jobs";
+import { jobs as learning } from "@/modules/learning/jobs";
+import { jobs as scoring } from "@/modules/scoring/jobs";
 import { jobs as ads } from "@/modules/ads/jobs";
 import { jobs as contacts } from "@/modules/contacts/jobs";
 import { jobs as maintenance } from "@/modules/maintenance/jobs";
@@ -8,7 +19,8 @@ import { jobs as reactivation } from "@/modules/reactivation/jobs";
 import { jobs as pncp } from "@/modules/signals/pncp-jobs";
 import { jobs as whatsapp } from "@/modules/whatsapp/jobs";
 
-const modules: ModuleJobs[] = [radar, whatsapp, ads, reactivation, maintenance, contacts, pncp];
+const modules: ModuleJobs[] = [radar, whatsapp, ads, reactivation, maintenance, contacts, pncp,
+  agents, intel, cadence, attendance, marketing, studio, partnerships, tenders, retention, learning, scoring];
 const handlers = Object.assign({}, ...modules.map((m) => m.handlers));
 const db = adminClient();
 
@@ -17,7 +29,9 @@ async function run(job: Job) {
     const handler = handlers[job.kind];
     if (!handler) throw new Error(`Sem executor para ${job.kind}`);
     await handler(job, db);
-    await db.from("jobs").update({ status: "done", last_error: null }).eq("id", job.id);
+    // Só conclui se o job ainda é desta execução (não foi cancelado nem reivindicado de novo).
+    await db.from("jobs").update({ status: "done", last_error: null }).eq("id", job.id)
+      .eq("status", "running").eq("attempts", job.attempts);
     console.log(JSON.stringify({ level: "info", job: job.id, kind: job.kind, status: "done" }));
   } catch (e) {
     const message = e instanceof Error ? e.message : String(e);
@@ -26,7 +40,7 @@ async function run(job: Job) {
       status: final ? "failed" : "pending",
       last_error: message.slice(0, 500),
       run_at: new Date(Date.now() + backoffSeconds(job.attempts) * 1000).toISOString(),
-    }).eq("id", job.id);
+    }).eq("id", job.id).eq("status", "running").eq("attempts", job.attempts);
     console.error(JSON.stringify({ level: "error", job: job.id, kind: job.kind, final, message }));
   }
 }

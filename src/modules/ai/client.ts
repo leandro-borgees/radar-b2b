@@ -9,6 +9,9 @@ export type AiDeps = {
   /** Padrão: "openai". Com "anthropic", `claude` é obrigatório. */
   provider?: Provider; claude?: ClaudeClient;
   used: () => Promise<number>; record: (purpose: string, tokens: number) => Promise<void>;
+  /** Reserva atômica do orçamento (execuções simultâneas). Sem ela, vale used/record. */
+  reserve?: (purpose: string, estimate: number) => Promise<string | null>;
+  settle?: (reservation: string, tokens: number, usage: { input: number; output: number }) => Promise<void>;
 };
 export type ClaudeClient = {
   beta: { messages: { create: (params: Anthropic.Beta.MessageCreateParamsNonStreaming) => PromiseLike<Anthropic.Beta.BetaMessage> } };
@@ -41,16 +44,26 @@ export async function askJson(deps: AiDeps, purpose: string, system: string, inp
   // Estimativa (~3 caracteres por token) antes de gastar.
   const estimate = Math.ceil((system.length + input.length) / 3) + (claude ? CLAUDE_MAX_OUTPUT : MAX_OUTPUT);
   const incomplete = { error: "A IA não concluiu a resposta" };
-  if ((await deps.used()) + estimate > deps.limit) return { error: "Limite mensal de IA atingido" };
+  const over = { error: "Limite mensal de IA atingido" };
+  let reservation: string | null = null;
+  if (deps.reserve) {
+    reservation = await deps.reserve(purpose, estimate);
+    if (!reservation) return over;
+  } else if ((await deps.used()) + estimate > deps.limit) return over;
+  const charge = async (tokens: number, input = 0, output = 0) => {
+    if (reservation) await deps.settle!(reservation, tokens, { input, output });
+    else await deps.record(purpose, tokens);
+  };
   const json = z.toJSONSchema(schema) as Record<string, unknown>;
   delete json.$schema;
   if (claude) {
     const res = await deps.claude!.beta.messages.create({
       model, max_tokens: CLAUDE_MAX_OUTPUT, system, messages: [{ role: "user", content: input }],
       output_config: { effort: "low", format: { type: "json_schema", schema: json } },
-      betas: ["server-side-fallback-2026-07-01"], fallbacks: "default",
+      // O fallback de servidor não é oferecido para o Haiku.
+      ...(model.startsWith("claude-haiku") ? {} : { betas: ["server-side-fallback-2026-07-01"], fallbacks: "default" as const }),
     });
-    await deps.record(purpose, claudeTokens(res.usage));
+    await charge(claudeTokens(res.usage), res.usage.input_tokens, res.usage.output_tokens);
     // refusal, schema_enforcement_failed, max_tokens etc.: descarta a resposta.
     if (res.stop_reason !== "end_turn") return incomplete;
     return { json: res.content.flatMap((c) => (c.type === "text" ? [c.text] : [])).join("") };
@@ -66,10 +79,10 @@ export async function askJson(deps: AiDeps, purpose: string, system: string, inp
   });
   if (!res.ok) return { error: `IA indisponível (HTTP ${res.status})` };
   const body = await res.json() as {
-    status?: string; usage?: { total_tokens?: number };
+    status?: string; usage?: { total_tokens?: number; input_tokens?: number; output_tokens?: number };
     output?: { type: string; content?: { type: string; text?: string }[] }[];
   };
-  await deps.record(purpose, body.usage?.total_tokens ?? estimate);
+  await charge(body.usage?.total_tokens ?? estimate, body.usage?.input_tokens, body.usage?.output_tokens);
   const content = (body.output ?? []).filter((o) => o.type === "message").flatMap((o) => o.content ?? []);
   if (body.status !== "completed" || content.some((c) => c.type === "refusal")) return incomplete;
   return { json: content.filter((c) => c.type === "output_text").map((c) => c.text).join("") };

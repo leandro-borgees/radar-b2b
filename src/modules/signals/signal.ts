@@ -4,15 +4,23 @@ import type { Origin, Signal as OpportunitySignal } from "@/modules/crm/types";
 import { fold, normalizeName } from "@/modules/radar/match";
 import { httpUrl, isoDate } from "@/modules/radar/text";
 
-export const KINDS = ["exhibiting", "anniversary", "inauguration", "launch", "campaign", "public_purchase", "ad_lead", "other"] as const;
+export const KINDS = ["exhibiting", "anniversary", "inauguration", "launch", "campaign", "public_purchase", "ad_lead", "other",
+  "fair", "sponsor", "organizer", "expansion", "franchise", "convention", "endomarketing", "enrollment", "university",
+  "hiring", "news", "inbound", "repurchase", "referral", "partnership", "seasonal"] as const;
 export type Kind = (typeof KINDS)[number];
 export const KIND_LABEL: Record<Kind, string> = {
   exhibiting: "Vai expor em feira", anniversary: "Festa ou aniversário", inauguration: "Inauguração", launch: "Lançamento",
   campaign: "Campanha", public_purchase: "Compra pública", ad_lead: "Lead de anúncio", other: "Outro",
+  fair: "Feira ou congresso", sponsor: "Patrocinador de evento", organizer: "Organizador de evento", expansion: "Expansão",
+  franchise: "Franquia", convention: "Convenção", endomarketing: "Endomarketing", enrollment: "Matrículas",
+  university: "Evento universitário", hiring: "Contratação em volume (hipótese de onboarding)", news: "Notícia",
+  inbound: "Contato recebido", repurchase: "Recompra", referral: "Indicação", partnership: "Possível parceiro",
+  seasonal: "Data sazonal",
 };
-export const STATUSES = ["new", "accepted", "dismissed"] as const;
+export const STATUSES = ["new", "needs_review", "accepted", "dismissed", "expired"] as const;
 export type Status = (typeof STATUSES)[number];
-export const STATUS_LABEL: Record<Status, string> = { new: "Novos", accepted: "Aceitos", dismissed: "Descartados" };
+export const STATUS_LABEL: Record<Status, string> =
+  { new: "Novos", needs_review: "Revisar", accepted: "Aceitos", dismissed: "Descartados", expired: "Expirados" };
 
 const blank = (v: unknown) => (v == null || (typeof v === "string" && !v.trim()) ? null : v);
 const nullable = <T extends z.ZodType>(s: T) => z.preprocess(blank, s.nullable());
@@ -64,8 +72,8 @@ export function dedupe(list: Candidate[]): (Candidate & { key: string })[] {
 /** O CRM só aceita quatro sinais; o tipo real segue no motivo. A plataforma do anúncio não é presumida. */
 export function toOpportunity(kind: Kind): { signal: OpportunitySignal; inbound: boolean; channel: Origin["channel"] } {
   if (kind === "public_purchase") return { signal: "public_request", inbound: false, channel: "manual" };
-  if (kind === "ad_lead") return { signal: "confirmed_interest", inbound: true, channel: "unknown" };
-  return { signal: "observed_participation", inbound: false, channel: kind === "exhibiting" ? "event" : "manual" };
+  if (kind === "ad_lead" || kind === "inbound") return { signal: "confirmed_interest", inbound: true, channel: "unknown" };
+  return { signal: "observed_participation", inbound: false, channel: kind === "exhibiting" || kind === "fair" ? "event" : "manual" };
 }
 
 export const quality = (score: number | null, hasEvidence: boolean) =>
@@ -76,7 +84,8 @@ export const reason = (s: { kind: Kind; description: string; occurs_on: string |
   `${KIND_LABEL[s.kind]}${s.occurs_on ? ` em ${s.occurs_on.split("-").reverse().join("/")}` : ""} (${s.source_url ?? s.source_name}): ${s.description}`.slice(0, 500);
 
 /** Tipos em que a data é a ocasião de uso do brinde. Em lead, compra pública e outros ela pode ser outra coisa. */
-const OCCASIONS: Kind[] = ["exhibiting", "anniversary", "inauguration", "launch", "campaign"];
+const OCCASIONS: Kind[] = ["exhibiting", "anniversary", "inauguration", "launch", "campaign",
+  "fair", "sponsor", "organizer", "convention", "endomarketing", "enrollment", "university", "seasonal"];
 /** Data da ocasião que gera prazo de abordagem; passada ou de outro tipo não gera. */
 export const occasionDate = (kind: Kind, occursOn: string | null, today: string) =>
   occursOn && occursOn >= today && OCCASIONS.includes(kind) ? occursOn : null;

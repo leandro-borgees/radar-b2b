@@ -4,18 +4,34 @@ import { today } from "@/lib/format";
 import { adminClient } from "@/lib/supabase/admin";
 import { fetchAll } from "@/modules/reports/fetch";
 import { runTask, type AiDeps } from "./client";
-import { pickProvider } from "./provider";
+import { costMicros, pickModel, type Tier } from "./provider";
 import type { Product, TaskName } from "./tasks";
 
 /** workspaceId deve vir de requireContext. ai_usage só é gravável pelo servidor. */
-export function aiDeps(workspaceId: string): AiDeps {
-  const raw = process.env.OPENAI_MONTHLY_TOKEN_LIMIT, limit = Number(raw);
-  const ai = pickProvider(process.env);
+export function aiDeps(workspaceId: string, opts: { tier?: Tier; agent?: string; limit?: number | null } = {}): AiDeps {
+  const raw = process.env.OPENAI_MONTHLY_TOKEN_LIMIT, envLimit = Number(raw);
+  const fallback = raw && Number.isFinite(envLimit) && envLimit >= 0 ? envLimit : 200000;
+  // O limite da operação só pode reduzir o do servidor.
+  const limit = Math.min(fallback, opts.limit ?? fallback);
+  const ai = pickModel(process.env, opts.tier ?? "advanced");
   return {
     provider: ai?.provider, apiKey: ai?.apiKey, model: ai?.model,
     claude: ai?.provider === "anthropic" ? new Anthropic({ apiKey: ai.apiKey, timeout: 45_000, maxRetries: 0 }) : undefined,
-    limit: raw && Number.isFinite(limit) && limit >= 0 ? limit : 200000,
+    limit,
     fetch,
+    reserve: async (purpose, estimate) => {
+      const { data, error } = await adminClient().rpc("reserve_ai_tokens",
+        { p_ws: workspaceId, p_purpose: purpose, p_estimate: estimate, p_limit: limit });
+      if (error) throw new Error(error.message);
+      return data as string | null;
+    },
+    settle: async (id, tokens, usage) => {
+      const { error } = await adminClient().from("ai_usage").update({
+        tokens, agent: opts.agent ?? null, provider: ai?.provider, model: ai?.model,
+        cost_micros: ai ? costMicros(ai.model, usage.input, usage.output) : null,
+      }).eq("workspace_id", workspaceId).eq("id", id);
+      if (error) throw new Error(error.message);
+    },
     used: async () => {
       const since = `${today().slice(0, 7)}-01T00:00:00-03:00`;
       const rows = await fetchAll<{ tokens: number }>((a, b) => adminClient().from("ai_usage").select("tokens")

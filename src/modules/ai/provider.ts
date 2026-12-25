@@ -1,6 +1,31 @@
 export type Provider = "anthropic" | "openai";
 type Env = Record<string, string | undefined>;
 export const CLAUDE_MODEL = "claude-opus-5-6";
+export const CLAUDE_STANDARD = "claude-sonnet-5-6";
+export const CLAUDE_ECONOMY = "claude-haiku-5-5";
+/** Tarefas simples vão para o modelo econômico; estratégia e análise complexa, para o mais capaz. */
+export type Tier = "economy" | "standard" | "advanced";
+
+/** Mesmo provedor de pickProvider, com o modelo do nível pedido. */
+export function pickModel(env: Env, tier: Tier) {
+  const ai = pickProvider(env);
+  if (!ai || tier === "advanced") return ai;
+  const model = ai.provider === "anthropic"
+    ? (tier === "economy" ? env.ANTHROPIC_MODEL_ECONOMY || CLAUDE_ECONOMY : env.ANTHROPIC_MODEL_STANDARD || CLAUDE_STANDARD)
+    // OpenAI: sem nomes presumidos; usa o configurado se não houver um econômico.
+    : (tier === "economy" && env.OPENAI_MODEL_ECONOMY) || ai.model;
+  return { ...ai, model };
+}
+
+/** Preço de lista em US$ por milhão de tokens (entrada, saída), conferido em 25/12/2026. Haiku é o piso publicado. */
+const PRICES: Record<string, [number, number]> = {
+  "claude-opus-5-6": [4, 20], "claude-sonnet-5-6": [2, 10], "claude-haiku-5-5": [0.1, 0.5],
+};
+/** Custo estimado em milionésimos de dólar; null se o preço do modelo não for conhecido. */
+export function costMicros(model: string, input: number, output: number) {
+  const price = PRICES[model];
+  return price ? Math.round(input * price[0] + output * price[1]) : null;
+}
 
 /**
  * Claude se houver chave; senão OpenAI; senão regras (null).

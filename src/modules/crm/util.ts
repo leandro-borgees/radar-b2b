@@ -6,10 +6,13 @@ export const PERMISSION_LABEL = {
   unknown: "Não informada", transactional: "Somente atendimento", marketing: "Marketing autorizado", opted_out: "Descadastrado",
 } as const;
 export type Permission = keyof typeof PERMISSION_LABEL;
-export const CHANNELS = ["google_ads", "instagram_ads", "site", "whatsapp", "event", "import", "manual", "unknown"] as const;
+export const CHANNELS = ["google_ads", "instagram_ads", "meta_ads", "site", "whatsapp", "email", "phone", "linkedin", "visit",
+  "event", "referral", "repurchase", "partnership", "tender", "marketplace", "import", "manual", "unknown"] as const;
 export const CHANNEL_LABEL: Record<(typeof CHANNELS)[number], string> = {
-  google_ads: "Google Ads", instagram_ads: "Instagram Ads", site: "Site", whatsapp: "WhatsApp",
-  event: "Evento", import: "Importação", manual: "Cadastro manual", unknown: "Desconhecida",
+  google_ads: "Google Ads", instagram_ads: "Instagram Ads", meta_ads: "Meta Ads", site: "Site", whatsapp: "WhatsApp",
+  email: "E-mail", phone: "Ligação", linkedin: "LinkedIn", visit: "Visita", event: "Evento", referral: "Indicação",
+  repurchase: "Recompra", partnership: "Parceria", tender: "Compra pública", marketplace: "Diretório/marketplace",
+  import: "Importação", manual: "Cadastro manual", unknown: "Desconhecida",
 };
 /** moveStage localiza a etapa de qualificação por este nome. */
 export const LOCKED_STAGE = "Qualificada";
