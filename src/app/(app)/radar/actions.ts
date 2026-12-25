@@ -5,6 +5,7 @@ import { requireContext } from "@/lib/auth";
 import { done, fail } from "@/lib/flash";
 import { COMMERCIAL, type Role } from "@/lib/roles";
 import { adminClient } from "@/lib/supabase/admin";
+import { APPROACH_MAX } from "@/modules/crm/approach";
 import { isProtected, upsertCompany } from "@/modules/crm/service";
 import { COLLECTABLE, runSource } from "@/modules/radar/collect";
 import { MAX_IMPORT, parseCsv, rowsToExhibitors } from "@/modules/radar/csv";
@@ -138,6 +139,22 @@ export async function saveEvent(form: FormData) {
   if (changed) await recalcDeadlines(s, { id: id!, starts_on: e.startsOn ?? null });
   revalidatePath(back);
   done(back, changed ? "Evento salvo e prazos recalculados." : "Evento salvo.");
+}
+
+export async function saveApproachText(form: FormData) {
+  const { supabase, workspace } = await requireContext(COMMERCIAL);
+  const id = uuid(form, "id");
+  if (!id) fail("/radar", "Evento não encontrado.");
+  const back = `/radar/eventos/${id}`;
+  // O textarea envia CRLF; normalize antes de contar. Sem text(), que cortaria o excesso em silêncio.
+  const message = String(form.get("approach_text") ?? "").replace(/\r\n/g, "\n").trim();
+  if (message.length > APPROACH_MAX) fail(back, `A mensagem passa de ${APPROACH_MAX} caracteres.`);
+  const { data, error } = await supabase.from("events").update({ approach_text: message || null })
+    .eq("workspace_id", workspace.id).eq("id", id!).select("id");
+  if (error || !data?.length) fail(back, "Não foi possível salvar a mensagem.");
+  revalidatePath(back);
+  revalidatePath("/vendas");
+  done(back, message ? "Mensagem salva." : "Mensagem padrão restaurada.");
 }
 
 export async function createFromParticipation(form: FormData) {

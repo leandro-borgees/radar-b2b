@@ -3,9 +3,10 @@ import { Badge, buttonCls, Card, Empty, Field, Flash, ghostCls, inputCls, PageHe
 import { requireContext } from "@/lib/auth";
 import { date } from "@/lib/format";
 import { COMMERCIAL } from "@/lib/roles";
+import { APPROACH_MAX, DEFAULT_APPROACH } from "@/modules/crm/approach";
 import { isStale } from "@/modules/radar/deadline";
 import { httpUrl } from "@/modules/radar/text";
-import { createFromParticipation, saveEvent } from "../../actions";
+import { createFromParticipation, saveApproachText, saveEvent } from "../../actions";
 import { LIST_LABEL, Tabs } from "../../parts";
 
 const SIZE = 20;
@@ -44,6 +45,19 @@ export default async function Page({ params, searchParams }: {
         <SafeLink url={e.url} label="Página do evento" />
       </p>
       <p className="mb-4 text-sm text-stone-600">Ausência de uma empresa na lista não significa que ela não vá participar.</p>
+      <div id="abordagem" className="mb-4">
+        <Card title="Mensagem de abordagem">
+          <form action={saveApproachText} className="space-y-3">
+            <input type="hidden" name="id" value={e.id} />
+            <Field label="Texto usado na fila de contato para esta feira">
+              <textarea className={inputCls} name="approach_text" rows={5} maxLength={APPROACH_MAX}
+                defaultValue={e.approach_text ?? ""} placeholder={DEFAULT_APPROACH} />
+            </Field>
+            <p className="text-sm text-stone-600">Use {"{empresa}"}, {"{feira}"} e {"{minha_empresa}"}. Deixe em branco para usar o texto padrão: {DEFAULT_APPROACH}</p>
+            <button className={buttonCls}>Salvar mensagem</button>
+          </form>
+        </Card>
+      </div>
       <Card title="Empresas">
         <form className="mb-3 flex gap-2">
           <input className={inputCls} name="q" defaultValue={query.q} placeholder="Buscar empresa" aria-label="Buscar empresa" />

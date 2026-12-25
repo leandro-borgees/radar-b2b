@@ -3,7 +3,7 @@ export type QueueContact = { id: string; email: string | null; phone: string | n
 export type QueueRow = {
   id: string; company_id: string; owner_id: string | null; next_action_at: string | null;
   companies: { name: string; city: string | null; state: string | null; domain: string | null; contacts: QueueContact[] };
-  events: { name: string; starts_on: string | null } | null;
+  events: { id: string; name: string; starts_on: string | null; approach_text: string | null } | null;
 };
 export type Filter = { contact: "com" | "sem" | "todos"; owner: "todas" | "minhas" | "sem" };
 

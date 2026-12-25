@@ -5,7 +5,7 @@ const row = (id: string, o: Partial<QueueRow> & { phone?: string; starts?: strin
   id, company_id: id, owner_id: null, next_action_at: null,
   companies: { name: id, city: null, state: null, domain: null, contacts: o.phone
     ? [{ id: "c", phone: o.phone, email: null, whatsapp_permission: o.optedOut ? "opted_out" : "unknown" }] : [] },
-  events: { name: "Feira", starts_on: o.starts ?? "2027-06-01" }, ...o,
+  events: { id: "e", name: "Feira", starts_on: o.starts ?? "2027-06-01", approach_text: null }, ...o,
 });
 const now = new Date("2027-01-01T12:00:00Z");
 const ids = (rows: QueueRow[], contact: "com" | "sem" | "todos" = "todos") => buildQueue(rows, { contact, owner: "todas" }, "u", now).map((r) => r.id);

@@ -2,12 +2,14 @@ import Link from "next/link";
 import { Badge, buttonCls, Empty, Flash, ghostCls, inputCls, PageHeader, Pagination } from "@/components/ui";
 import { requireContext } from "@/lib/auth";
 import { COMMERCIAL } from "@/lib/roles";
+import { renderApproach } from "@/modules/crm/approach";
 import { buildQueue, reachable, type Filter, type QueueRow } from "@/modules/crm/queue";
 import { commercialMembers } from "@/modules/crm/server";
 import { ensureStages } from "@/modules/crm/service";
 import { pageNumber, waLink } from "@/modules/crm/util";
 import { fetchAll } from "@/modules/reports/fetch";
 import { assign, discardContact, registerResult } from "./actions";
+import { CopyButton } from "./copy-button";
 
 const SIZE = 25;
 
@@ -20,7 +22,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<Rec
   };
   const open = (await ensureStages(supabase, workspace.id)).filter((s) => s.kind === "open").map((s) => s.id);
   const rows = await fetchAll<QueueRow>((a, b) => supabase.from("opportunities")
-    .select("id,company_id,owner_id,next_action_at,companies!inner(name,city,state,domain,contacts(id,email,phone,whatsapp_permission)),events(name,starts_on)")
+    .select("id,company_id,owner_id,next_action_at,companies!inner(name,city,state,domain,contacts(id,email,phone,whatsapp_permission)),events(id,name,starts_on,approach_text)")
     .eq("workspace_id", workspace.id).eq("needs_triage", false).in("stage_id", open).order("id").range(a, b));
   const queue = buildQueue(rows, filter, user.id);
   const page = pageNumber(sp.p), list = queue.slice((page - 1) * SIZE, page * SIZE);
@@ -53,7 +55,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<Rec
           </form>
           <ul className="space-y-2">{list.map((r) => {
             const c = reachable(r), company = r.companies;
-            const text = `Olá! Sou da ${workspace.name}. Vi que a ${company.name} participa da ${r.events?.name ?? "feira do setor"}. Fazemos brindes personalizados para eventos. Posso enviar algumas opções?`;
+            const text = renderApproach(r.events?.approach_text, { company: company.name, event: r.events?.name, workspace: workspace.name });
             const owner = members.find((m) => m.userId === r.owner_id)?.email;
             return (
               <li key={r.id} className="rounded-lg border border-stone-200 bg-white p-3 text-sm">
@@ -74,6 +76,10 @@ export default async function Page({ searchParams }: { searchParams: Promise<Rec
                     </form>
                   </div>
                 ) : <p className="mt-2 text-stone-600">Sem contato. {company.domain && <a className="underline" href={`https://${company.domain}`} target="_blank" rel="noreferrer">Abrir o site</a>}</p>}
+                <div className="mt-2 flex flex-wrap items-center gap-3">
+                  <CopyButton text={text} />
+                  {r.events && <Link className="text-stone-500 underline" href={`/radar/eventos/${r.events.id}#abordagem`}>Editar mensagem da feira</Link>}
+                </div>
                 <form action={registerResult} className="mt-2 flex flex-wrap gap-2">
                   <input type="hidden" name="back" value={back} /><input type="hidden" name="id" value={r.id} />
                   <button className={buttonCls} name="result" value="interested">Falei: há interesse</button>

@@ -98,3 +98,65 @@ Para uma empresa isolada, use `/radar/pesquisa` com o link da evidência.
 - Completude: listas de expositores crescem até a feira.
 - Fontes de calendário em RSS, iCal ou JSON (para cadastrar eventos sem expositores): não encontrei nenhuma nas poucas tentativas feitas. O tipo "Lista pública (HTML)" lê só expositores, não calendários.
 - Termos da RX (Feicon e outras) e de outros organizadores não listados.
+
+## Segunda rodada: feiras de 2027 (25/12/2026)
+
+Mesmas regras: sem login, sem contornar bloqueios, sem gravar no banco. As configurações abaixo foram testadas com `parseSource` sobre a página baixada. "Termos não encontrados" não é permissão: a decisão (ou o pedido de autorização) é sua. A coleta automática também exige preencher "Link dos termos"; sem uma página de termos ou uma autorização, deixe a fonte desligada. Verificamos só o rótulo da edição na página, não comparamos com a edição anterior (salvo onde indicado).
+
+### Candidatas
+
+| Feira | Data e cidade | Lista | Itens | Termos | Ressalvas |
+|---|---|---|---|---|---|
+| Intermach 2027 (metalmecânica) | 13-16/07, Joinville/SC | [lista](https://intermach.com.br/lista-de-expositores/) | 139, todos com estande | não encontrados (nenhum link no site; organizadora Messe Brasil só tem política de aplicativos) | robots.txt com Content-Signal (ver abaixo) |
+| Metalurgia 2027 (fundição) | 21-24/09, Joinville/SC | [lista](https://metalurgia.com.br/lista-expositores/) | 99 | não encontrados | robots.txt com Content-Signal |
+| Tecnotêxtil Brasil 2027 (têxtil) | 27-30/04, Americana/SP (data de agregadores, confirmar) | [página](https://tecnotextilbrasil.com.br/quero-visitar/) | 90 (89 distintos) | não encontrados | título "Expositores Confirmados - 2027"; inclui entidades |
+| Expo Construção Offsite 2027 (construção) | 15-18/06, São Paulo (data de agregadores, confirmar) | [lista 2027](https://www.expoconstrucaooffsite.com.br/expositoresconfirmados2027) | 15 | não encontrados | `/expositoresconfirmados` (sem 2027) é a lista de 2026: não usar |
+
+Indício de que as listas são novas (não é prova): os arquivos de logotipo têm data de envio de 2026/07 a 2026/12 (Intermach) e 2026/10 a 2026/12 (Metalurgia).
+
+Termos de Tecnotêxtil e Offsite: não encontrados no site da feira. No da organizadora da Tecnotêxtil (FCEM), a [página de expositor](https://conteudo.fcem.com.br/seja-expositor-tecnotextil-brasil-2027) não traz termos e `fcem.com.br` respondeu com erro 500. Na Offsite, o site da organizadora não foi localizado (um endereço presumido não respondeu) e a página inicial da feira passa do limite de tamanho do coletor, então não foi lida.
+
+Content-Signal (Intermach e Metalurgia, Messe Brasil): o robots.txt libera `User-agent: *` com `search=yes,ai-train=no,use=reference`, declara reserva de direitos sobre as restrições e bloqueia robôs de IA (ClaudeBot, anthropic-ai, GPTBot, entre outros). O agente do Radar (RadarB2B) não está bloqueado. A política de privacidade de aplicativos da Messe Brasil não trata de coleta. Peça autorização a feiras@messebrasil.com.br antes de ligar. Esta pesquisa foi feita por um assistente de IA (Claude) usando o identificador do Radar; o bloqueio a robôs da Anthropic só foi visto depois da leitura das páginas.
+
+```json
+{"event":{"name":"Intermach 2027","city":"Joinville","state":"SC","startsOn":"2027-07-13","endsOn":"2027-07-16","url":"https://intermach.com.br/lista-de-expositores/"},"selectors":{"item":"a.edx-exhibitor-card","name":".edx-exhibitor-card-title","booth":".edx-exhibitor-card-booth"}}
+```
+```json
+{"event":{"name":"Metalurgia 2027","city":"Joinville","state":"SC","startsOn":"2027-09-21","endsOn":"2027-09-24","url":"https://metalurgia.com.br/lista-expositores/"},"selectors":{"item":"li.lx-c","name":".lx-c__n","link":"a.lx-c__a"}}
+```
+Tecnotêxtil (URL da fonte: `https://tecnotextilbrasil.com.br/quero-visitar/`; acrescente `startsOn`/`endsOn` depois de confirmar):
+```json
+{"event":{"name":"Tecnotêxtil Brasil 2027","city":"Americana","state":"SP"},"selectors":{"item":"h4.mkd-title-holder","name":".mkd-tab-title-inner"}}
+```
+Offsite (a classe `comp-mt06p27p` é gerada pelo Wix e pode mudar):
+```json
+{"event":{"name":"Expo Construção Offsite 2027","city":"São Paulo","state":"SP"},"selectors":{"item":"div.comp-mt06p27p","name":"p.font_8"}}
+```
+
+### Somente com autorização escrita
+
+**Expo Incêndio 2027** (12-14/05, São Paulo; [lista](https://expoincendio.com.br/lista-de-expositores/), 41 empresas). Os [termos](https://expoincendio.com.br/termos-de-uso/) não falam de robôs, mas dizem sobre o conteúdo do site: "É proibida a reprodução para fins comerciais sem autorização prévia por escrito."
+```json
+{"event":{"name":"Expo Incêndio 2027","city":"São Paulo","state":"SP","startsOn":"2027-05-12","endsOn":"2027-05-14","url":"https://expoincendio.com.br/lista-de-expositores/"},"selectors":{"item":"div.jet-listing-grid__item","name":"h2.elementor-heading-title","link":"a"}}
+```
+
+### Reconferidas
+
+Configurações da primeira rodada seguem válidas; nenhuma página de termos foi encontrada; as três seguem como "pedir autorização". O manual do expositor da Expomeat (PDF) não foi lido.
+- **Expomeat** (23-25/03, São Paulo): 156 itens, 156 com estande. A política de privacidade não trata de coleta.
+- **Expocine** (28/09-01/10, São Paulo): 20 empresas. `/termos-de-uso/` dá 404.
+- **Expo Empreendedor** (9-10/07, São Paulo): 44 itens (2026 tem 182), com patrocinadores e apoiadores.
+
+### Descartadas
+
+- **Bett Brasil** (4-7/05, São Paulo): os [termos da Hyve](https://hyve.group/terms-of-use/) dizem "You may not obtain or attempt to obtain any materials or information through any means not intentionally made available" e proíbem reprodução sem permissão (a política de privacidade no site da Bett aponta para esses termos).
+- **Abrin** (brinquedos): os [termos da Francal](https://francal.com.br/termos-de-uso/), organizadora, vedam "usar os materiais para qualquer finalidade comercial" (o texto cita o site da Francal; o site da Abrin só tem privacidade). A página entrega só 20 linhas por vez, de 155.
+- **Escolar Office Brasil** (01-04/08, São Paulo): mesmos termos, e a lista publicada é a de 2026.
+- **MundoGEO Connect / DroneShow** (15-17/06, São Paulo): os [termos](https://mundogeo.com/termos-condicoes/) proíbem a "reprodução parcial ou total do conteúdo".
+- **Feira EBS** (21-22/07, São Paulo): a lista é da última edição (2026).
+- **Fenasan**: a lista publicada indica a edição de outubro de 2026.
+- **Interplast**: a lista é a de 2026.
+- **ExpoCannabis**: a página de expositores é a de 2026.
+- **Show Rural Coopavel**: robots.txt responde 403; o coletor não acessa.
+
+Busca não exaustiva. Ficaram sem verificar: FIMMA (erro 500 em um endereço presumido), Fiema Brasil e Expominério.
