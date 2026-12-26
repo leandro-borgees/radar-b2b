@@ -15,7 +15,7 @@ export type Secret = { refresh_token?: string; access_token?: string; expires_at
 /** Só com cliente service_role: connection_secrets não tem política de RLS. */
 export async function saveSecret(admin: SupabaseClient, connectionId: string, secret: Secret) {
   const { error } = await admin.from("connection_secrets").upsert(
-    { connection_id: connectionId, ciphertext: encrypt(JSON.stringify(secret)), updated_at: new Date().toISOString() });
+    { connection_id: connectionId, ciphertext: encrypt(JSON.stringify(secret)), updated_at: new Date().toISOString() }, { onConflict: "connection_id" });
   if (error) throw new Error(error.message);
 }
 

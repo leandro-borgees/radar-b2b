@@ -55,6 +55,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<Que
   return (
     <>
       <PageHeader title="Carteira e pós-venda" hint="Sugestões com base em pedidos e perdas registrados. Nada é enviado por esta tela.">
+        <Link className={ghostCls} href="/carteira/feedback">Reputação e feedback</Link>
         <form action={refresh}><button className={buttonCls}>Atualizar sugestões</button></form>
       </PageHeader>
       <Flash params={params} />

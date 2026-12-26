@@ -7,7 +7,7 @@ import { createBrief } from "./actions";
 
 const ROLES = ["owner", "commercial_manager", "media", "sales"] as const;
 const SIZE = 20;
-type Params = { ok?: string; erro?: string; p?: string; produto?: string; campanha?: string; tipo?: string; status?: string };
+type Params = { ok?: string; erro?: string; p?: string; produto?: string; campanha?: string; tipo?: string; status?: string; q?: string };
 type Named = { id: string; name: string };
 
 export default async function Studio({ searchParams }: { searchParams: Promise<Params> }) {
@@ -17,6 +17,7 @@ export default async function Studio({ searchParams }: { searchParams: Promise<P
   const product = uuid(params.produto), campaign = uuid(params.campanha);
   const kind = params.tipo && params.tipo in KINDS ? params.tipo : "";
   const status = params.status && params.status in STATUS ? params.status : "";
+  const q = (params.q ?? "").trim().slice(0, 80);
   const page = Math.max(1, Number(params.p) || 1);
 
   const [products, campaigns, briefs] = await Promise.all([
@@ -33,16 +34,20 @@ export default async function Studio({ searchParams }: { searchParams: Promise<P
   if (kind) query = query.eq("kind", kind === "partner" ? "catalog" : kind);
   if (kind === "partner") query = query.eq("refs->>partner", "true");
   if (status) query = query.eq("status", status);
+  if (q) query = query.ilike("body", `%${q.replace(/[\\%_]/g, "\\$&")}%`);
   const assets = await query.order("created_at", { ascending: false }).range((page - 1) * SIZE, page * SIZE);
   const error = assets.error ?? briefs.error ?? products.error;
   const rows = (assets.data ?? []) as AssetRow[];
   const names = new Map(briefList.map((b) => [b.id, b.name]));
-  const base = `/estudio?${new URLSearchParams(Object.entries({ produto: product, campanha: campaign, tipo: kind, status }).filter(([, v]) => v))}`;
+  const base = `/estudio?${new URLSearchParams(Object.entries({ produto: product, campanha: campaign, tipo: kind, status, q }).filter(([, v]) => v))}`;
   const options = (list: Named[]) => list.map((o) => <option key={o.id} value={o.id}>{o.name}</option>);
 
   return (
     <>
-      <PageHeader title="Estúdio criativo" hint="Briefings, materiais, revisão e exportação. Nada é publicado automaticamente." />
+      <PageHeader title="Estúdio criativo" hint="Briefings, materiais, revisão e exportação. Nada é publicado automaticamente.">
+        <Link className={ghostCls} href="/estudio/calendario">Calendário editorial</Link>
+        <Link className={ghostCls} href="/estudio/marca">Perfil de marca</Link>
+      </PageHeader>
       <Flash params={params} />
       {error && <p role="alert" className="mb-4 rounded-md bg-red-50 p-3 text-sm text-red-900">Não foi possível carregar os dados.</p>}
       <p className="mb-4 text-sm text-stone-600"><Badge tone="warn">Vídeo: não conectado</Badge> Para vídeo, gere um roteiro/storyboard a partir de um briefing.</p>
@@ -68,7 +73,8 @@ export default async function Studio({ searchParams }: { searchParams: Promise<P
       ) : <Empty>Nenhum briefing ainda.</Empty>}
 
       <h2 className="mb-2 mt-6 font-medium">Biblioteca</h2>
-      <form className="mb-3 grid gap-2 sm:grid-cols-5">
+      <form className="mb-3 grid gap-2 sm:grid-cols-3">
+        <input aria-label="Buscar no texto" name="q" defaultValue={q} placeholder="Buscar no texto" className={inputCls} />
         <select aria-label="Produto" name="produto" defaultValue={product} className={inputCls}><option value="">Todos os produtos</option>{options((products.data ?? []) as Named[])}</select>
         <select aria-label="Campanha" name="campanha" defaultValue={campaign} className={inputCls}><option value="">Todas as campanhas</option>{options((campaigns.data ?? []) as Named[])}</select>
         <select aria-label="Tipo" name="tipo" defaultValue={kind} className={inputCls}><option value="">Todos os tipos</option>{Object.entries(KINDS).filter(([k]) => k !== "video").map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select>

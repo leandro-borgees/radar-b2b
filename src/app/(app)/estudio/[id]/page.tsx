@@ -3,9 +3,12 @@ import { notFound } from "next/navigation";
 import { Badge, buttonCls, Card, Flash, ghostCls, inputCls, PageHeader } from "@/components/ui";
 import { requireContext } from "@/lib/auth";
 import { adminClient } from "@/lib/supabase/admin";
+import { access } from "@/modules/reports/data";
 import { KINDS, kindOf, STATUS, type Refs } from "@/modules/studio/rules";
 import { loadAsset, pieceMetrics } from "@/modules/studio/service";
 import { changeStatus, saveVersion } from "../actions";
+import { cancelScheduleAction, publishedAction, scheduleAction } from "../agencia-actions";
+import { loadPublications, PUBLISH_CHANNELS, publicationLabel, results } from "@/modules/marketing/publications";
 
 const ROLES = ["owner", "commercial_manager", "media", "sales"] as const;
 const money = (cents: number) => (cents / 100).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
@@ -17,6 +20,10 @@ export default async function AssetPage({ params, searchParams }: { params: Prom
   const a = await loadAsset(supabase, workspace.id, id);
   if (!a) notFound();
   const refs = a.refs as Refs;
+  const publications = await loadPublications(supabase, workspace.id, id);
+  // Mesma regra dos relatórios: funil e receita só para quem já os vê.
+  const can = access(role);
+  const outcome = can.pipeline ? await results(adminClient(), workspace.id, publications.rows) : null;
   const metrics = await pieceMetrics(supabase, workspace.id, id);
   // O RLS já decidiu que o usuário vê a peça; o servidor só então assina a URL.
   const image = a.storage_path ? (await adminClient().storage.from("private-files").createSignedUrl(a.storage_path, 300)).data?.signedUrl : null;
@@ -69,10 +76,52 @@ export default async function AssetPage({ params, searchParams }: { params: Prom
       </Card>
       <div className="mt-3 flex flex-wrap gap-2">
         {(a.status === "draft" || a.status === "rejected") && move("in_review", "Enviar para revisão", buttonCls)}
-        {a.status === "in_review" && approver && move("approved", "Aprovar", buttonCls)}
+        {a.status === "in_review" && approver && (
+          <form action={changeStatus} className="flex flex-wrap items-center gap-2">
+            <input type="hidden" name="id" value={id} /><input type="hidden" name="to" value="approved" />
+            <label className="flex items-center gap-2 text-sm"><input type="checkbox" name="checked" required /> Conferi marca, direitos e chamada para ação</label>
+            <button className={buttonCls}>Aprovar</button>
+          </form>
+        )}
         {a.status === "in_review" && approver && move("rejected", "Recusar")}
         {(a.status === "approved" || a.status === "exported") && <a className={buttonCls} href={`/estudio/${id}/exportar`}>Exportar</a>}
       </div>
+      {publications.available && (publications.rows.length > 0 || a.status === "approved" || a.status === "exported") && (
+        <div className="mt-4">
+          <Card title="Agendamento e publicação manual">
+            <p className="mb-2 text-sm text-stone-600">Não há conexão para publicar por API: no horário, exporte, publique na sua conta e registre o endereço.</p>
+            {publications.rows.map((p) => {
+              const r = outcome?.get(p.id);
+              const fields = <><input type="hidden" name="id" value={p.id} /><input type="hidden" name="asset_id" value={id} /></>;
+              return (
+                <div key={p.id} className="mb-3 grid gap-2 border-b pb-3 text-sm">
+                  <p>{PUBLISH_CHANNELS[p.channel]?.label ?? p.channel} · {new Date(p.scheduled_at).toLocaleString("pt-BR", { timeZone: workspace.timezone })} · <Badge>{publicationLabel(p)}</Badge></p>
+                  {p.tracked_url && <p className="break-all">Link com UTM: {p.tracked_url}</p>}
+                  <p>{!outcome ? "Seu papel não vê o funil: resultados não são exibidos." : r
+                    ? `Pelo link: ${r.leads} pedido(s) no site, ${r.opportunities} oportunidade(s), ${r.orders} pedido(s) válido(s)${can.finance ? `, ${money(r.revenueCents)}` : ""}.`
+                    : "Sem link rastreável: resultado sem dados."}</p>
+                  {p.status === "scheduled" && approver && (
+                    <div className="flex flex-wrap gap-2">
+                      <form action={publishedAction} className="flex flex-wrap gap-2">{fields}<input aria-label="Endereço da publicação" name="url" type="url" required placeholder="https://…" className={inputCls} /><button className={ghostCls}>Registrar publicação manual</button></form>
+                      <form action={cancelScheduleAction} className="flex flex-wrap gap-2">{fields}<input aria-label="Motivo do cancelamento" name="reason" placeholder="Motivo" className={inputCls} /><button className={ghostCls}>Cancelar</button></form>
+                    </div>
+                  )}
+                  {p.published_url && <a className="underline" href={p.published_url} rel="noreferrer noopener" target="_blank">Ver publicação informada</a>}
+                </div>
+              );
+            })}
+            {approver && (a.status === "approved" || a.status === "exported") && (
+              <form action={scheduleAction} className="grid gap-2 sm:grid-cols-4">
+                <input type="hidden" name="asset_id" value={id} />
+                <select aria-label="Canal" name="channel" className={inputCls}>{Object.entries(PUBLISH_CHANNELS).map(([k, c]) => <option key={k} value={k}>{c.label}</option>)}</select>
+                <input aria-label="Data e hora" name="at" type="datetime-local" required className={inputCls} />
+                <input aria-label="Página de destino" name="url" type="url" placeholder="Página de destino (para medir)" className={inputCls} />
+                <button className={ghostCls}>Agendar</button>
+              </form>
+            )}
+          </Card>
+        </div>
+      )}
       <div className="mt-4 grid gap-4 md:grid-cols-2">
         <Card title="Histórico">
           <dl className="text-sm">{history.map(([k, v]) => <div key={k}><dt className="inline text-stone-600">{k}: </dt><dd className="inline break-all">{v ?? "não informado"}</dd></div>)}</dl>

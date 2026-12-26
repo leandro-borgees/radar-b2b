@@ -7,7 +7,7 @@ import { GAPS, gaps, IMPORT_HEADER, type Gap } from "@/modules/kits/enrich";
 import { PAGE_SIZE, pageOf } from "@/modules/sales/db";
 import { ImportForm } from "./import-form";
 
-export default async function Pending({ searchParams }: { searchParams: Promise<{ q?: string; falta?: string; p?: string; ok?: string; erro?: string }> }) {
+export default async function Pending({ searchParams }: { searchParams: Promise<{ q?: string; falta?: string; p?: string; ok?: string; erro?: string; drive?: string }> }) {
   const { supabase, workspace, role } = await requireContext(COMMERCIAL);
   const sp = await searchParams;
   const page = pageOf(sp.p);
@@ -27,7 +27,7 @@ export default async function Pending({ searchParams }: { searchParams: Promise<
           <Card title="Importar dados (CSV ou XLSX)">
             <p className="mb-2 text-sm text-stone-600">Atualiza produtos existentes pelo código. Célula vazia não altera nada. Faixas no formato 50:12,00; 100:10,50.{" "}
               <a className="underline" download="modelo-catalogo.csv" href={`data:text/csv;charset=utf-8,${encodeURIComponent(IMPORT_HEADER)}`}>Baixar modelo</a></p>
-            <ImportForm />
+            <ImportForm driveItem={sp.drive} />
           </Card>
         </div>
       )}

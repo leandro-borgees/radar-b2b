@@ -4,6 +4,7 @@
  * Nada aqui roda sozinho: a retenção só lista candidatos para revisão.
  * Exige cliente service_role; workspaceId resolvido no servidor.
  */
+import { revoke as revokeMeeting } from "@/modules/meetings/service";
 import { anonymizeLandingEvents } from "@/modules/site/landing";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { phoneE164 } from "@/lib/format";
@@ -11,11 +12,13 @@ import { hasSuppression, suppress, suppressionValues } from "@/modules/contacts/
 import { DECLINED } from "@/modules/sales/proposal-public";
 import { chunks, fetchAll } from "@/modules/reports/fetch";
 import { removeAttachments } from "./retention";
+import { removeContent } from "@/modules/reputation/service";
 
 export const ANONYMOUS = "Titular anonimizado";
 export const REMOVED = "[removido]";
 /** O que a anonimização não alcança: precisa de revisão manual quando o pedido exigir. */
 export const NOT_COVERED = [
+  "Reuniões sem vínculo com o contato ou com uma oportunidade dele que citem a pessoa: revise em Reuniões.",
   "Artes, mockups e o conteúdo dos arquivos anexados (anexos só são apagados se você marcar a opção)",
   "Apelidos não informados no pedido e grafias diferentes (erros, sem acento)",
   "Primeiro nome ou apelido em registros sem ligação com o titular",
@@ -68,7 +71,21 @@ async function linked(db: SupabaseClient, ws: string, c: Contact) {
   const quoteIds = quotes.map((q) => q.id as string);
   const quoteVersions = await by("quote_versions", "quote_id", quoteIds);
 
+  // Feedback (0040): vinculado, ou sem vínculo mas com o nome completo ou o e-mail do titular como autor.
+  let feedback: Row[] = [], feedbackReplies: Row[] = [];
+  if (await hasTable(db, "feedback_items")) {
+    const namesakes = await by("contacts", "name", [c.name]);
+    const authors = [c.email, namesakes.some((x) => x.id !== c.id) || c.name === ANONYMOUS ? null : c.name].filter((v): v is string => !!v);
+    const byAuthor = (await Promise.all(authors.map((a) => fetchAll<Row>((from, to) => db.from("feedback_items").select("*")
+      .eq("workspace_id", ws).ilike("author_label", a.replace(/[\\%_]/g, "\\$&")).order("id").range(from, to))))).flat();
+    // Registro vinculado a outro contato não é do titular, mesmo no pedido dele.
+    feedback = merge(await by("feedback_items", "contact_id", [c.id]),
+      merge(await by("feedback_items", "opportunity_id", oppIds), byAuthor).filter((f) => !f.contact_id));
+    feedbackReplies = await by("feedback_replies", "feedback_id", feedback.map((f) => f.id as string));
+  }
+
   return {
+    feedback, feedbackReplies,
     opportunities, conversations, quoteRequests, attachments, sharedPhone: shared, quotes,
     proposalDecisions: await by("proposal_decisions", "quote_version_id", quoteVersions.map((v) => v.id as string)),
     artDecisions: (await by("art_versions", "quote_id", quoteIds)).filter((a) => a.decided_by_name || a.comment || a.token_hash),
@@ -86,6 +103,12 @@ async function linked(db: SupabaseClient, ws: string, c: Contact) {
     // Capturas de materiais (0037), sem o hash do link.
     materialDownloads: (await hasTable(db, "material_downloads") ? await by("material_downloads", "contact_id", [c.id]) : [])
       .map((r): Row => ({ ...r, token_hash: undefined })),
+    // Reuniões e itens lidos das contas Google (0039).
+    ...(await hasTable(db, "meetings")
+      // Pelo vínculo direto e pelas oportunidades da pessoa.
+      ? { meetings: [...new Map([...await by("meetings", "contact_id", [c.id]), ...await by("meetings", "opportunity_id", oppIds)]
+          .map((m) => [m.id, m])).values()], connectorItems: await connectorItemsOf(db, ws, c) }
+      : { meetings: [] as Row[], connectorItems: [] as Row[] }),
     // Memória da empresa e recomendações de kit (0036). Sem as tabelas, não há o que tratar.
     ...(await hasTable(db, "company_memory")
       ? { companyMemory: await by("company_memory", "contact_id", [c.id]),
@@ -108,6 +131,21 @@ function isSubject(typed: unknown, name: string, aliases: string[]) {
   const own = new Set([name, ...aliases].flatMap(tokens));
   const parts = typeof typed === "string" ? tokens(typed) : [];
   return parts.length > 0 && parts.every((p) => own.has(p));
+}
+
+/** Itens do Gmail, Drive e Agenda ligados à pessoa pelo vínculo ou pelo endereço. */
+async function connectorItemsOf(db: SupabaseClient, ws: string, c: Contact) {
+  const found = new Map<unknown, Row>();
+  const add = (rows: Row[]) => rows.forEach((r) => found.set(r.id, r));
+  add(ok<Row[]>(await db.from("connector_items").select("*").eq("workspace_id", ws).eq("contact_id", c.id).limit(1000)));
+  const email = c.email?.toLowerCase();
+  if (email) {
+    const like = ok<Row[]>(await db.from("connector_items").select("*").eq("workspace_id", ws)
+      .ilike("emails", `%${email.replace(/[\\%_]/g, "\\$&")}%`).limit(1000));
+    // "ana@x" também casa "mariana@x": vale só o endereço exato.
+    add(like.filter((r) => String(r.emails).split(" ").includes(email)));
+  }
+  return [...found.values()];
 }
 
 export async function exportSubject(db: SupabaseClient, ws: string, contactId: string) {
@@ -245,6 +283,14 @@ export async function anonymizeSubject(
       origin: { channel: (m.origin as { channel?: string } | null)?.channel ?? "unknown" },
     });
   }
+  // Reuniões: mesma revogação da tela (texto, áudio e memória). Dos itens do Google fica só o identificador.
+  for (const m of d.meetings) {
+    await revokeMeeting(db, ws, String(m.id));
+    await patch("meetings", [m.id], { title: REMOVED, purpose: REMOVED });
+  }
+  await patch("connector_items", ids(d.connectorItems), {
+    erased_at: new Date().toISOString(), title: REMOVED, data: {}, emails: "", company_id: null, contact_id: null, opportunity_id: null,
+  });
   // Links em aberto não valem mais.
   const now = new Date().toISOString();
   await patch("proposal_links", ids(d.proposalLinks.filter((l) => !l.revoked_at)), { revoked_at: now });
@@ -254,6 +300,7 @@ export async function anonymizeSubject(
     for (const part of chunks(ids(d.companyMemory) as string[])) ok(await db.from("company_memory").delete().eq("workspace_id", ws).in("id", part));
   }
   await patch("kit_recommendations", ids(d.kitRecommendations), { brief: {} });
+  await removeContent(db, ws, ids(d.feedback) as string[]);
   // Antes de apagar o contato: se falhar aqui, ele ainda identifica o que falta.
   await scrubMentions(db, ws, c, d.sharedPhone);
   if (c.company_id) ok(await db.from("reactivation_drafts").delete().eq("workspace_id", ws).eq("company_id", c.company_id));
@@ -341,6 +388,11 @@ async function scrubMentions(db: SupabaseClient, ws: string, c: Contact, sharedP
   if (await hasTable(db, "company_memory")) {
     for (const column of ["key", "value", "source_url"]) await rewrite("company_memory", column);
     await rewrite("kit_recommendations", "brief");
+  }
+  // Feedback (0040): registros de outras pessoas podem citar o titular.
+  if (await hasTable(db, "feedback_items")) {
+    for (const column of ["author_label", "body", "resolution_note", "lesson", "testimonial_consent_note"]) await rewrite("feedback_items", column);
+    await rewrite("feedback_replies", "body");
   }
   // Fila: só o que já terminou.
   const jobs = await find("jobs", ["status", "payload", "last_error"], (r) => !["done", "failed", "cancelled"].includes(String(r.status)));

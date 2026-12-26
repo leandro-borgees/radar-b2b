@@ -7,7 +7,7 @@ import { imageConfig } from "@/modules/studio/image";
 import { bucketProblem, estimatedUsd, VIDEO_DURATIONS, VIDEO_FORMATS, videoConfig, type VideoState } from "@/modules/studio/video";
 import { FORMATS, KINDS, kindOf, STATUS, TEXT_KINDS } from "@/modules/studio/rules";
 import { ASSET_COLS, loadBrief, loadFacts, type AssetRow } from "@/modules/studio/service";
-import { askImage, askVideo, createPiece, runImage, runVideo } from "../../actions";
+import { askImage, askVideo, createPiece, createSet, runImage, runVideo } from "../../actions";
 
 const ROLES = ["owner", "commercial_manager", "media", "sales"] as const;
 type Approval = { id: string; status: string; content: { briefId?: string; format?: string; prompt?: string; duration?: number }; expires_at: string };
@@ -56,6 +56,18 @@ export default async function BriefPage({ params, searchParams }: { params: Prom
         <p className="text-sm">Ocasião: {brief.occasion ?? "não informado"}</p>
         <p className="text-sm">Produto: {facts?.name ?? "não informado"}</p>
       </Card>
+
+      <div className="mt-4">
+        <Card title="Conjunto de peças">
+          <form action={createSet} className="flex flex-wrap items-center gap-3 text-sm">
+            <input type="hidden" name="brief_id" value={id} />
+            {(["post", "carousel", "script", "email", "ad_text", "landing"] as const).map((k) => (
+              <label key={k} className="flex items-center gap-1"><input type="checkbox" name="kinds" value={k} defaultChecked={k === "post" || k === "email"} /> {KINDS[k]}</label>
+            ))}
+            <button className={ghostCls}>Criar rascunhos por regras</button>
+          </form>
+        </Card>
+      </div>
 
       <div className="mt-4 grid gap-4 md:grid-cols-2">
         <Card title="Criar material">

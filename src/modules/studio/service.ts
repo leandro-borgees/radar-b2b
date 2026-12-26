@@ -1,6 +1,7 @@
 /** Briefings e materiais no banco. A IA entra por `write`, para o mesmo código servir tela, agente e teste. */
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { z } from "zod";
+import { brandGuidance, loadBrand, restrictedTerms } from "@/modules/marketing/brand";
 import { promptGuidance } from "@/modules/learning/texts";
 import { COPY_SYSTEM, copyInput, dbKind, template, verify, type Brief, type Facts, type Finding, type Format, type TextKind } from "./rules";
 
@@ -63,20 +64,21 @@ export async function draftText(db: SupabaseClient, ws: string, briefId: string,
   if (!brief) throw new Error("Briefing não encontrado.");
   const facts = await loadFacts(db, ws, brief.product_id);
   const input = copyInput(kind, brief, facts);
-  const system = COPY_SYSTEM + await promptGuidance(db, ws, "copy");
+  const { brand } = await loadBrand(db, ws);
+  const system = COPY_SYSTEM + await promptGuidance(db, ws, "copy") + brandGuidance(brand, brief.channel);
   let ai = opts.write ? await opts.write(system, input).catch(() => ({ error: "Falha na IA" })) : { error: "IA não configurada" };
   let notice: string | null = "error" in ai ? ai.error : null;
   let rejected: Finding[] = [];
   if (!("error" in ai)) {
-    rejected = verify(ai.body, facts);
+    rejected = [...verify(ai.body, facts), ...restrictedTerms(ai.body, brand)];
     if (rejected.length) {
-      notice = "A IA afirmou algo que não está no cadastro; o texto foi descartado";
+      notice = "A IA afirmou algo que não está no cadastro ou que a marca proíbe; o texto foi descartado";
       ai = { error: notice };
     }
   }
   const body = "error" in ai ? template(kind, brief, facts) : ai.body;
   // O público/ocasião digitados também são conferidos: o que sobrar fica sinalizado na peça.
-  const flags = verify(body, facts);
+  const flags = [...verify(body, facts), ...restrictedTerms(body, brand)];
   const id = await insertAsset(db, ws, {
     briefId, kind: dbKind(kind), format: opts.format, body,
     ...("error" in ai
@@ -98,11 +100,12 @@ export async function loadAsset(db: SupabaseClient, ws: string, id: string) {
   return must(await db.from("creative_assets").select(ASSET_COLS).eq("workspace_id", ws).eq("id", id).maybeSingle()) as AssetRow | null;
 }
 
-async function assetFlags(db: SupabaseClient, ws: string, a: AssetRow) {
+export async function recheckAsset(db: SupabaseClient, ws: string, a: AssetRow) {
   // Imagem não tem texto verificável; a conferência dela é visual, na revisão.
   if (a.kind === "image" || a.kind === "mockup") return [];
   const brief = a.brief_id ? await loadBrief(db, ws, a.brief_id) : null;
-  return verify(a.body ?? "", await loadFacts(db, ws, brief?.product_id ?? null));
+  const { brand } = await loadBrand(db, ws);
+  return [...verify(a.body ?? "", await loadFacts(db, ws, brief?.product_id ?? null)), ...restrictedTerms(a.body ?? "", brand)];
 }
 
 /** Edição nunca sobrescreve: cria a próxima versão como rascunho. */
@@ -111,7 +114,7 @@ export async function newVersion(db: SupabaseClient, ws: string, id: string, bod
   if (!a || !a.brief_id || ["image", "video", "mockup"].includes(a.kind)) throw new Error("Esta peça não aceita edição de texto.");
   const siblings = must(await db.from("creative_assets").select("version").eq("workspace_id", ws).eq("brief_id", a.brief_id)
     .eq("kind", a.kind).order("version", { ascending: false }).limit(1)) as { version: number }[];
-  const flags = await assetFlags(db, ws, { ...a, body });
+  const flags = await recheckAsset(db, ws, { ...a, body });
   const newId = await insertAsset(db, ws, {
     briefId: a.brief_id, parentId: a.id, version: (siblings[0]?.version ?? a.version) + 1, kind: a.kind,
     format: a.format as Format | null, body, source: a.source as NewAsset["source"], prompt: a.prompt,
@@ -127,7 +130,7 @@ export async function setStatus(db: SupabaseClient, ws: string, id: string, to: 
   if (!a || !FROM[to].includes(a.status)) return { error: "Situação da peça não permite esta ação." };
   if (to !== "rejected") {
     if ((a.kind === "image" || a.kind === "video") && !a.storage_path) return { error: "O arquivo ainda não foi gerado." };
-    const flags = await assetFlags(db, ws, a);
+    const flags = await recheckAsset(db, ws, a);
     if (flags.length) return { error: `Corrija antes: ${flags.map((f) => `${f.label} ("${f.excerpt}")`).join("; ")}.` };
   }
   const { data, error } = await db.from("creative_assets").update({ status: to })
@@ -140,7 +143,7 @@ export async function setStatus(db: SupabaseClient, ws: string, id: string, to: 
 export async function markExported(db: SupabaseClient, ws: string, id: string) {
   const a = await loadAsset(db, ws, id);
   if (!a || !["approved", "exported"].includes(a.status)) return { error: "Só material aprovado é exportado." };
-  const flags = await assetFlags(db, ws, a);
+  const flags = await recheckAsset(db, ws, a);
   if (flags.length) return { error: "O cadastro mudou depois da aprovação. Crie uma nova versão." };
   must(await db.from("creative_assets").update({ status: "exported" }).eq("workspace_id", ws).eq("id", id).select("id"));
   return { asset: a };

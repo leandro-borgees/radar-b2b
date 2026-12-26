@@ -24,7 +24,7 @@ const CM: Role[] = [...C, "media"];
 const NONE: Role[] = [];
 
 type Ctx = Record<"ws" | "company" | "contact" | "stage" | "opportunity" | "connection" | "campaign" | "product"
-  | "competitor" | "cadence" | "enrollment" | "task" | "run" | "source" | "partnership" | "experiment" | "authorization" | "skill" | "skillVersion" | "process" | "processVersion" | "plan" | "material" | "landingPage" | "landingVersion" | "landingVersionB" | "landingExperiment" | "user", string>;
+  | "competitor" | "cadence" | "enrollment" | "task" | "run" | "source" | "partnership" | "experiment" | "authorization" | "skill" | "skillVersion" | "process" | "processVersion" | "plan" | "material" | "landingPage" | "landingVersion" | "landingVersionB" | "landingExperiment" | "asset" | "feedback" | "resource" | "user", string>;
 type Spec = {
   read: Role[]; insert: Role[]; update: Role[]; delete: Role[];
   /** Linha válida; `n` diferencia as colunas únicas. */
@@ -66,6 +66,9 @@ const TABLES: Record<string, Spec & { as?: keyof Ctx; rows?: number }> = {
   channel_configs: spec([...CM, "finance"], [...M, "media"], (c, n) => ({ workspace_id: c.ws, channel: `c_${n}`.replace(/[^a-z_]/g, "_").slice(0, 30) })),
   touchpoints: spec(CM, NONE, (c, n) => ({ workspace_id: c.ws, opportunity_id: c.opportunity, channel: "email", dedupe_key: n })),
   company_memory: { ...spec(C, C, (c, n) => ({ workspace_id: c.ws, company_id: c.company, kind: "fact", key: n, value: "v", source_type: "manual" })), delete: M },
+  connector_resources: { ...spec(M, NONE, (c, n) => ({ workspace_id: c.ws, connection_id: c.connection, kind: "label", external_id: n, name: n })), as: "resource" },
+  connector_items: spec(M, NONE, (c, n) => ({ workspace_id: c.ws, connection_id: c.connection, resource_id: c.resource, kind: "message", external_id: n, title: "t" })),
+  meetings: spec(C, NONE, (c) => ({ workspace_id: c.ws, title: "t", consent_basis: "own_notes", consent_confirmed: true, purpose: "p", retention_until: "2099-01-01", source: "notes" })),
   company_memory_settings: spec(C, M, (c, n) => ({ workspace_id: c.ws, company_id: n === "seed" ? c.company : null })),
   kit_recommendations: spec(C, C, (c, n) => ({ workspace_id: c.ws, opportunity_id: c.opportunity, total_cents: 1, dedupe_key: n }), { delete: NONE }),
   ad_search_terms: spec([...M, "media", "finance"], OM, (c, n) => ({ workspace_id: c.ws, campaign_external_id: "1", term: n, day: "2026-01-01", source: "file" })),
@@ -73,7 +76,7 @@ const TABLES: Record<string, Spec & { as?: keyof Ctx; rows?: number }> = {
   ad_budget_reservations: spec([...M, "media"], NONE, (c, n) => ({ workspace_id: c.ws, connection_id: c.connection, campaign_id: c.campaign, authorization_id: c.authorization, approval_id: fixedId(n), action: "pause", external_id: "1", status: "applied" })),
   ad_recommendations: spec([...M, "media"], OM, (c, n) => ({ workspace_id: c.ws, campaign_id: c.campaign, kind: "k", title: "t", window_days: 7, sample_size: 1, dedupe_key: n })),
   creative_briefs: spec(CM, CM, (c, n) => ({ workspace_id: c.ws, name: `Briefing ${n}`, objective: "o", audience: "a", channel: "email", product_id: c.product, campaign_id: c.campaign })),
-  creative_assets: spec(CM, CM, (c) => ({ workspace_id: c.ws, kind: "ad_text", body: "texto", source: "rules" })),
+  creative_assets: { ...spec(CM, CM, (c) => ({ workspace_id: c.ws, kind: "ad_text", body: "texto", source: "rules" })), as: "asset" },
   product_commercials: spec([...C, "finance"], M, (c) => ({ workspace_id: c.ws, product_id: c.product, cost_cents: 100 })),
   kits: spec(CM, C, (c, n) => ({ workspace_id: c.ws, name: `Kit ${n}`, occasion: "natal", tier: "economy" })),
   partnerships: { ...spec(C, C, (c, n) => ({ workspace_id: c.ws, company_id: c.company, name: `Parceiro ${n}`, kind: "events", dedupe_key: n }), { delete: NONE }), as: "partnership" },
@@ -94,6 +97,11 @@ const TABLES: Record<string, Spec & { as?: keyof Ctx; rows?: number }> = {
   seasonal_steps: spec(CM, NONE, (c, n) => ({ workspace_id: c.ws, plan_id: c.plan, key: n, title: "t", position: 0, due_on: "2027-01-01" })),
   materials: { ...spec(CM, NONE, (c, n) => ({ workspace_id: c.ws, type: "gift_guide", slug: "guia", version: n === "seed" ? 1 : 2, title: "t", content: "{}", content_hash: "h", as_of: "2027-01-01" })), as: "material" },
   material_downloads: spec(C, NONE, (c, n) => ({ workspace_id: c.ws, material_id: c.material, slug: "guia", idempotency_key: n })),
+  brand_profiles: spec(CM, NONE, (c, n) => ({ workspace_id: c.ws, voice: n })),
+  editorial_items: spec(CM, NONE, (c) => ({ workspace_id: c.ws, day: "2027-01-01", theme: "tema", objective: "awareness", channel: "email" })),
+  piece_publications: spec(CM, NONE, (c, n) => ({ workspace_id: c.ws, asset_id: c.asset, channel: `c-${n}`, scheduled_at: "2027-01-01", code: n })),
+  feedback_items: { ...spec(C, NONE, (c, n) => ({ workspace_id: c.ws, source: "email", entry: "manual", dedupe_key: n, received_on: "2026-01-01", body: "b", category: "other", sentiment: "neutral", urgency: "low", confidence: "low" })), as: "feedback" },
+  feedback_replies: spec(C, NONE, (c) => ({ workspace_id: c.ws, feedback_id: c.feedback, body: "b" })),
   director_reports: spec(M, NONE, (c) => ({ workspace_id: c.ws, kind: "daily", period_start: "2026-01-01", content: "{}" })),
   director_briefings: spec(M, NONE, (c) => ({ workspace_id: c.ws, kind: "daily", period_start: "2026-01-01", content: "{}" })),
   director_items: spec(M, NONE, (c, n) => ({ workspace_id: c.ws, day: "2026-01-01", key: n, title: "t", href: "/x", score: 1, next_action: "a" })),

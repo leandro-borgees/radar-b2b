@@ -16,7 +16,7 @@ export async function pausedWorkspaces(db: SupabaseClient): Promise<Set<string>>
 
 const AUTOMATIC = new Set([
   "whatsapp_sequence_step", "ads.conversion", "ads.import", "signals.pncp", "radar.collect",
-  "intel.collect", "intel.refresh", "scoring.recalculate", "maintenance.orphan_files",
+  "intel.collect", "intel.refresh", "scoring.recalculate", "maintenance.orphan_files", "connector.sync",
 ]);
 
 /** `manual` marca reprocessamento pedido na tela; `run`, a varredura do PNCP pedida à mão. */
@@ -35,6 +35,8 @@ export const JOB_CHANNEL: Record<string, Channel | null> = {
   "studio.video": null,
   "ads.import": null, "agent.run": null, "cadence.advance": null, "contacts.find": null, "intel.collect": null,
   "intel.refresh": null, "maintenance.orphan_files": null, "radar.collect": null, "scoring.recalculate": null,
+  "connector.sync": null, "meeting.transcribe": "media",
+  "ads.reconcile": null, // só lê o provedor
   "signals.pncp": null, "tenders.pncp": null, "tenders.pncp.extras": null,
 };
 /** Periódicos que o agendador recria: são cancelados em vez de retidos, para não se acumularem. */

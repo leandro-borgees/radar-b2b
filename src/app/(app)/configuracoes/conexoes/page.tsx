@@ -1,9 +1,10 @@
+import Link from "next/link";
 import { Badge, Empty, PageHeader, Table } from "@/components/ui";
 import { requireContext } from "@/lib/auth";
 import { date } from "@/lib/format";
 import { Back } from "../back";
 
-const PROVIDER: Record<string, string> = { google_ads: "Google Ads", instagram_ads: "Instagram Ads", whatsapp: "WhatsApp" };
+const PROVIDER: Record<string, string> = { google_ads: "Google Ads", instagram_ads: "Instagram Ads", whatsapp: "WhatsApp", google_gmail: "Gmail", google_drive: "Google Drive", google_calendar: "Google Agenda" };
 const STATUS: Record<string, string> = { pending: "Pendente", connected: "Conectada", error: "Com erro", disabled: "Desativada", demo: "Demonstração" };
 
 export default async function Page() {
@@ -13,6 +14,7 @@ export default async function Page() {
   return (
     <>
       <PageHeader title="Conexões" hint="Somente leitura"><Back /></PageHeader>
+      <p className="mb-4"><Link className="font-medium underline" href="/configuracoes/conexoes/google">Gmail, Drive e Agenda</Link></p>
       {error ? <Empty>Não foi possível carregar as conexões.</Empty> : !data.length ? <Empty>Nenhuma conexão configurada.</Empty> : (
         <Table head={["Serviço", "Conta", "Situação", "Última verificação"]}>
           {data.map((c) => (

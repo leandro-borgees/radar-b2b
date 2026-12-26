@@ -20,6 +20,8 @@ import { sendAlerts } from "@/modules/alerts/send";
 import { beat, heartbeatGap, raiseAlerts } from "@/modules/health/service";
 import { EmergencyHold, parkJob } from "@/modules/maintenance/emergency";
 import { holdIfPaused } from "@/modules/maintenance/pause";
+import { jobs as connectors } from "@/modules/connectors/jobs";
+import { jobs as meetings } from "@/modules/meetings/jobs";
 import { jobs as radar } from "@/modules/radar/jobs";
 import { jobs as reactivation } from "@/modules/reactivation/jobs";
 import { jobs as processes } from "@/modules/processes/jobs";
@@ -27,7 +29,7 @@ import { jobs as pncp } from "@/modules/signals/pncp-jobs";
 import { jobs as whatsapp } from "@/modules/whatsapp/jobs";
 
 const modules: ModuleJobs[] = [radar, whatsapp, ads, reactivation, maintenance, contacts, pncp,
-  agents, director, intel, cadence, attendance, marketing, studio, partnerships, tenders, retention, learning, scoring, processes, seasonal];
+  agents, director, intel, cadence, attendance, marketing, studio, partnerships, tenders, retention, learning, scoring, processes, seasonal, connectors, meetings];
 const handlers = Object.assign({}, ...modules.map((m) => m.handlers));
 const db = adminClient();
 

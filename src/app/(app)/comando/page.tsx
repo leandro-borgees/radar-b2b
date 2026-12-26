@@ -44,7 +44,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ o
     // ai_usage só é legível pelo proprietário; o mês começa como em reserve_ai_tokens.
     owner ? fetchAll<{ tokens: number; cost_micros: number | null }>((a, b) => supabase.from("ai_usage").select("tokens,cost_micros")
       .eq("workspace_id", workspace.id).gte("created_at", `${today().slice(0, 7)}-01T00:00:00-03:00`).order("id").range(a, b)) : null,
-    supabase.from("tasks").select("id,title,due_at,opportunity_id", { count: "exact" }).eq("workspace_id", workspace.id)
+    supabase.from("tasks").select("id,title,due_at,opportunity_id,dedupe_key", { count: "exact" }).eq("workspace_id", workspace.id)
       .is("done_at", null).order("due_at", { ascending: true, nullsFirst: false }).limit(10),
   ]);
   const error = settings.error ?? approvals?.error ?? waiting.error ?? executed.error ?? failed.error ?? sources.error ?? plan?.error ?? todo.error;
@@ -169,7 +169,8 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ o
                 {todo.data.map((t) => (
                   <li key={t.id} className="flex items-center justify-between gap-2 py-2 text-sm">
                     <span>
-                      {t.opportunity_id ? <Link className="underline" href={`/funil/${t.opportunity_id}`}>{t.title}</Link> : t.title}
+                      {t.dedupe_key?.startsWith("feedback:") ? <Link className="underline" href={`/carteira/feedback/${t.dedupe_key.slice(9)}`}>{t.title}</Link>
+                        : t.opportunity_id ? <Link className="underline" href={`/funil/${t.opportunity_id}`}>{t.title}</Link> : t.title}
                       <span className="block text-stone-600">{t.due_at ? `Prazo: ${date(t.due_at, workspace.timezone)}` : "Sem prazo"}</span>
                     </span>
                     <form action={completeTask}><input type="hidden" name="id" value={t.id} /><button className={ghostCls}>Concluir</button></form>

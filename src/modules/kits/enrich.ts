@@ -138,3 +138,24 @@ export function planImport(rows: string[][], products: CatalogProduct[]) {
   });
   return { changes, errors };
 }
+
+export const MAP_KEYS = ["codigo", ...IMPORT_COLUMNS.map((c) => c.names[0])];
+
+/** Sugestão de mapeamento: só o que o nome da coluna já reconhece; o resto fica "ignorar". */
+export const guessMapping = (head: string[]) => head.map((h) => {
+  const name = fold(h);
+  if (["codigo", "sku"].includes(name)) return "codigo";
+  return IMPORT_COLUMNS.find((c) => c.names.includes(name))?.names[0] ?? "";
+});
+
+/** Troca o cabeçalho pelo mapeamento escolhido; o resto da validação é o mesmo de planImport. */
+export function remapHeader(rows: string[][], mapping: string[]) {
+  const used = mapping.filter(Boolean);
+  if (used.some((m) => !MAP_KEYS.includes(m))) throw new Error("Coluna de destino desconhecida.");
+  if (new Set(used).size !== used.length) throw new Error("Duas colunas do arquivo apontam para o mesmo campo.");
+  return [(rows[0] ?? []).map((_, i) => mapping[i] || `ignorar ${i + 1}`), ...rows.slice(1)];
+}
+
+/** Preço ou custo na lista: a confirmação precisa registrar a conferência da política comercial. */
+export const changesPrices = (changes: Change[]) =>
+  changes.some((c) => "price_tiers" in c.commercial || "cost_cents" in c.commercial);

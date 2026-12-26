@@ -11,7 +11,7 @@ import { asData } from "@/modules/ai/mask";
 import { aiDeps } from "@/modules/ai/service";
 import { requestImage } from "@/modules/studio/image";
 import { requestVideo } from "@/modules/studio/video";
-import { FORMATS, TEXT_KINDS, type Format } from "@/modules/studio/rules";
+import { FORMATS, TEXT_KINDS, type Format, type TextKind } from "@/modules/studio/rules";
 import { copySchema, draftText, newVersion, setStatus, type Writer } from "@/modules/studio/service";
 
 const EDITORS = ["owner", "commercial_manager", "media", "sales"] as const;
@@ -50,6 +50,20 @@ export async function createPiece(form: FormData) {
   done(`/estudio/${made!.id}`, made!.source === "ai" ? "Rascunho criado com IA." : `${made!.notice}: rascunho por regras, só com dados do catálogo.`);
 }
 
+/** Um conjunto de peças de formatos diferentes, por regras (sem custo de IA). Cada uma segue para revisão. */
+export async function createSet(form: FormData) {
+  const { supabase, workspace } = await requireContext(EDITORS);
+  const briefId = id.parse(text(form, "brief_id"));
+  const back = `/estudio/briefing/${briefId}`;
+  const kinds = form.getAll("kinds").map(String).filter((k): k is TextKind => (TEXT_KINDS as readonly string[]).includes(k));
+  if (!kinds.length) fail(back, "Marque pelo menos um formato.");
+  for (const kind of kinds) {
+    const made = await draftText(supabase, workspace.id, briefId, kind).catch(() => null);
+    if (!made) fail(back, "Não foi possível criar todos os rascunhos.");
+  }
+  done(back, `${kinds.length} rascunho(s) criados por regras, só com dados do catálogo.`);
+}
+
 export async function saveVersion(form: FormData) {
   const { supabase, workspace } = await requireContext(EDITORS);
   const assetId = id.parse(text(form, "id"));
@@ -64,6 +78,7 @@ export async function changeStatus(form: FormData) {
   const to = z.enum(["in_review", "approved", "rejected"]).parse(text(form, "to"));
   const { supabase, workspace } = await requireContext(to === "in_review" ? EDITORS : APPROVERS);
   const assetId = id.parse(text(form, "id"));
+  if (to === "approved" && form.get("checked") !== "on") fail(`/estudio/${assetId}`, "Confirme a conferência de marca, direitos e chamada para ação.");
   const res = await setStatus(supabase, workspace.id, assetId, to);
   if ("error" in res) fail(`/estudio/${assetId}`, res.error!);
   done(`/estudio/${assetId}`, { in_review: "Enviado para revisão.", approved: "Aprovado.", rejected: "Recusado." }[to]);
