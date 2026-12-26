@@ -61,6 +61,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<Rec
       <PageHeader title="Central comercial" hint={`${items.length} item(ns) de todas as origens; ${late} em atraso${settings.data?.daily_capacity ? ` · capacidade diária configurada: ${settings.data.daily_capacity}` : ""}.`}>
         <div className="flex flex-wrap gap-2">
           <form action={recalcScores}><input type="hidden" name="back" value={back} /><button className={ghostCls}>Recalcular score</button></form>
+          {(role === "owner" || role === "commercial_manager") && <Link className={ghostCls} href="/comando#briefing">Briefing do diretor</Link>}
           <Link className={ghostCls} href="/vendas">Fila de contato</Link>
           <Link className={ghostCls} href="/cadencias">Cadências</Link>
         </div>

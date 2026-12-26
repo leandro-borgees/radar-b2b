@@ -7,6 +7,7 @@ import { today } from "@/lib/format";
 import { dailyLimit as aiLimit, tokensUsed } from "@/modules/agents/budget";
 import { loadEmailSettings } from "@/modules/cadence/settings";
 import { waitingLeads } from "@/modules/crm/lead-alert";
+import { loadBriefing } from "@/modules/director/briefing";
 import { ALERT_KIND, HEARTBEAT_ALERT } from "@/modules/health/service";
 import { fetchAll } from "@/modules/reports/fetch";
 import { dailyLimit as whatsappLimit } from "@/modules/whatsapp/context";
@@ -80,6 +81,12 @@ export async function collect(db: SupabaseClient, ws: string, timeZone: string, 
     const weekAgo = new Date(Date.parse(`${day}T00:00:00Z`) - 7 * 86_400_000).toISOString().slice(0, 10);
     const average = (await tokensUsed(db, ws, weekAgo) - spent) / 7;
     if (spent > 3 * average) add("abnormal_cost", [day], "Consumo de IA hoje acima de 3 vezes a média dos últimos 7 dias");
+  }
+  // Lê o briefing já gravado (este ciclo roda a cada minuto). Sem a migração 0032 não há o que avisar.
+  const briefing = await loadBriefing(db, ws, "daily", day).catch(() => null);
+  if (briefing) {
+    add("briefing_ready", [day], "Briefing de hoje pronto");
+    if (briefing.content.goal?.atRisk) add("goal_risk", [day], "Pedidos fechados abaixo do esperado no mês");
   }
   return out;
 }

@@ -10,6 +10,8 @@ export const CATEGORIES = {
   limit_reached: { label: "Limite atingido", path: "/comando" },
   persistent_error: { label: "Erro persistente", path: "/configuracoes/tarefas" },
   campaign_off_target: { label: "Campanha fora da meta", path: "/anuncios" },
+  briefing_ready: { label: "Briefing do diretor", path: "/comando#briefing" },
+  goal_risk: { label: "Meta do mês em risco", path: "/comando#briefing" },
   abnormal_cost: { label: "Consumo de IA fora do normal", path: "/comando" },
 } as const;
 export type Category = keyof typeof CATEGORIES;

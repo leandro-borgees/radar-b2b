@@ -57,7 +57,15 @@ describe("anonimização: cobertura", { timeout: 60_000 }, () => {
     await t.pg.query("insert into audit_log (workspace_id,action,entity,entity_id,detail) values ($1,'approved','quote_versions',$2,'{\"nome\":\"Mariana\"}'), ($1,'publish','quote_versions',$2,'{\"v\":1}')",
       [t.ws, mine.qv]);
 
+    await t.pg.query("insert into director_briefings (workspace_id,kind,period_start,content) values ($1,'daily','2026-01-01',$2)",
+      [t.ws, JSON.stringify({ line: "Mariana Souza pediu" })]);
+    await t.pg.query("insert into director_items (workspace_id,day,key,title,href,score,next_action,note) values ($1,'2026-01-01','k','Mariana Souza','/x',1,'Ligar para Mariana Souza','Mariana Souza viajou')", [t.ws]);
+
     await anonymizeSubject(t.db, t.ws, t.contact, { aliases: ["Mari"] });
+
+    expect((await t.rows("select content from director_briefings"))[0].content).toEqual({ line: `${ANONYMOUS} pediu` });
+    expect((await t.rows("select title,next_action,note from director_items"))[0])
+      .toEqual({ title: ANONYMOUS, next_action: `Ligar para ${ANONYMOUS}`, note: `${ANONYMOUS} viajou` });
 
     expect(await t.rows("select action, detail from audit_log where entity_id=$1 order by action", [mine.qv]))
       .toEqual([{ action: "approved", detail: {} }, { action: "publish", detail: { v: 1 } }]);

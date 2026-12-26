@@ -296,6 +296,12 @@ async function scrubMentions(db: SupabaseClient, ws: string, c: Contact, sharedP
   else if (!["42P01", "PGRST205"].includes(skills.error.code ?? "")) throw new Error(skills.error.message);
   await rewrite("agent_memory", "value");
   await rewrite("director_reports", "content");
+  // Briefing e plano do diretor (0032). Sem as tabelas, não há o que apagar.
+  const director = await db.from("director_items").select("id").limit(1);
+  if (!director.error) {
+    await rewrite("director_briefings", "content");
+    for (const column of ["title", "note", "next_action"]) await rewrite("director_items", column);
+  } else if (!["42P01", "PGRST205"].includes(director.error.code ?? "")) throw new Error(director.error.message);
   // Fila: só o que já terminou.
   const jobs = await find("jobs", ["status", "payload", "last_error"], (r) => !["done", "failed", "cancelled"].includes(String(r.status)));
   await write("jobs", jobs, { payload: {}, last_error: null });

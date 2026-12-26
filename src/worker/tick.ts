@@ -1,6 +1,7 @@
 import { backoffSeconds, type Job, type ModuleJobs } from "@/lib/jobs";
 import { adminClient } from "@/lib/supabase/admin";
 import { jobs as agents } from "@/modules/agents/jobs";
+import { jobs as director } from "@/modules/director/jobs";
 import { jobs as intel } from "@/modules/intel/jobs";
 import { jobs as cadence } from "@/modules/cadence/jobs";
 import { jobs as attendance } from "@/modules/attendance/jobs";
@@ -24,7 +25,7 @@ import { jobs as pncp } from "@/modules/signals/pncp-jobs";
 import { jobs as whatsapp } from "@/modules/whatsapp/jobs";
 
 const modules: ModuleJobs[] = [radar, whatsapp, ads, reactivation, maintenance, contacts, pncp,
-  agents, intel, cadence, attendance, marketing, studio, partnerships, tenders, retention, learning, scoring];
+  agents, director, intel, cadence, attendance, marketing, studio, partnerships, tenders, retention, learning, scoring];
 const handlers = Object.assign({}, ...modules.map((m) => m.handlers));
 const db = adminClient();
 

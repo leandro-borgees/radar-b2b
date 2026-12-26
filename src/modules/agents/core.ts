@@ -1,4 +1,6 @@
 /** Diretor estratégico e agente de qualidade: leem o que as outras frentes gravaram. */
+import { stillWon } from "@/modules/reports/metrics";
+import { loadExclusions, loadSales } from "@/modules/reports/sales";
 import { promptGuidance } from "@/modules/learning/texts";
 import { today } from "@/lib/format";
 import { z } from "zod";
@@ -59,24 +61,31 @@ const LEAD_DAYS = 90, CONTACT_DAYS = 30;
 /** Semana corrente a partir do que está registrado: objetivos, capacidade, cotas, verba e canais. */
 export async function weekPlan(ctx: AgentContext, facts: PlanFacts, budget: Budget): Promise<WeekPlan> {
   const since = (days: number) => new Date(Date.now() - days * 86_400_000).toISOString();
-  const opps = await fetchAll<{ first_origin: { channel?: string } | null; won_at: string | null }>((a, b) => ctx.db.from("opportunities")
-    .select("first_origin,won_at").eq("workspace_id", ctx.workspaceId).gte("created_at", since(LEAD_DAYS)).order("id").range(a, b));
+  const opps = await fetchAll<{ id: string; first_origin: { channel?: string } | null; won_at: string | null; loss_reason: string | null; stage_id: string }>((a, b) => ctx.db.from("opportunities")
+    .select("id,first_origin,won_at,loss_reason,stage_id").eq("workspace_id", ctx.workspaceId).gte("created_at", since(LEAD_DAYS)).order("id").range(a, b));
   const messages = await fetchAll<{ channel: string; direction: string; status: string }>((a, b) => ctx.db.from("outreach_messages")
     .select("channel,direction,status").eq("workspace_id", ctx.workspaceId).gte("created_at", since(CONTACT_DAYS)).order("id").range(a, b));
   const spend = await fetchAll<{ channel: string; cost_cents: number; source: string }>((a, b) => ctx.db.from("ad_metrics")
     .select("channel,cost_cents,source").eq("workspace_id", ctx.workspaceId).eq("currency", "BRL")
     .gte("day", `${facts.day.slice(0, 7)}-01`).lte("day", facts.day).order("id").range(a, b));
   const channels = new Map<string, ChannelFacts>();
+  // Venda pela mesma regra do painel: sem excluídos, reabertos ou cancelados.
+  const stages = await fetchAll<{ id: string; kind: string }>((a, b) =>
+    ctx.db.from("funnel_stages").select("id,kind").eq("workspace_id", ctx.workspaceId).order("id").range(a, b));
+  const kinds = new Map(stages.map((s) => [s.id, s.kind]));
+  const { ids: excluded } = await loadExclusions(ctx.db, ctx.workspaceId);
+  const counted = opps.filter((o) => !excluded.has(o.id)).map((o) => ({ ...o, stage_kind: kinds.get(o.stage_id) }));
+  const sales = await loadSales(ctx.db, ctx.workspaceId, counted.filter(stillWon).map((o) => o.id));
   const at = (channel: string) => {
     const found = channels.get(channel) ?? { channel, leads: 0, won: 0, spentCents: null, contacts: 0, replies: 0 };
     channels.set(channel, found);
     return found;
   };
-  for (const o of opps) {
+  for (const o of counted) {
     const raw = o.first_origin?.channel || "unknown";
     const row = at(AD_CHANNEL[raw] ?? raw);
     row.leads++;
-    if (o.won_at) row.won++;
+    if (stillWon(o) && !sales.get(o.id)?.cancelled) row.won++;
   }
   for (const m of messages) {
     if (m.direction === "in") at(m.channel).replies++;

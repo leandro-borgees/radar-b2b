@@ -13,6 +13,7 @@ import { fetchAll } from "@/modules/reports/fetch";
 import { PAUSE_NOTE, TASK_STATUS, TASK_TONE, usd, type TaskStatus } from "../agentes/labels";
 import { completeTask, generatePlan, revokeAll, setPause } from "./actions";
 import { EmergencyCard } from "./emergency-card";
+import { BriefingCard } from "./briefing-card";
 import { APPROVAL_COLUMNS, ApprovalItem, type Approval } from "./approval";
 import { CycleCard, type CycleRun, type CycleTask } from "./cycle-card";
 import { WeekCard } from "./week-card";
@@ -31,7 +32,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ o
     .eq("workspace_id", workspace.id).in("status", statuses).order("created_at", { ascending: false }).limit(8);
 
   const [settings, approvals, waiting, executed, failed, sources, plan, usage, todo] = await Promise.all([
-    supabase.from("radar_settings").select("automations_paused,ai_monthly_token_limit").eq("workspace_id", workspace.id).maybeSingle(),
+    supabase.from("radar_settings").select("automations_paused,ai_monthly_token_limit,channels").eq("workspace_id", workspace.id).maybeSingle(),
     manager ? supabase.from("approvals").select(APPROVAL_COLUMNS, { count: "exact" }).eq("workspace_id", workspace.id)
       .eq("status", "pending").gt("expires_at", new Date().toISOString()).order("expires_at").limit(5) : null,
     tasks(["waiting_human", "waiting_approval"]),
@@ -103,6 +104,12 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ o
         <p role="alert" className="mb-4 rounded-md bg-red-50 p-3 text-sm font-medium text-red-900">
           Pausa de emergência ligada: nada sai nos canais bloqueados, nem o que for pedido à mão.
         </p>
+      )}
+
+      {manager && (
+        <div className="mb-4">
+          <BriefingCard db={supabase} workspaceId={workspace.id} channels={settings.data?.channels} timeZone={workspace.timezone} />
+        </div>
       )}
 
       <div className="mb-4">
