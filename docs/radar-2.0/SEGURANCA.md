@@ -77,7 +77,7 @@ Testes: roteiro 9 (aprovação de verba expirada ou alterada bloqueia execução
 - Ferramentas são uma lista fechada por agente (`registry.ts`). Ferramenta fora da lista é recusada.
 - Pausa geral (`automations_paused`) é conferida no banco pelo `claim_agent_task`, não só na tela.
 - Limites por execução: tempo, tokens, execuções por dia e concorrência (`agent_configs`).
-- Exceção conhecida: a pausa geral não cobre WhatsApp, conversões, importação de anúncios, PNCP diário e radar de eventos (ver `ROADMAP.md`).
+- A pausa geral também adia os trabalhos automáticos: sequências de WhatsApp, conversões, importação de anúncios, PNCP diário, radar de eventos, coleta de sinais, pontuação e limpeza de arquivos (`src/modules/maintenance/pause.ts`, aplicado no `tick.ts`). Ações manuais (mensagem agendada por uma pessoa, coleta ou varredura pedida na tela, reprocessamento) continuam.
 
 ## 10. Dados pessoais e LGPD
 
@@ -102,7 +102,6 @@ Não está confirmado, nesta documentação, se a 0008 já foi aplicada no Supab
 |---|---|---|
 | Migrações 0011 a 0019 não aplicadas | Código novo quebra entrada de lead do site e de anúncio, envio de WhatsApp, ganho e perda, PNCP e telas de empresas | Ordem de publicação em `OPERACAO.md` |
 | Push em `main` publica em produção | Deploy automático, se a Vercel estiver ligada ao GitHub | Não publicar sem autorização explícita |
-| Pausa geral incompleta | Sequências de WhatsApp e outros processos seguem | Documentado na tela; decisão em aberto |
 | Limite de taxa de webhooks | Só no site público; webhooks sem limite próprio | Verificar na borda antes de publicar |
 | Dados de produção reais | Operação em uso com dados reais | Scripts `e2e*` gravam no Supabase de `.env.local`; ver `OPERACAO.md` |
 | Testes não cobrem serviço real | RLS testada em PGlite; sem PostgREST, Auth ou Storage reais | `HOMOLOGACAO.md` |

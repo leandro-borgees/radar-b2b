@@ -117,7 +117,7 @@ Não existe migração de desfazer no repositório. O cabeçalho de `0011_agents
 | Parar IA | Telas usam regras simples | Remover ou esvaziar `ANTHROPIC_API_KEY` e a dupla OpenAI |
 | Parar o cron | `/api/cron` recusa tudo | Remover `CRON_SECRET` na Vercel e redeploy |
 
-A pausa geral não cobre WhatsApp, conversões, importação de anúncios, PNCP diário e radar de eventos (ver `AGENTES.md`, seção 7). Para esses, use as travas ou o cron.
+A pausa geral também adia os trabalhos automáticos: sequências de WhatsApp, conversões, importação de anúncios, PNCP diário, radar de eventos, coleta de sinais, pontuação e limpeza de arquivos (`src/modules/maintenance/pause.ts`, aplicado no `tick.ts`). Ações manuais (mensagem agendada por uma pessoa, coleta ou varredura pedida na tela, reprocessamento) continuam. Ver `AGENTES.md`, seção 7.
 
 ### 5.2 Reverter o código
 

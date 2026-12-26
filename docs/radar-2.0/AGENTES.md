@@ -131,7 +131,7 @@ Efeitos externos com aprovação hoje:
 ## 7. Pausa, cancelamento e interrupção
 
 - **Pausa geral** (`radar_settings.automations_paused`, botão em `/comando`): o `claim_agent_task` devolve `paused` e o agendador não cria tarefas. Tarefas já em execução param no próximo passo (`alive()`).
-- **Pausa que não cobre tudo**: a pausa geral não para sequências de WhatsApp, conversões automáticas, importação de anúncios, coleta diária do PNCP nem o radar de eventos. Isso está registrado na própria tela. Ver `ROADMAP.md`, decisão em aberto.
+- **Trabalhos automáticos**: A pausa geral também adia os trabalhos automáticos: sequências de WhatsApp, conversões, importação de anúncios, PNCP diário, radar de eventos, coleta de sinais, pontuação e limpeza de arquivos (`src/modules/maintenance/pause.ts`, aplicado no `tick.ts`). Ações manuais (mensagem agendada por uma pessoa, coleta ou varredura pedida na tela, reprocessamento) continuam.
 - **Cancelamento** (`cancelTask`): só muda estados abertos. A execução para no próximo passo com "Tarefa cancelada".
 - **Prazo**: a execução passa do prazo (`timeout_seconds`) e para com "Tempo limite da tarefa esgotado".
 

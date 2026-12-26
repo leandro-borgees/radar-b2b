@@ -63,7 +63,7 @@ Conferência oficial feita em 20/12/2026 está em `docs/integracoes.md`. Esse ar
 - Webhook: `GET` faz a verificação com `hub.verify_token` (403 se não bater ou se a variável estiver vazia). `POST` valida `X-Hub-Signature-256` sobre o corpo bruto; sem `WHATSAPP_APP_SECRET`, recusa tudo.
 - Idempotência: cada mensagem recebida gera uma chave em `webhook_events`; reentrega é reconhecida pela chave única (código `23505`).
 - Envio: `src/modules/whatsapp/send.ts` (ponto único de envio) confere elegibilidade no servidor antes de qualquer coisa (descadastro, janela, horário, marketing, modelo) e só chama a API com `ALLOW_LIVE_SEND=true` e conexão em estado `connected`. Sem uma dessas condições, a mensagem fica como `recorded` com detalhe de simulação; nada sai.
-- Sequências e automações (`whatsapp/jobs.ts`) não consultam a pausa geral de automações (ver `AGENTES.md`, seção 7).
+- Sequências e automações (`whatsapp_sequence_step`) são adiadas enquanto a pausa geral estiver ligada (ver `AGENTES.md`, seção 7).
 - Elegibilidade no envio (`src/modules/whatsapp/eligibility.ts`): janela de 24 horas desde a última mensagem recebida; fora dela, só modelo de provedor (`provider_template`); sem permissão registrada, fora da janela, o envio é bloqueado; há limite diário de envios por operação. Essas regras refletem a política citada em `docs/integracoes.md`, que não foi reconferida na documentação oficial nesta sessão.
 
 ### 3.5 OpenAI e Anthropic

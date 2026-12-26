@@ -59,7 +59,6 @@ Itens do prompt master sem cobertura completa no código:
 - Monitoramento: alertas e endpoint de saúde.
 - Expurgo e anonimização de dados pessoais, e base legal documentada (LGPD).
 - SLA com feriados e calendário configurável.
-- Pausa geral cobrindo WhatsApp, conversões, importação de anúncios, PNCP e radar de eventos (depende da decisão 1).
 - Worker na VPS: conferir o `--env-file=.env.local` na imagem (`OPERACAO.md`, seção 2.1).
 
 ## Como retomar
