@@ -15,7 +15,9 @@ Aplicação web multiempresa (cada **operação** é um workspace isolado) para 
 
 A operação é descrita em `docs/contratos.md`. Integrações e limites de cada provedor estão em `docs/integracoes.md` e `docs/anuncios.md`. Operação do dia a dia está em `docs/operacao.md`. O que está implementado, parcial ou não verificado está em `docs/matriz-requisitos.md`.
 
-**Estado atual:** o código e os testes unitários existem. Nada foi verificado ao vivo com WhatsApp, Google, Meta ou OpenAI, nem em navegador. Ver a matriz antes de usar em produção.
+**Estado atual (Radar 2.0, branch `radar-2.0`, 25/12/2026):** as fases 1 a 12 do Radar 2.0 estão implementadas ou parciais, com testes locais (44 arquivos, 474 testes passando). **Nenhuma fase está homologada.** As migrações `0011` a `0019` não foram aplicadas no Supabase, e o código não foi enviado ao GitHub. Nada foi verificado ao vivo com WhatsApp, Google, Meta, OpenAI ou Anthropic, nem em navegador. Antes de publicar, leia `docs/radar-2.0/OPERACAO.md` (ordem de publicação e rollback) e `docs/radar-2.0/HOMOLOGACAO.md` (estado de cada fase e ações que dependem de autorização).
+
+Documentação do Radar 2.0 em `docs/radar-2.0/`: `ARQUITETURA.md`, `AGENTES.md`, `INTEGRACOES.md`, `SEGURANCA.md`, `OPERACAO.md`, `HOMOLOGACAO.md`, `ROADMAP.md`, `INVENTARIO.md` e `CONTRATOS.md`.
 
 ## Requisitos
 
@@ -41,7 +43,7 @@ Dependências principais: Next.js 16.5.3, React 19.3.1, `@supabase/ssr`, `@supab
    cp .env.example .env.local
    ```
 
-3. Aplicar as migrações de `supabase/migrations` no projeto Supabase, em ordem (0001 a 0007).
+3. Aplicar as migrações de `supabase/migrations` no projeto Supabase, em ordem (0001 a 0019). Antes de aplicar em produção, siga `docs/radar-2.0/OPERACAO.md`, seção 4.
 
 4. Criar a operação e, se necessário, convidar o proprietário (ver "Primeiro acesso do proprietário"):
 
@@ -68,7 +70,7 @@ O modelo está em `.env.example`. Os nomes abaixo são os que o código lê.
 | `SUPABASE_SERVICE_ROLE_KEY` | Sim (servidor e worker) | Cliente `adminClient`, que ignora RLS. Nunca expor ao navegador. |
 | `APP_ENCRYPTION_KEY` | Sim para canais | Chave de 32 bytes em base64 para cifrar tokens (`src/lib/crypto.ts`, AES-256-GCM). Sem a chave original, os tokens já salvos não podem ser decifrados. Guardar em local seguro. |
 | `NEXT_PUBLIC_APP_URL` | Recomendada | Base dos links de convite, das URLs de retorno do OAuth e do domínio do app. Padrão no código: `http://localhost:3000`. |
-| `ALLOW_LIVE_SEND` | Não (padrão `false`) | Só `"true"` libera envio real pela WhatsApp. Ver "Autorizações antes de agir". |
+| `ALLOW_LIVE_SEND` | Não (padrão `false`) | Só `"true"` libera envio real pela WhatsApp. Ver `docs/radar-2.0/SEGURANCA.md`, seção 8. |
 | `ALLOW_LIVE_ADS` | Não (padrão `false`) | Só `"true"` libera a criação real de campanhas, sempre pausadas. |
 | `ALLOW_LIVE_CONVERSIONS` | Não (padrão `false`) | Só `"true"` libera o envio real de conversões ao Google e à Meta. |
 | `WHATSAPP_APP_SECRET` | Para webhook | Valida a assinatura `X-Hub-Signature-256`. Sem ela, o webhook recusa as chamadas. |
@@ -94,11 +96,26 @@ Arquivos em `supabase/migrations`. Não há migração de desfazer (rollback) no
 | `0004_channels.sql` | Conexões e segredos, conversas, mensagens, modelos, automações, sequências, eventos de webhook, campanhas, métricas, conversões, importações, pedidos passados e uso de IA. |
 | `0005_hardening.sql` | Endurecimento de regras (gatilhos e políticas) e tabela de rascunhos de reativação. |
 | `0006_security_review.sql` | Correções da revisão de segurança: exclusões bloqueadas pela API, caminhos de arquivo, conexões, arte, margem, descadastro, convites e fila. |
+| `0007_art_quote_version.sql` | Aprovação de arte ligada à versão publicada do orçamento. |
+| `0008_wallet_block_off.sql` | Redefine `is_company_protected`: bloqueio de conta protegida desligado por decisão do dono. |
+| `0009_event_approach_text.sql` | Texto de abordagem por feira (coluna em `events`). |
+| `0010_signals.sql` | Tabela de sinais de oportunidade. |
+| `0011_agents.sql` | Agentes: configuração, tarefas, execuções, ferramentas, memória, aprovações, conversas do Radar IA, orçamento de IA e pausa geral. |
+| `0012_intelligence.sql` | Radar de inteligência: fontes, calendário, concorrência, evidências de contato, supressões; campos novos em empresas e contatos. |
+| `0013_commercial.sql` | Score de lead, cadências, abordagens, base de conhecimento e qualificação. |
+| `0014_marketing_studio.sql` | Canais, atribuição (`touchpoints`), mídia, autorizações de anúncio e estúdio criativo. |
+| `0015_growth.sql` | Catálogo comercial, kits, parceiros, compras públicas, retenção, experimentos e relatórios do diretor. |
+| `0016_cadence_one_open.sql` | Uma cadência aberta por oportunidade (índice único). Falha se já houver duplicidade. |
+| `0017_quote_floor.sql` | Piso de margem e prazo pedido nos custos da versão da cotação. |
+| `0018_studio_indexes.sql` | Índices da biblioteca do estúdio. |
+| `0019_guard_authorship.sql` | Autoria de aprovação de peça criativa e de verificação de edital protegida no banco. |
 
-**Estado das migrações (informação a confirmar):**
+**Estado das migrações (25/12/2026):**
 
-- O responsável informou que as migrações estão aplicadas no projeto Radar B2B. Esta documentação não tem acesso ao Supabase e não confirmou isso.
-As migrações 0001 a 0007 estão aplicadas no projeto Supabase Radar B2B (2026-12-20).
+- 0001 a 0007: registradas como aplicadas no projeto Supabase em 20/12/2026. Esta documentação não tem acesso ao Supabase e não reconferiu isso.
+- 0008 a 0010: estado no Supabase não confirmado.
+- 0011 a 0019: **não aplicadas.** Ordem e verificações em `docs/radar-2.0/OPERACAO.md`, seção 4.
+- Não há migração de desfazer no repositório. A reversão está em `docs/radar-2.0/OPERACAO.md`, seção 5.
 
 ## Comandos
 
@@ -129,17 +146,18 @@ Depois do acesso, o proprietário convida a equipe por `/configuracoes/equipe`.
 ## Estrutura resumida
 
 - `src/app`: rotas (App Router). Telas internas em `src/app/(app)`, páginas públicas em `src/app/s`, `src/app/p` e `src/app/arte`, APIs em `src/app/api`.
-- `src/modules`: regras de domínio por área (`crm`, `radar`, `whatsapp`, `reactivation`, `ads`, `sales`, `production`, `site`, `reports`, `ai`).
+- `src/modules`: regras de domínio, 28 módulos (lista em `docs/radar-2.0/ARQUITETURA.md`, seção 6).
 - `src/worker/index.ts`: processo de jobs e agendador.
 - `src/lib`: autenticação, papéis, clientes Supabase, criptografia, jobs e variáveis de ambiente.
-- `supabase/migrations`: schema, RLS e gatilhos.
-- `scripts/bootstrap.ts`: criação da operação e primeiro convite.
-- `tests`: testes unitários (11 arquivos).
-- `docs`: documentação de operação, requisitos, anúncios, integrações e contratos entre frentes.
+- `supabase/migrations`: schema, RLS e gatilhos (19 migrações).
+- `scripts/bootstrap.ts`: criação da operação e primeiro convite. Os scripts `scripts/e2e*.ts` gravam no Supabase de `.env.local`; ver `docs/radar-2.0/OPERACAO.md`.
+- `tests`: 44 arquivos de teste com Vitest. O banco é testado em PGlite; os roteiros E2E ficam em `tests/e2e/roteiros.test.ts`.
+- `docs`: documentação de operação, requisitos, anúncios, integrações e contratos entre frentes; `docs/radar-2.0/` tem a documentação do Radar 2.0.
 
 ## Documentação relacionada
 
-- `docs/operacao.md`: worker, observabilidade, reprocessamento, exportação, backup, publicação, canais e autorizações.
+- `docs/radar-2.0/`: arquitetura, agentes, integrações, segurança, operação (publicação e rollback), homologação, roteiro e inventário do Radar 2.0.
+- `docs/operacao.md`: worker, observabilidade, reprocessamento, exportação, backup, publicação, canais e autorizações. Anterior ao 2.0; a seção de reivindicação de jobs está desatualizada (ver `docs/radar-2.0/OPERACAO.md`, seção 3).
 - `docs/matriz-requisitos.md`: requisitos com rota, estados, evidência e status.
 - `docs/anuncios.md`: regras de anúncios e conversões, com o que está confirmado e o que não está.
 - `docs/integracoes.md`: conferência das APIs de Google, Meta e WhatsApp.
