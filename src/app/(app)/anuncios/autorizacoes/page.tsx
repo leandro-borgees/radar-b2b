@@ -80,7 +80,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ t
                 </Field>
                 <fieldset className="text-sm">
                   <legend>Ações</legend>
-                  {Object.entries(ACTIONS).map(([v, l]) => <label key={v} className="mr-3"><input type="checkbox" name="actions" value={v} /> {l}</label>)}
+                  {Object.entries(ACTIONS).map(([v, l]) => <label key={v} className="mr-3 inline-flex min-h-8 items-center gap-1 whitespace-nowrap"><input type="checkbox" name="actions" value={v} /> {l}</label>)}
                 </fieldset>
                 <Field label="Limite de verba diária (R$)"><input name="max" required inputMode="decimal" className={inputCls} /></Field>
                 <Field label="Teto mensal (R$, opcional)"><input name="month_max" inputMode="decimal" className={inputCls} /></Field>
