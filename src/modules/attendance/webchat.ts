@@ -19,6 +19,7 @@ import { preflight } from "@/modules/quality/preflight";
 import { must } from "@/modules/whatsapp/context";
 import { parsePolicy } from "./policy";
 import { qualify, type Ai } from "./rules";
+import { handOff } from "./handoff";
 import { createQuoteDraft, loadCatalog, loadKnowledge, qualifyLead } from "./service";
 
 export const SESSION_HOURS = 24;
@@ -182,7 +183,7 @@ async function answer(db: SupabaseClient, ws: Workspace, conv: Conv, key: string
   });
   // Retida: o visitante não recebe o texto e uma pessoa assume.
   if (!quality.allowed) {
-    must(await db.from("conversations").update({ status: "needs_human" }).eq("workspace_id", ws.id).eq("id", conv.id));
+    await handOff(db, ws.id, { conversationId: conv.id, opportunityId: conv.opportunity_id, reason: "Resposta retida pelo fiscal de qualidade", now });
     return;
   }
   const saved = await db.from("messages").insert({
@@ -191,7 +192,7 @@ async function answer(db: SupabaseClient, ws: Workspace, conv: Conv, key: string
     status: "received", status_detail: "Exibida no webchat", created_at: new Date(now.getTime() + 1).toISOString(),
   });
   if (saved.error && saved.error.code !== "23505") throw new Error(saved.error.message);
-  if (q.needsHuman) must(await db.from("conversations").update({ status: "needs_human" }).eq("workspace_id", ws.id).eq("id", conv.id));
+  if (q.needsHuman) await handOff(db, ws.id, { conversationId: conv.id, opportunityId: conv.opportunity_id, reason: q.handoffReason ?? "Encaminhado para uma pessoa", now });
 }
 
 async function identify(db: SupabaseClient, ws: Workspace, conv: Conv, o: { name: string; company: string; phone: string | null; email: string | null }): Promise<Conv> {

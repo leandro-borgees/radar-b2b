@@ -141,7 +141,7 @@ export default async function Quote({ params, searchParams }: { params: Promise<
 
         {sales && (
           <Card title="Link da proposta">
-            {versions!.some((v) => v.published_at) ? <LinkButton action={createProposalLink} hidden={{ quote_id: id }} label="Gerar link (15 dias)" /> : <p className="text-sm">Publique uma versão primeiro.</p>}
+            {versions!.some((v) => v.published_at) ? <LinkButton action={createProposalLink} hidden={{ quote_id: id }} label="Gerar link (até 15 dias ou o fim da validade)" /> : <p className="text-sm">Publique uma versão primeiro.</p>}
             <ul className="mt-3 space-y-2 text-sm">
               {links?.map((l) => (
                 <li key={l.id} className="flex flex-wrap items-center gap-2">

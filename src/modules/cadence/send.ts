@@ -11,6 +11,7 @@ import { release, reserve, reserveSlot } from "@/lib/reserve";
 import { fetchAll } from "@/modules/reports/fetch";
 import { emergencyReason } from "@/modules/maintenance/emergency";
 import { preflight } from "@/modules/quality/preflight";
+import { stopSequences } from "@/modules/whatsapp/sequences";
 import { suppress } from "@/modules/contacts/suppression";
 import { zonedToIso, isoToZoned } from "@/modules/crm/util";
 import { isBusinessDay, type Calendar } from "@/modules/scoring/sla";
@@ -268,12 +269,14 @@ export async function applyEvent(db: SupabaseClient, e: MailEvent, now = new Dat
     if (m.contact_id) await optOut(db, ws, m.contact_id, "Reclamação de spam");
     await save({}, { unsubscribed_at: now.toISOString() });
     await stop("Reclamação de spam");
+    await stopSequences(db, ws, { opportunityId: m.opportunity_id, contactId: m.contact_id ?? undefined }, "Reclamação de spam");
   } else {
     // A cadência para antes de qualquer leitura: falha ao baixar o texto não mantém o envio de pé.
     const context = { ...m.context, replied_at: m.context.replied_at ?? now.toISOString() };
     if (m.status !== "replied") {
       await save({ status: "replied" }, context);
       await stop("Houve resposta");
+      await stopSequences(db, ws, { opportunityId: m.opportunity_id, contactId: m.contact_id ?? undefined }, "Contato respondeu");
       must(await db.from("activities").insert({ workspace_id: ws, opportunity_id: m.opportunity_id, kind: "return_manual",
         body: "Resposta recebida por e-mail.", occurred_at: now.toISOString() }));
     }

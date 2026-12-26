@@ -6,7 +6,8 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { sha256 } from "@/lib/crypto";
 import { appUrl } from "@/lib/env";
-import { proposalCheck } from "@/modules/sales/proposal-check";
+import { linkCheck, proposalCheck } from "@/modules/sales/proposal-check";
+import { readLink } from "@/modules/sales/proposal-link";
 import { publicItems } from "@/modules/sales/pricing";
 import { must } from "@/modules/whatsapp/context";
 import { RULES, amountsIn, checkContent, finding, validRecipient, verdict, type Backing, type Finding, type Origin, type Result } from "./rules";
@@ -78,6 +79,53 @@ async function proposalFindings(db: SupabaseClient, ws: string, a: Action, now: 
   return { findings: [], amounts };
 }
 
+type LinkTarget = Pick<Action, "text" | "opportunityId" | "contactId" | "conversationId">;
+const appHosts = () => { try { return [new URL(appUrl()).host]; } catch { return []; } };
+
+/** Para caminhos que não passam pelo envio (wa.me): motivo para não liberar o texto, ou null. */
+export async function pastedLinkBlock(db: SupabaseClient, ws: string, a: LinkTarget, now = new Date()) {
+  const [first] = await pastedLinks(db, ws, a, now);
+  return first ? first.evidence || "Link de proposta recusado." : null;
+}
+
+/**
+ * Link de proposta colado num texto qualquer: as mesmas conferências do envio de proposta
+ * (revogação, expiração, validade, margem) e o destinatário tem de ser o dono da cotação.
+ */
+async function pastedLinks(db: SupabaseClient, ws: string, a: LinkTarget, now: Date) {
+  const ownHosts = appHosts();
+  const findings: Finding[] = [];
+  const bad = (why: string) => findings.push(finding("proposta", "hard", why));
+  for (const [, host, token] of a.text.matchAll(/(?:https?:\/\/)?([^\s/]*)\/p\/([A-Za-z0-9_-]{32})(?![A-Za-z0-9_-])/g)) {
+    const link = await readLink(db, token, ws);
+    if (!link) {
+      if (ownHosts.includes(host.toLowerCase())) bad("Link de proposta desconhecido.");
+      continue;
+    }
+    if (link.revoked_at || new Date(link.expires_at) <= now) { bad("Link de proposta expirado ou revogado."); continue; }
+    const check = await linkCheck(db, ws, link.quote_id, now);
+    if (!check.ok) { bad(check.reason); continue; }
+    if (link.quote_version_id && link.quote_version_id !== check.version.id) { bad("O link é de uma versão superada."); continue; }
+    if (!await ownsQuote(db, ws, a, link.quote_id)) bad("Este link é da proposta de outro cliente.");
+  }
+  return findings;
+}
+
+async function ownsQuote(db: SupabaseClient, ws: string, a: LinkTarget, quoteId: string) {
+  const quote = must(await db.from("quotes").select("opportunity_id").eq("workspace_id", ws).eq("id", quoteId).single()) as { opportunity_id: string };
+  if (a.opportunityId === quote.opportunity_id) return true;
+  const contactId = a.contactId ?? (a.conversationId
+    ? (must(await db.from("conversations").select("contact_id").eq("workspace_id", ws).eq("id", a.conversationId).maybeSingle()) as
+        { contact_id: string | null } | null)?.contact_id
+    : null);
+  if (!contactId) return false;
+  const opp = must(await db.from("opportunities").select("contact_id,company_id").eq("workspace_id", ws).eq("id", quote.opportunity_id).single()) as
+    { contact_id: string | null; company_id: string | null };
+  if (opp.contact_id === contactId) return true;
+  const contact = must(await db.from("contacts").select("company_id").eq("workspace_id", ws).eq("id", contactId).maybeSingle()) as { company_id: string | null } | null;
+  return !!opp.company_id && contact?.company_id === opp.company_id;
+}
+
 async function repeated(db: SupabaseClient, ws: string, a: Action, now: Date) {
   // E-mail já tem o limite de um por endereço a cada 24 h: a repetição olha uma semana.
   const since = new Date(now.getTime() - (a.channel === "email" ? 7 : 1) * DAY).toISOString();
@@ -102,10 +150,10 @@ export async function preflight(db: SupabaseClient, ws: string, a: Action): Prom
   const proposal = a.idempotencyKey?.startsWith("proposal:") ? await proposalFindings(db, ws, a, now) : null;
   const backing = await backingFor(db, ws, a, now);
   backing.amounts.push(...proposal?.amounts ?? []);
-  const own = (() => { try { return [new URL(appUrl()).host]; } catch { return []; } })();
+  const own = appHosts();
   const findings = [
     ...validRecipient(a.channel, a.to) ? [] : [finding("destinatario", "hard")],
-    ...proposal?.findings ?? [],
+    ...proposal?.findings ?? await pastedLinks(db, ws, a, now),
     ...checkContent(a.text, { origin: a.origin, backing, trustedHosts: own }),
     // O texto fixo do atendimento pode se repetir no chat, onde o visitante pergunta duas vezes.
     ...a.channel !== "webchat" && await repeated(db, ws, a, now) ? [finding("repetida", "soft")] : [],

@@ -9,6 +9,7 @@ import { isWhatsApp } from "@/modules/whatsapp/conversations";
 import { isOptOut } from "@/modules/whatsapp/eligibility";
 import { replayStatuses } from "@/modules/whatsapp/inbound";
 import { dispatch, queueMessage } from "@/modules/whatsapp/send";
+import { handOff } from "./handoff";
 import { parsePolicy } from "./policy";
 import type { Ai } from "./rules";
 import { createQuoteDraft, openFromConversation, qualifyLead } from "./service";
@@ -54,7 +55,7 @@ export async function autoReply(db: SupabaseClient, ws: string, o: {
   if (isOptOut(inbound.body)) return stop("Contato pediu para sair.");
 
   const handoff = async (reason: string, extra: Partial<ReplyOutcome> = {}) => {
-    must(await db.from("conversations").update({ status: "needs_human" }).eq("workspace_id", ws).eq("id", conv.id));
+    await handOff(db, ws, { conversationId: conv.id, opportunityId: extra.opportunityId ?? conv.opportunity_id, reason, now });
     return stop(reason, { needsHuman: true, ...extra });
   };
   const key = `auto:${o.messageId}`;
@@ -90,6 +91,13 @@ export async function autoReply(db: SupabaseClient, ws: string, o: {
   if (refusal) return stop(refusal.reason, extra);
   // Efeito externo: passa pela allowlist do agente (desativar a ferramenta ou reduzir a autonomia barra).
   // Fila e envio juntos: recusada, nada fica na fila.
+  // A qualificação pode demorar: uma pessoa pode ter assumido, ou o cliente escrito de novo, nesse intervalo.
+  const current = must(await db.from("conversations").select("status,assignee_id").eq("workspace_id", ws).eq("id", conv.id).single()) as
+    { status: string; assignee_id: string | null };
+  if (current.status !== "open" || current.assignee_id) return stop("Conversa assumida por uma pessoa.", extra);
+  const newest = must(await db.from("messages").select("id").eq("workspace_id", ws).eq("conversation_id", conv.id)
+    .eq("direction", "in").order("created_at", { ascending: false }).limit(1)) as { id: string }[];
+  if (newest[0]?.id !== o.messageId) return stop("Há mensagem mais nova do cliente.", extra);
   const send = async () => {
     const queued = await queueMessage(db, ws, {
       conversationId: conv.id, body: q.suggestedReply, idempotencyKey: key,

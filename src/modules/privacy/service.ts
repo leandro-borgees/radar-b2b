@@ -302,6 +302,13 @@ async function scrubMentions(db: SupabaseClient, ws: string, c: Contact, sharedP
     await rewrite("director_briefings", "content");
     for (const column of ["title", "note", "next_action"]) await rewrite("director_items", column);
   } else if (!["42P01", "PGRST205"].includes(director.error.code ?? "")) throw new Error(director.error.message);
+  // Regras de processos (0034): texto escrito por pessoas pode citar o titular. O hash fica marcado.
+  const processes = await db.from("process_versions").select("id").limit(1);
+  if (!processes.error) {
+    for (const r of await find("process_versions", ["content", "content_hash"], (v) => !mentions(v.content))) {
+      await write("process_versions", [r], { content: deep(r.content), content_hash: `anonimizado:${r.content_hash}` });
+    }
+  } else if (!["42P01", "PGRST205"].includes(processes.error.code ?? "")) throw new Error(processes.error.message);
   // Fila: só o que já terminou.
   const jobs = await find("jobs", ["status", "payload", "last_error"], (r) => !["done", "failed", "cancelled"].includes(String(r.status)));
   await write("jobs", jobs, { payload: {}, last_error: null });

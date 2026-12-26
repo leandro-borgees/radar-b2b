@@ -11,7 +11,7 @@ const schema = z.object({
   comment: z.string().trim().max(1000).default(""),
 });
 const MESSAGES: Record<string, string> = {
-  ok: "Resposta registrada. Obrigado!", ja_registrado: "A aprovação já estava registrada.",
+  ok: "Resposta registrada. Obrigado!", revisar: "Precisamos revisar esta proposta antes do aceite. Nossa equipe vai entrar em contato.", ja_registrado: "A aprovação já estava registrada.",
   link_invalido: "Link expirado ou cancelado.", versao_invalida: "Versão inválida.",
   versao_superada: "Esta versão já não é a vigente. Confira a atual abaixo.", proposta_expirada: "A validade da proposta terminou.",
 };

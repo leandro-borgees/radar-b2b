@@ -159,7 +159,7 @@ export default async function Page({ params, searchParams }: { params: Promise<{
           </Card>
           {hasPhone && (
             <Card title="Enviar pelo seu WhatsApp (manual)">
-              <WaDraft key={chosen?.id ?? "livre"} {...(blocked ? { blocked } : { phone: conv.phone })} initial={draft} />
+              <WaDraft key={chosen?.id ?? "livre"} target={{ conversationId: conv.id }} {...(blocked ? { blocked } : { phone: conv.phone })} initial={draft} />
               <form action={addEntry} className="mt-3 space-y-2">
                 {hidden}
                 <input type="hidden" name="direction" value="manual_log" />

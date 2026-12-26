@@ -18,8 +18,8 @@ import { checkEligibility, must } from "@/modules/whatsapp/context";
 import { findOrCreateConversation } from "@/modules/whatsapp/conversations";
 import { replayStatuses } from "@/modules/whatsapp/inbound";
 import { dispatch, queueMessage } from "@/modules/whatsapp/send";
-import { startSequence } from "@/modules/whatsapp/sequences";
 import { proposalCheck } from "./proposal-check";
+import { followProposal, insertLink } from "./proposal-link";
 
 export function parseProposalPolicy(channels: unknown) {
   const p = ((channels as { proposal?: Record<string, unknown> } | null)?.proposal ?? {}) as Record<string, unknown>;
@@ -98,7 +98,7 @@ export async function autoSendProposal(db: SupabaseClient, ws: string, versionId
     const secret = newToken();
     // Link dura até o fim da validade, no máximo 15 dias.
     const expires = new Date(Math.min(now.getTime() + 15 * 86400_000, Date.parse(`${day(v.valid_until)}T23:59:59-03:00`)));
-    must(await db.from("proposal_links").insert({ workspace_id: ws, quote_id: v.quote_id, token_hash: sha256(secret), expires_at: expires.toISOString() }));
+    must(await insertLink(db, { workspace_id: ws, quote_id: v.quote_id, quote_version_id: v.id, token_hash: sha256(secret), expires_at: expires.toISOString() }));
     const body = `Olá! Segue a proposta ${quote.number}, versão ${v.version}, da ${space.name}: total ${brl(priced.total)}, válida até ${date(day(v.valid_until))}.\n`
       + `${o.baseUrl ?? appUrl()}/p/${secret}\nPelo link você pode aprovar, pedir revisão ou recusar.`;
     const queued = await queueMessage(db, ws, { conversationId: conversation.id, body, idempotencyKey: key, spec });
@@ -123,9 +123,8 @@ export async function autoSendProposal(db: SupabaseClient, ws: string, versionId
     // Simulação não move o funil nem agenda acompanhamento.
     if (!simulated) {
       await advanceStage(db, db, ws, quote.opportunity_id, "Proposta enviada");
-      await startSequence(db, ws, {
-        contactId: opp.contact_id!, opportunityId: quote.opportunity_id, automationKind: "proposal_followup", dedupeKey: `proposal:${v.quote_id}`,
-      }).catch((e: Error) => console.error("acompanhamento da proposta", e.message));
+      await followProposal(db, ws, { contactId: opp.contact_id!, opportunityId: quote.opportunity_id, quoteId: v.quote_id, versionId: v.id })
+        .catch((e: Error) => console.error("acompanhamento da proposta", e.message));
     }
   }
   return { sent: true, reason: sent.status_detail ?? "Enviada.", status: sent.status, messageId };
@@ -177,7 +176,7 @@ async function byEmail(db: SupabaseClient, ws: string, p: MailProposal): Promise
     const check = await draftBlock(db, ws, { ...draft, id: "" } as Draft, { provider: { allowsCold: true }, now: p.now });
     if (check.block !== null) return no(check.block);
     const expires = new Date(Math.min(p.now.getTime() + 15 * 86400_000, Date.parse(`${p.validUntil}T23:59:59-03:00`)));
-    must(await db.from("proposal_links").insert({ workspace_id: ws, quote_id: p.quoteId, token_hash: sha256(secret), expires_at: expires.toISOString() }));
+    must(await insertLink(db, { workspace_id: ws, quote_id: p.quoteId, quote_version_id: p.versionId, token_hash: sha256(secret), expires_at: expires.toISOString() }));
     const body = `Olá! Segue a proposta ${p.number}, versão ${p.version}, da ${p.workspaceName}: total ${brl(p.total)}, válida até ${date(p.validUntil)}.\n`
       + `${p.baseUrl ?? appUrl()}/p/${secret}\nPelo link você pode aprovar, pedir revisão ou recusar.`;
     const saved = await db.from("outreach_messages").insert({ ...draft, workspace_id: ws, subject: `Proposta ${p.number} - ${p.workspaceName}`, body });

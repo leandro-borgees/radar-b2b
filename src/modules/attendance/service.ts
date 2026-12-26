@@ -36,7 +36,7 @@ export type Conversation = {
 const CONV_COLS = "id,contact_id,opportunity_id,phone,status,last_inbound_at,referral";
 
 export type Saved = {
-  data: { ai?: AiOutput | null; fields?: Fields; operator?: Partial<Record<Key, string>>; recommendations?: Recommendations; nextAction?: string; source?: string; knowledgeIds?: string[] };
+  data: { ai?: AiOutput | null; intent?: string | null; fields?: Fields; operator?: Partial<Record<Key, string>>; recommendations?: Recommendations; nextAction?: string; source?: string; knowledgeIds?: string[] };
   missing: string[]; summary: string | null; suggested_reply: string | null; needs_human: boolean;
   handoff_reason: string | null; updated_at: string;
 };
@@ -117,7 +117,7 @@ export async function saveQualification(db: SupabaseClient, ws: string, lead: Le
   operator: Partial<Record<Key, string>>, crm = true) {
   must(await db.from("lead_qualifications").upsert({
     workspace_id: ws, opportunity_id: lead.opp.id,
-    data: { ai: q.ai, fields: q.fields, operator, recommendations: q.recommendations, nextAction: q.nextAction, source: q.source, knowledgeIds: q.knowledgeIds },
+    data: { ai: q.ai, intent: q.intent, fields: q.fields, operator, recommendations: q.recommendations, nextAction: q.nextAction, source: q.source, knowledgeIds: q.knowledgeIds },
     missing: q.missing, summary: q.summary, suggested_reply: q.suggestedReply, needs_human: q.needsHuman,
     handoff_reason: q.handoffReason, simulated: false, updated_at: new Date().toISOString(),
   }, { onConflict: "workspace_id,opportunity_id" }));

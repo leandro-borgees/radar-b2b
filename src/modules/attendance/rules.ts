@@ -82,7 +82,7 @@ export function extractFields(text: string, todayIso: string): Values {
   };
 }
 
-export type HandoffKind = "injection" | "complaint" | "discount" | "production" | "complex" | "human" | "unanswered";
+export type HandoffKind = "injection" | "complaint" | "discount" | "production" | "complex" | "human" | "unanswered" | "change" | "unavailable";
 export type Handoff = { kind: HandoffKind; reason: string };
 
 const HANDOFF: [HandoffKind, string, RegExp][] = [
@@ -91,7 +91,9 @@ const HANDOFF: [HandoffKind, string, RegExp][] = [
   ["complaint", "Possível insatisfação ou reclamação",
     /reclama|insatisfe|pessim|horrivel|absurdo|decepcion|atrasad|atraso|veio (errado|com defeito|quebrado)|com defeito|procon|cancelar|reembolso|estorno|dinheiro de volta/],
   ["discount", "Pedido de desconto ou condição especial",
-    /desconto|mais barato|abaixar|baixar o (preco|valor)|melhor(ar)? (o )?(preco|valor)|cobrir (a )?oferta|condicao especial|prazo de pagamento|faturado? (em|para) \d/],
+    /desconto|mais barato|abaixar|baixar o (preco|valor)|melhor(ar)? (o )?(preco|valor)|cobrir (a )?oferta|condicao especial|prazo de pagamento|faturado? (em|para) \d|muito caro|(ta|esta|ficou) caro|fora do (meu |nosso )?orcamento|acima do (meu |nosso )?orcamento/],
+  ["change", "Pedido de alteração de pedido ou proposta",
+    /\b(mudar|alterar|trocar|aumentar|diminuir|reduzir|cancelar)\b.{0,30}\b(pedido|quantidade|cotacao|proposta|entrega|endereco|arte)\b/],
   ["production", "Dúvida sobre pedido em produção ou entrega",
     /meu pedido|nosso pedido|em producao|como (esta|anda) a producao|rastre|codigo de envio|ja (saiu|chegou|foi enviado)|status do pedido/],
   ["complex", "Pedido complexo, fora do catálogo padrão",
@@ -104,6 +106,29 @@ export const detectHandoffs = (text: string): Handoff[] => {
   const low = plain(text);
   return HANDOFF.filter(([, , re]) => re.test(low)).map(([kind, reason]) => ({ kind, reason }));
 };
+
+export type Intent = "cotação" | "status" | "dúvida" | "reclamação" | "recompra" | "objeção" | "alteração" | "falar com humano";
+const INTENT_BY_HANDOFF: [HandoffKind, Intent][] = [
+  ["human", "falar com humano"], ["complaint", "reclamação"], ["change", "alteração"], ["discount", "objeção"], ["production", "status"],
+];
+/** Intenção principal da conversa, por regras. Nulo quando o texto não deixa claro. */
+export function classifyIntent(text: string): Intent | null {
+  const found = new Set(detectHandoffs(text).map((h) => h.kind));
+  const hit = INTENT_BY_HANDOFF.find(([kind]) => found.has(kind));
+  if (hit) return hit[1];
+  const low = plain(text);
+  if (/repetir (o )?pedido|mesmo (do|que o) (ano|mes|pedido)|como da (outra|ultima) vez|comprar (de novo|novamente)|novo pedido igual/.test(low)) return "recompra";
+  if (/orcamento|cotacao|cotar|quanto (custa|sai|fica)|preco|preciso de|quero|gostaria de/.test(low)) return "cotação";
+  return text.includes("?") ? "dúvida" : null;
+}
+
+/** Produto pedido pelo nome comum que não existe no catálogo publicado. Sem catálogo, não afirma nada. */
+const PRODUCT_NOUN = /\b(camiseta|caneca|garrafa|mochila|caderno|caneta|sacola|squeeze|bone|chaveiro|guarda-chuva|copo|necessaire|pendrive)s?\b/g;
+export function unavailableProducts(text: string, catalog: { name: string; description: string | null }[]): string[] {
+  if (!catalog.length) return [];
+  const known = plain(catalog.map((p) => `${p.name} ${p.description ?? ""}`).join(" "));
+  return [...new Set([...plain(text).matchAll(PRODUCT_NOUN)].map((m) => m[1]))].filter((noun) => !known.includes(noun));
+}
 
 export type Knowledge = { id: string; topic: string; question: string | null; answer: string };
 const STOP = new Set("para com uma que voce voces como qual quais sobre tem dos das por mais meu minha nosso nossa gostaria quero queria favor bom dia boa tarde noite ola".split(" "));
@@ -134,7 +159,7 @@ export type CatalogProduct = {
 export type Kit = { id: string; name: string; occasion: string; tier: Tier; items: { product_id: string; per_kit: number }[] };
 export type Tier = "economy" | "intermediate" | "premium";
 export const TIER_LABEL: Record<Tier, string> = { economy: "Econômico", intermediate: "Intermediário", premium: "Premium" };
-export type Suggestion = { productId: string; name: string; unitPriceCents: number | null; fitsBudget: boolean | null; belowMinimum: boolean; leadDays?: number | null };
+export type Suggestion = { productId: string; name: string; unitPriceCents: number | null; fitsBudget: boolean | null; belowMinimum: boolean; minQuantity?: number; leadDays?: number | null };
 export type Recommendations = {
   products: Suggestion[];
   tiers: { tier: Tier; label: string; from: "kit" | "preço"; name?: string; items: { productId: string; name: string; perKit: number }[] }[];
@@ -159,7 +184,7 @@ export function recommend(catalog: CatalogProduct[], kits: Kit[], f: Fields, tex
   })).filter((x) => x.score >= 3).sort((a, b) => b.score - a.score || a.p.name.localeCompare(b.p.name)).map((x) => x.p);
   const suggest = (p: CatalogProduct): Suggestion => {
     const price = unitPrice(p, quantity);
-    return { productId: p.id, name: p.name, unitPriceCents: price, belowMinimum: !!quantity && quantity < p.min_quantity, leadDays: p.lead_days ?? null,
+    return { productId: p.id, name: p.name, unitPriceCents: price, belowMinimum: !!quantity && quantity < p.min_quantity, minQuantity: p.min_quantity, leadDays: p.lead_days ?? null,
       fitsBudget: price && quantity && budget ? price * quantity <= budget : null };
   };
 
@@ -208,6 +233,8 @@ export function composeReply(o: { name: string | null; handoffs: Handoff[]; know
   for (const k of o.knowledge) if (!hasInternalTerms(k.answer)) parts.push(k.answer);
   const names = o.rec.products.filter((p) => !p.belowMinimum).slice(0, 3).map((p) => p.name);
   if (names.length) parts.push(`Temos no catálogo opções como: ${names.join(", ")}.`);
+  const minimum = o.rec.products.filter((p) => p.belowMinimum && p.minQuantity).slice(0, 2);
+  if (minimum.length) parts.push(`Quantidade mínima: ${minimum.map((p) => `${p.name}, ${p.minQuantity} unidades`).join("; ")}.`);
   const kits = o.rec.tiers.flatMap((t) => (t.from === "kit" && t.name && !hasInternalTerms(t.name) ? [`${t.name} (${t.label.toLowerCase()})`] : []));
   if (kits.length) parts.push(`Também montamos kits: ${kits.join(", ")}.`);
   if (o.handoffs.length) parts.push("Vou confirmar a sua dúvida com a equipe e retorno por aqui.");
@@ -232,6 +259,7 @@ export const AI_SYSTEM = [
 ].join("\n");
 
 export type Qualification = {
+  intent: Intent | null;
   fields: Fields; missing: Key[]; recommendations: Recommendations; knowledgeIds: string[];
   needsHuman: boolean; handoffReason: string | null; summary: string; nextAction: string;
   /** Última saída válida da IA, guardada para não se perder numa nova execução sem ela. */
@@ -279,6 +307,8 @@ export async function qualify(i: QualifyInput, ai?: Ai): Promise<Qualification> 
   // As regras rodam sobre o texto cru: uma resposta manipulada da IA não as desliga.
   const handoffs = detectHandoffs(text);
   if (unanswered(text, matched)) handoffs.push({ kind: "unanswered", reason: "Dúvida sem resposta na base de conhecimento" });
+  const missingProducts = unavailableProducts(text, i.catalog);
+  if (missingProducts.length) handoffs.push({ kind: "unavailable", reason: `Produto fora do catálogo: ${missingProducts.join(", ")}` });
   const reasons = handoffs.map((h) => h.reason);
   if (out?.needs_human && !reasons.length) reasons.push(`Sinalizado pela IA: ${out.reason?.slice(0, 200) || "revisar"}`);
 
@@ -290,7 +320,7 @@ export async function qualify(i: QualifyInput, ai?: Ai): Promise<Qualification> 
     : "Criar o rascunho de cotação e precificar.";
   const replyHandoffs: Handoff[] = handoffs.length || !reasons.length ? handoffs : [{ kind: "complex", reason: reasons[0] }];
   return {
-    fields, missing, recommendations: rec, knowledgeIds: matched.map((k) => k.id), needsHuman: reasons.length > 0,
+    intent: classifyIntent(text), fields, missing, recommendations: rec, knowledgeIds: matched.map((k) => k.id), needsHuman: reasons.length > 0,
     handoffReason: reasons.join("; ") || null, summary, nextAction,
     suggestedReply: composeReply({ name: i.name, handoffs: replyHandoffs, knowledge: matched, rec, missing }),
     ai: out, source: out ? "ai" : "rules", notice: answer && "error" in answer ? answer.error : null,

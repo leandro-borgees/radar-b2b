@@ -24,7 +24,9 @@ export const localHour = (now: Date, timeZone: string) =>
 
 const normalize = (s: string) =>
   s.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().replace(/[^a-z ]/g, " ").replace(/\s+/g, " ").trim();
-const OPT_OUT = new Set(["sair", "parar", "stop", "pare", "descadastrar", "quero sair", "parar mensagens", "nao quero receber", "nao quero mais receber"]);
+const OPT_OUT = new Set(["sair", "parar", "stop", "pare", "descadastrar", "quero sair", "parar mensagens", "nao quero receber", "nao quero mais receber",
+  "parem de me mandar mensagens", "pare de me mandar mensagens", "nao me mande mais mensagens", "nao me mandem mais mensagens",
+  "nao envie mais mensagens", "nao enviem mais mensagens", "quero me descadastrar", "remova meu numero", "remover meu numero"]);
 /** Só a mensagem inteira conta: "vou sair às 18h" não descadastra. */
 export const isOptOut = (text: string | null) => !!text && OPT_OUT.has(normalize(text));
 

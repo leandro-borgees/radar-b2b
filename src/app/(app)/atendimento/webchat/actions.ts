@@ -56,7 +56,7 @@ export async function replyWebchat(f: FormData) {
   if (stopped) fail(back, stopped);
   const key = text(f, "key") || randomUUID();
   const quality = await preflight(admin, workspace.id, {
-    channel: "webchat", origin: "human", subjectId: key, to: String(conv!.phone), text: body, opportunityId: conv!.opportunity_id,
+    channel: "webchat", origin: "human", subjectId: key, to: String(conv!.phone), text: body, opportunityId: conv!.opportunity_id, conversationId: id,
   });
   if (!quality.allowed) fail(back, quality.reason);
   // "manual_log" conta como resposta de pessoa e fica fora do limite de envios do WhatsApp.

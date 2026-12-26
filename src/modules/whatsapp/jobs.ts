@@ -8,13 +8,14 @@ import { pausedWorkspaces } from "@/modules/maintenance/pause";
 import { TEMPLATE_COLS, checkEligibility, must, type Template } from "./context";
 import { findOrCreateConversation } from "./conversations";
 import { replayStatuses } from "./inbound";
+import { followUpStop } from "@/modules/sales/proposal-link";
 import { dispatch, queueMessage, renderTemplate } from "./send";
 import { enqueueStep } from "./sequences";
 
 export async function sequenceStep(job: Job, db: SupabaseClient) {
   const ws = job.workspace_id!;
   const { sequenceId, step } = job.payload as { sequenceId: string; step: number };
-  const seq = must(await db.from("sequences").select("id, automation_id, contact_id, opportunity_id, step, status")
+  const seq = must(await db.from("sequences").select("id, automation_id, contact_id, opportunity_id, step, status, dedupe_key")
     .eq("workspace_id", ws).eq("id", sequenceId).maybeSingle());
   if (!seq || seq.status !== "active" || seq.step !== step) return;
   const set = async (patch: Record<string, unknown>) => {
@@ -30,6 +31,10 @@ export async function sequenceStep(job: Job, db: SupabaseClient) {
   const auto = must(await db.from("automations").select("kind, template_id, delay_hours, max_steps, send_from_hour, send_to_hour, enabled")
     .eq("workspace_id", ws).eq("id", seq.automation_id).single())!;
   if (!auto.enabled) return set({ status: "paused", stop_reason: "Automação pausada" });
+  if (auto.kind === "proposal_followup") {
+    const why = await followUpStop(db, ws, { dedupeKey: String(seq.dedupe_key), contactId: seq.contact_id as string });
+    if (why) return stop(why);
+  }
   const template = must(await db.from("message_templates").select(TEMPLATE_COLS)
     .eq("workspace_id", ws).eq("id", auto.template_id).maybeSingle()) as Template | null;
   if (!template) return stop("Modelo removido");

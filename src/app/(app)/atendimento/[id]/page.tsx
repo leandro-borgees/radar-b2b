@@ -63,6 +63,7 @@ export default async function Page({ params, searchParams }: {
             {saved ? (
               <div className="space-y-1 text-sm">
                 <p>{saved.summary}</p>
+                {saved.data.intent && <p><strong>Intenção:</strong> {saved.data.intent}</p>}
                 {saved.handoff_reason && <p><strong>Motivo:</strong> {saved.handoff_reason}</p>}
                 <p><strong>Próxima ação:</strong> {saved.data.nextAction ?? "não informada"}</p>
                 {saved.missing.length > 0 && <p><strong>Falta:</strong> {saved.missing.map(fieldLabel).join(", ")}</p>}
@@ -102,7 +103,7 @@ export default async function Page({ params, searchParams }: {
                     : <Link className={buttonCls} href={`/whatsapp/${conversation.id}`}>Abrir conversa e ligar a esta oportunidade</Link>}
                 </>
               ) : phone ? (
-                <WaDraft key={saved.updated_at} {...(blocked ? { blocked } : { phone })} initial={saved.suggested_reply ?? ""} />
+                <WaDraft key={saved.updated_at} target={{ opportunityId: id }} {...(blocked ? { blocked } : { phone })} initial={saved.suggested_reply ?? ""} />
               ) : <p className="whitespace-pre-wrap text-sm">{saved.suggested_reply}</p>}
             </Card>
           )}

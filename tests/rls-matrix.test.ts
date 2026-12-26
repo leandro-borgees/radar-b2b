@@ -24,7 +24,7 @@ const CM: Role[] = [...C, "media"];
 const NONE: Role[] = [];
 
 type Ctx = Record<"ws" | "company" | "contact" | "stage" | "opportunity" | "connection" | "campaign" | "product"
-  | "competitor" | "cadence" | "enrollment" | "task" | "run" | "source" | "partnership" | "experiment" | "authorization" | "skill" | "skillVersion" | "user", string>;
+  | "competitor" | "cadence" | "enrollment" | "task" | "run" | "source" | "partnership" | "experiment" | "authorization" | "skill" | "skillVersion" | "process" | "processVersion" | "user", string>;
 type Spec = {
   read: Role[]; insert: Role[]; update: Role[]; delete: Role[];
   /** Linha válida; `n` diferencia as colunas únicas. */
@@ -84,6 +84,9 @@ const TABLES: Record<string, Spec & { as?: keyof Ctx }> = {
   skills: { ...spec(C, NONE, (c, n) => ({ workspace_id: c.ws, slug: `s-${n}`.replace(/[^a-z0-9-]/g, "-") })), as: "skill" },
   skill_versions: { ...spec(C, NONE, (c, n) => ({ workspace_id: c.ws, skill_id: c.skill, number: n === "seed" ? 1 : 2, content: "{}", content_hash: "h" })), as: "skillVersion" },
   skill_runs: spec(C, NONE, (c) => ({ workspace_id: c.ws, skill_id: c.skill, version_id: c.skillVersion, status: "ok" })),
+  processes: { ...spec(C, NONE, (c, n) => ({ workspace_id: c.ws, slug: `p-${n}`.replace(/[^a-z0-9-]/g, "-") })), as: "process" },
+  process_versions: { ...spec(C, NONE, (c, n) => ({ workspace_id: c.ws, process_id: c.process, number: n === "seed" ? 1 : 2, content: "{}", content_hash: "h" })), as: "processVersion" },
+  process_runs: spec(C, NONE, (c, n) => ({ workspace_id: c.ws, process_id: c.process, version_id: c.processVersion, trigger: "manual", slot: n })),
   director_reports: spec(M, NONE, (c) => ({ workspace_id: c.ws, kind: "daily", period_start: "2026-01-01", content: "{}" })),
   director_briefings: spec(M, NONE, (c) => ({ workspace_id: c.ws, kind: "daily", period_start: "2026-01-01", content: "{}" })),
   director_items: spec(M, NONE, (c, n) => ({ workspace_id: c.ws, day: "2026-01-01", key: n, title: "t", href: "/x", score: 1, next_action: "a" })),
@@ -101,6 +104,7 @@ const RPCS = {
   reserve_ai_tokens: "service",
   settle_uncertain_ad_change: "service",
   publish_skill_version: "service",
+  respond_proposal: "service",
   is_company_protected: "member",
 } as const;
 
@@ -199,7 +203,8 @@ describe("cobertura", () => {
   });
 
   it("toda RPC nova está na matriz", () => {
-    expect(names(/create\s+(?:or\s+replace\s+)?function\s+public\.(\w+)/gi)).toEqual(Object.keys(RPCS).sort());
+    // "create or replace" numa migração posterior repete o nome.
+    expect([...new Set(names(/create\s+(?:or\s+replace\s+)?function\s+public\.(\w+)/gi))]).toEqual(Object.keys(RPCS).sort());
   });
 
   it("toda tabela nova tem RLS ligada", async () => {
@@ -300,6 +305,7 @@ describe("RPCs", () => {
     reserve_ai_tokens: ["select reserve_ai_tokens($1, 'teste', 1, 1000) as r", [c.ws]],
     settle_uncertain_ad_change: ["select settle_uncertain_ad_change($1, gen_random_uuid(), 'applied', 1, 'paused') as r", [c.ws]],
     is_company_protected: ["select is_company_protected($1, $2) as r", [c.ws, c.company]],
+    respond_proposal: ["select respond_proposal('x', gen_random_uuid(), 'approved', $1, null) as r", [c.ws]],
     publish_skill_version: ["select publish_skill_version($1, gen_random_uuid(), gen_random_uuid()) as r", [c.ws]],
   } satisfies Record<keyof typeof RPCS, [string, unknown[]]>)[name] as [string, unknown[]];
   const approvalOf = (c: Ctx) => one("select id from approvals where workspace_id = $1", [c.ws]);
@@ -347,7 +353,7 @@ describe("RPCs", () => {
     }
   });
 
-  it.each(["consume_approval", "claim_agent_task", "reserve_ai_tokens"] as const)("%s: só o servidor", async (name) => {
+  it.each(["consume_approval", "claim_agent_task", "reserve_ai_tokens", "respond_proposal"] as const)("%s: só o servidor", async (name) => {
     const q = call(name, A, await approvalOf(A));
     for (const actor of ACTORS) expect(await result(actor, q), actor).toBe("negado");
     expect(await result({ id: ownerB }, q)).toBe("negado");

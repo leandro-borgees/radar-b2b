@@ -1,9 +1,7 @@
 "use server";
 import { adminClient } from "@/lib/supabase/admin";
-import { startSequence } from "@/modules/whatsapp/sequences";
 import { redirect } from "next/navigation";
 import { requireContext } from "@/lib/auth";
-import { newToken, sha256 } from "@/lib/crypto";
 import { appUrl } from "@/lib/env";
 import { done, fail } from "@/lib/flash";
 import { today } from "@/lib/format";
@@ -18,6 +16,7 @@ import { optionalCents } from "@/modules/kits/enrich";
 import { artReleases } from "@/modules/sales/art";
 import { approvalReasons, isOption, kitOption, productOption, type Briefing, type Kit } from "@/modules/sales/briefing";
 import { createOptionVersion, marginFloor, writeCosts } from "@/modules/sales/quoting";
+import { followProposal, issueLink } from "@/modules/sales/proposal-link";
 import { must, text } from "@/modules/sales/db";
 import { addDays, fingerprint, forecastDays, money, parseCosts, parseItems, priceQuote, publicItems, withFee, type Costs, type Item } from "@/modules/sales/pricing";
 
@@ -258,15 +257,13 @@ export async function newVersion(form: FormData) {
 }
 
 /** Agenda o acompanhamento; o envio revalida permissão, janela e horários. */
-async function followUp(workspaceId: string, quoteId: string) {
+async function followUp(workspaceId: string, quoteId: string, versionId: string) {
   const admin = adminClient();
   const { data } = await admin.from("quotes").select("opportunity_id, opportunities!inner(contact_id)")
     .eq("workspace_id", workspaceId).eq("id", quoteId).single();
   const contactId = (data?.opportunities as unknown as { contact_id: string | null } | null)?.contact_id;
   if (!data || !contactId) return;
-  await startSequence(admin, workspaceId, {
-    contactId, opportunityId: data.opportunity_id, automationKind: "proposal_followup", dedupeKey: `proposal:${quoteId}`,
-  });
+  await followProposal(admin, workspaceId, { contactId, opportunityId: data.opportunity_id, quoteId, versionId });
 }
 
 export type LinkState = { url?: string; error?: string };
@@ -280,15 +277,19 @@ export async function createProposalLink(_: LinkState, form: FormData): Promise<
   if (await opportunityBlocked(supabase, workspace.id, quote.opportunity_id)) {
     return { error: "Carteira protegida: envio da proposta bloqueado até a gestão liberar." };
   }
-  const token = newToken();
-  const { error } = await supabase.from("proposal_links").insert({
-    workspace_id: workspace.id, quote_id: text(form, "quote_id"), token_hash: sha256(token),
-    expires_at: new Date(Date.now() + 15 * 86400_000).toISOString(),
-  });
-  if (error) return { error: error.message };
-  await advanceFunnel(supabase, workspace.id, quote.opportunity_id, "Proposta enviada");
-  await followUp(workspace.id, text(form, "quote_id")).catch((e: Error) => console.error("acompanhamento da proposta", e.message));
-  return { url: `${appUrl()}/p/${token}` };
+  // Margem e validade conferidas de novo, com todas as linhas (a RLS do operador não pode baixar o piso).
+  let link: Awaited<ReturnType<typeof issueLink>>;
+  try {
+    link = await issueLink(adminClient(), supabase, workspace.id, text(form, "quote_id"));
+  } catch (e) {
+    return { error: (e as Error).message };
+  }
+  if (!link.token) return { error: `Link não gerado: ${link.error}` };
+  if (link.status === "published") {
+    await advanceFunnel(supabase, workspace.id, quote.opportunity_id, "Proposta enviada");
+    await followUp(workspace.id, text(form, "quote_id"), link.versionId!).catch((e: Error) => console.error("acompanhamento da proposta", e.message));
+  }
+  return { url: `${appUrl()}/p/${link.token}` };
 }
 
 export async function revokeLink(form: FormData) {
