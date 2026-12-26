@@ -1,6 +1,6 @@
 # Radar 3.0 — ponto de continuação (26/12/2026)
 
-Branch local `radar-3.0`, a partir de `main` 8e7bec6. **Sem push, sem deploy, sem migração em produção.**
+Branch `radar-3.0`, a partir de `main` 8e7bec6, **publicada em `main` com as migrations aplicadas** (ver abaixo).
 Regras do dono: no máximo 2 subagentes por vez, Sonnet ou Haiku, sem Opus, cuidando do limite de 5 h.
 
 As 18 melhorias têm núcleo implementado e testado **só localmente** (N1). Não são a especificação completa e
@@ -8,21 +8,17 @@ nada foi homologado com provedor real nem em staging. Detalhe por item em `MATRI
 O verificador de tela (`bash tests/ui/ci.sh`, Supabase falso) abre as telas da 3.0 e passou; o envio dos
 formulários novos ainda não é exercitado.
 
-## Ensaio no banco atual (26/12/2026)
-A pedido do dono (sem criar outro projeto), 0026–0040 rodaram no projeto Supabase de produção dentro de um
-bloco único terminado em `raise exception`: **tudo desfeito, nada ficou aplicado**. Antes e depois: mesmas
-tabelas, colunas, funções, políticas, gatilhos, buckets e contagens. Passou: as 15 aplicam sobre os dados
-reais; 33 tabelas novas, nenhuma sem RLS; outro workspace não vê nem altera; vendas não vê itens do diretor,
-metas nem memória restrita; margem abaixo do piso só com o dono; aceite repetido, versões imutáveis, carteira
-liga/desliga, publicar/despublicar página. Não cobre: aplicação rodando contra o banco novo, Storage,
-provedores, concorrência, `get_advisors` nem restauração de backup.
+## Publicação (26/12/2026)
+Publicado a pedido do dono, sabendo que não há backup restaurado: 0026–0040 aplicadas no Supabase de
+produção (conferidas por hash contra os arquivos; dados existentes inalterados) e `main` em adb91ec, com CI
+e Vercel verdes, `/api/health` ok. Antes disso, ensaio das migrations em bloco desfeito passou.
+Código anterior: 8e7bec6 (as migrations só acrescentam ou substituem funções; os arquivos trazem a reversão).
+**Ainda não verificado em produção:** telas novas com login, envio dos formulários, provedores, Storage,
+concorrência e restauração de backup.
 
-## Antes de publicar
-1. Backup restaurado (o prompt exige; não foi feito).
-2. Aplicar **0026–0040** junto com o código. Sem a 0027 toda mudança de anúncio fica bloqueada, inclusive
-   pausar; sem a 0026 a pausa de emergência não existe.
-3. Conferir os efeitos da 0027 (importação refaz só 7 dias; dias antigos do mês contam verba cheia) e da 0031
-   (gerente não aprova abaixo do piso; rascunhos aprovados por ele precisam de nova aprovação).
+## Efeitos a conferir
+A 0027 refaz só 7 dias na importação (dias antigos do mês contam verba cheia). Pela 0031 o gerente não aprova
+abaixo do piso, e rascunhos aprovados por ele precisam de nova aprovação.
 
 ## Mudanças de comportamento
 - Mensagem automática com preço, prazo, desconto ou garantia sem base fica retida e vira tarefa.
