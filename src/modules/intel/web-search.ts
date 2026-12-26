@@ -54,7 +54,7 @@ export function anthropicWebSearch(deps: SearchDeps): WebSearchProvider | null {
       let searchError = "";
       try {
         for (let turn = 0; turn <= MAX_CONTINUATIONS; turn++) {
-          const over = { error: "Limite mensal de IA insuficiente para uma busca." };
+          const over = { error: "Limite de IA (do dia ou do mês) insuficiente para uma busca." };
           let reservation: string | null = null;
           if (deps.reserve) {
             reservation = await deps.reserve(purpose, RESERVE);

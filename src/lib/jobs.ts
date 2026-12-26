@@ -4,7 +4,7 @@ export type Job = {
   id: string; workspace_id: string | null; kind: string;
   payload: Record<string, unknown>; attempts: number; max_attempts: number;
 };
-export type JobHandler = (job: Job, db: SupabaseClient) => Promise<void>;
+export type JobHandler = (job: Job, db: SupabaseClient, hardDeadline?: number) => Promise<void>;
 /** Enfileira trabalhos devidos. Deve ser idempotente via dedupe_key. */
 export type Scheduler = (db: SupabaseClient) => Promise<void>;
 export type ModuleJobs = { handlers: Record<string, JobHandler>; schedule?: Scheduler };

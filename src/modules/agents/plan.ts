@@ -47,6 +47,50 @@ export function buildPlan(f: PlanFacts): Priority[] {
   return items.filter(([n]) => n > 0).map(([n, text, href, you]) => ({ text: `${n} ${text}`, href, you }));
 }
 
+/** Segunda a domingo da semana que contém `day`. */
+export function weekOf(day: string) {
+  const at = Date.parse(`${day}T00:00:00Z`);
+  const iso = (t: number) => new Date(t).toISOString().slice(0, 10);
+  const from = at - ((new Date(at).getUTCDay() + 6) % 7) * 86_400_000;
+  return { from: iso(from), to: iso(from + 6 * 86_400_000) };
+}
+
+export const CHANNEL_LABEL: Record<string, string> = {
+  google_search: "Pesquisa Google", instagram: "Instagram", email: "E-mail", whatsapp: "WhatsApp", call: "Ligação",
+  linkedin: "LinkedIn", visit: "Visita", site: "Site", other: "Outro", unknown: "Origem não informada",
+};
+
+export type ChannelFacts = {
+  channel: string; leads: number; won: number;
+  /** Gasto de mídia real no mês; null = nenhum registrado. */
+  spentCents: number | null;
+  contacts: number; replies: number;
+};
+export type ChannelLine = ChannelFacts & { label: string; action: string };
+
+/** Uma linha por canal com dado registrado. Sem amostra mínima não há taxa nem comparação. */
+export function channelStrategy(rows: ChannelFacts[], o: { minSample: number; emailMode: string }): ChannelLine[] {
+  return [...rows].sort((a, b) => b.won - a.won || b.leads - a.leads || b.contacts - a.contacts).map((r) => {
+    let action: string;
+    if (r.channel === "unknown") action = "Registrar a origem dos próximos leads para poder comparar canais.";
+    else if (r.spentCents && !r.leads) action = "Há gasto sem lead atribuído: conferir campanha e rastreio antes de ampliar.";
+    else if (r.channel === "email" && o.emailMode === "off") action = "Envio de e-mail desligado: as abordagens dependem de contato manual.";
+    else if (r.leads >= o.minSample) action = `${r.won} de ${r.leads} leads viraram venda: comparar com os demais canais antes de mudar o esforço.`;
+    else if (r.leads) action = `Amostra insuficiente (${r.leads} lead(s), mínimo ${o.minSample}): manter e medir.`;
+    else action = r.replies ? `Responder e registrar o resultado das ${r.replies} resposta(s).` : "Sem lead atribuído no período: medir antes de concluir.";
+    return { ...r, label: CHANNEL_LABEL[r.channel] ?? r.channel, action };
+  });
+}
+
+export type WeekPlan = {
+  from: string; to: string;
+  objectives: { goals: string | null; segments: string[]; regions: string[] };
+  capacity: { perDay: number; workDays: number; perWeek: number; overdueFollowups: number; openTasks: number; classA: number; drafts: number };
+  quotas: { emailPerDay: number | null; emailMode: string; whatsappPerDay: number | null };
+  budget: Budget;
+  channels: ChannelLine[];
+};
+
 export type Issue = { type: string; id: string; label: string; problem: string };
 export function findIssues(
   signals: { id: string; company_name: string; source_url: string | null; evidence: string | null; fact_level: string; occurs_on: string | null }[],

@@ -26,12 +26,12 @@ const modules: ModuleJobs[] = [radar, whatsapp, ads, reactivation, maintenance, 
 const handlers = Object.assign({}, ...modules.map((m) => m.handlers));
 const db = adminClient();
 
-async function run(job: Job) {
+async function run(job: Job, hardDeadline: number) {
   try {
     const handler = handlers[job.kind];
     if (!handler) throw new Error(`Sem executor para ${job.kind}`);
     if (await holdIfPaused(db, job)) return;
-    await handler(job, db);
+    await handler(job, db, hardDeadline);
     // Só conclui se o job ainda é desta execução (não foi cancelado nem reivindicado de novo).
     await db.from("jobs").update({ status: "done", last_error: null }).eq("id", job.id)
       .eq("status", "running").eq("attempts", job.attempts);
@@ -48,8 +48,11 @@ async function run(job: Job) {
   }
 }
 
-/** Um ciclo: agenda e executa jobs até `budgetMs`. Usado pelo worker local e pelo cron da hospedagem. */
-export async function tick(budgetMs = Infinity) {
+/**
+ * Um ciclo: agenda e executa jobs até `budgetMs`. Usado pelo worker local e pelo cron da hospedagem.
+ * `limitMs` é quando o processo é encerrado: jobs longos que não caibam ficam para o próximo ciclo.
+ */
+export async function tick(budgetMs = Infinity, limitMs = Infinity) {
   const started = Date.now(), deadline = started + budgetMs;
   // Saúde nunca impede a fila de rodar.
   const health = (fn: () => Promise<unknown>) => fn().catch((e: Error) => console.error(JSON.stringify({ level: "error", health: e.message })));
@@ -63,7 +66,7 @@ export async function tick(budgetMs = Infinity) {
     if (error) throw new Error(error.message);
     const [job] = (data ?? []) as Job[];
     if (!job) break;
-    await run(job);
+    await run(job, started + limitMs);
   }
   await health(() => beat(db, { durationMs: Date.now() - started }));
   await health(() => raiseAlerts(db));

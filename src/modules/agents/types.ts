@@ -55,5 +55,7 @@ export type AgentHandler = {
   title: string;
   /** Pode ser disparado sem entrada (agenda e botão "Executar agora"). */
   standalone?: boolean;
+  /** Prazo mínimo quando a etapa depende de chamada longa; vale mesmo com tempo limite menor no agente. */
+  minSeconds?: number;
   run(ctx: AgentContext, input: Record<string, unknown>): Promise<AgentResult>;
 };

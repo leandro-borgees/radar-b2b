@@ -45,8 +45,9 @@ export function CycleCard({ root, nodes, runs, paused, manager, owner, dailyLimi
   return (
     <Card title="Ciclo comercial">
       <p className="mb-2 text-sm text-stone-600">
-        Descoberta, aceite dos sinais aptos, enriquecimento, qualidade, score, abordagem, cadência e consolidação. Só entram agentes
-        habilitados, e nada é enviado para fora.
+        Plano do dia e da semana, descoberta, aceite dos sinais aptos, enriquecimento, qualidade, score, abordagem e cadência; em paralelo,
+        leads novos, mídia, material, parcerias, compras públicas e retenção; ao fim, análise e consolidação. Só entram agentes
+        habilitados. O ciclo não responde clientes nem altera campanhas; as cadências seguem as autorizações já configuradas.
       </p>
       {manager && (
         <div className="mb-3 flex flex-wrap gap-2">

@@ -11,6 +11,7 @@ export async function GET(request: Request) {
   if (!secret || !timingSafeEqual(Buffer.from(sha256(sent)), Buffer.from(sha256(`Bearer ${secret}`)))) {
     return new Response("Não autorizado", { status: 401 });
   }
-  await tick(240_000);
+  // Deixa de pegar jobs aos 240 s; o encerramento é em maxDuration (margem de 5 s).
+  await tick(240_000, (maxDuration - 5) * 1000);
   return Response.json({ ok: true });
 }

@@ -26,3 +26,20 @@ export async function tokensUsed(db: SupabaseClient, workspaceId: string, day: s
     .eq("workspace_id", workspaceId).gte("created_at", `${day}T00:00:00-03:00`).order("id").range(a, b));
   return rows.reduce((t, r) => t + r.tokens, 0);
 }
+
+/** Teto do dia expresso como teto do mês (usado antes de hoje + o dia): a reserva continua atômica. null = sem teto diário. */
+export async function dailyCap(db: SupabaseClient, workspaceId: string, day: string) {
+  const perDay = await dailyLimit(db, workspaceId);
+  if (perDay === null) return null;
+  const [month, spent] = await Promise.all([tokensUsed(db, workspaceId, `${day.slice(0, 7)}-01`), tokensUsed(db, workspaceId, day)]);
+  return month - spent + perDay;
+}
+
+/** Reserva que respeita o teto diário. `reserveWith(limit)` monta a reserva atômica com aquele limite. */
+export const dailyReserve = <T>(
+  reserveWith: (limit: number | null) => (purpose: string, estimate: number) => Promise<T>,
+  limit: number | null, cap: () => Promise<number | null>,
+) => async (purpose: string, estimate: number) => {
+  const today = await cap();
+  return reserveWith(today === null ? limit : Math.min(limit ?? today, today))(purpose, estimate);
+};

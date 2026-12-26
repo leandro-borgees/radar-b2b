@@ -3,7 +3,8 @@ import type { PGlite } from "@electric-sql/pglite";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { beforeAll, describe, expect, it } from "vitest";
 import type { AiDeps } from "@/modules/ai/client";
-import { setDailyLimit } from "@/modules/agents/budget";
+import { today } from "@/lib/format";
+import { dailyCap, dailyReserve, setDailyLimit } from "@/modules/agents/budget";
 import { agents as cycle } from "@/modules/agents/cycle";
 import { agents as core } from "@/modules/agents/core";
 import { cancelTask, createTask, executeTask, retryTask, scheduleAgents, type Deps } from "@/modules/agents/runtime";
@@ -77,7 +78,7 @@ describe("ciclo do diretor", () => {
     await drain(ws);
     const list = await nodes(root);
     expect(list.filter((n) => n.status === "failed").map((n) => `${n.kind}: ${n.error}`)).toEqual([]);
-    expect(list.map((n) => n.kind)).toEqual(["market.sweep", "research.icp", "research.accept", "director.dispatch", "enrichment.company",
+    expect(list.map((n) => n.kind)).toEqual(["director.plan", "market.sweep", "research.icp", "research.accept", "director.dispatch", "enrichment.company",
       "quality.check", "prospecting.score", "prospecting.draft", "prospecting.cadence", "director.close"]);
     // Cada etapa (menos a primeira) depende de alguém, e só de etapas criadas antes.
     list.forEach((n, i) => {
@@ -98,7 +99,7 @@ describe("ciclo do diretor", () => {
     const { ws, user } = await operation("desligados", { agents: [] });
     const root = await start(ws, user);
     await drain(ws);
-    expect((await nodes(root)).map((n) => n.kind)).toEqual(["director.dispatch", "director.close"]);
+    expect((await nodes(root)).map((n) => n.kind)).toEqual(["director.plan", "director.dispatch", "director.close"]);
     expect((await q("select 1 from opportunities where workspace_id=$1", [ws])).length).toBe(0);
   });
 
@@ -171,7 +172,7 @@ describe("ciclo do diretor", () => {
     const root = await start(ws, user);
     const results = await Promise.all([executeTask(db, root, deps), executeTask(db, root, deps)]);
     expect(results.filter((r) => r === "done").length).toBe(1);
-    expect((await nodes(root)).length).toBe(4);
+    expect((await nodes(root)).length).toBe(5);
     await drain(ws);
     expect((await q("select 1 from opportunities where workspace_id=$1", [ws])).length).toBe(1);
   });
@@ -185,6 +186,49 @@ describe("ciclo do diretor", () => {
     await q("update agent_configs set autonomy='execute', next_run_at=null where workspace_id=$1", [ws]);
     await scheduleAgents(db, handlers);
     expect(await kinds()).toEqual(["director.cycle", "director.plan"]);
+  });
+
+  it("frentes paralelas só com o agente habilitado; a falha de uma não derruba o ciclo", async () => {
+    const { ws, user } = await operation("frentes", { agents: ["attendance", "traffic", "creative", "partners", "tenders", "retention", "analyst"] });
+    await q("insert into opportunities (workspace_id, title, stage_id, signal_reason, inbound_at, first_origin) select $1,'Lead', id, 'pediu orçamento', now(), '{\"channel\":\"instagram\"}' from funnel_stages where workspace_id=$1", [ws]);
+    const stub = (agent: string, kind: string): AgentHandler => ({ agent, kind, title: kind, run: async () => {
+      if (agent === "tenders") throw new Error("PNCP fora do ar");
+      return { summary: "ok" };
+    } });
+    const all = [...core, ...cycle, stub("attendance", "attendance.qualify"), stub("traffic", "analyze"), stub("creative", "creative.draft"),
+      stub("partners", "partners.discover"), stub("tenders", "tenders.scan"), stub("retention", "retention.scan"), stub("analyst", "analyst.report")];
+    const root = await start(ws, user);
+    for (let pass = 0; pass < 10; pass++) {
+      for (const t of await q<{ id: string }>("select id from agent_tasks where workspace_id=$1 and status='queued' order by priority desc", [ws])) {
+        await executeTask(db, t.id, { handlers: all, ai: noAi });
+      }
+    }
+    const list = await nodes(root);
+    expect(list.map((n) => n.kind).sort()).toEqual(["analyze", "analyst.report", "attendance.qualify", "creative.draft", "director.close",
+      "director.dispatch", "director.plan", "partners.discover", "retention.scan", "tenders.scan"].sort());
+    expect(list.find((n) => n.kind === "tenders.scan")!.status).toBe("failed");
+    expect(["done", "waiting_human"]).toContain(list.find((n) => n.kind === "director.close")!.status);
+    const report = (await q<{ content: { week: { channels: { channel: string; leads: number }[] } } }>(
+      "select content from director_reports where workspace_id=$1 and kind='daily'", [ws]))[0];
+    expect(report.content.week.channels).toMatchObject([{ channel: "instagram", leads: 1 }]);
+  });
+
+  it("etapa longa não começa sem tempo até o encerramento do processo", async () => {
+    const { ws, user } = await operation("prazo", { agents: ["research"] });
+    const h: AgentHandler = { agent: "research", kind: "long", title: "x", minSeconds: 260, run: async () => ({ summary: "ok" }) };
+    const { id } = await createTask(db, ws, { agent: "research", kind: "long", title: "Teste", createdBy: user });
+    expect(await executeTask(db, id, { handlers: [h], ai: noAi }, Date.now() + 100_000)).toBe("deferred");
+    expect(await executeTask(db, id, { handlers: [h], ai: noAi }, Date.now() + 290_000)).toBe("done");
+  });
+
+  it("teto diário vale para a reserva da pesquisa web", async () => {
+    const { ws } = await operation("orcamento-web", { agents: [] });
+    await setDailyLimit(db, ws, 70_000);
+    const reserve = dailyReserve((limit) => async (purpose, estimate) =>
+      (await db.rpc("reserve_ai_tokens", { p_ws: ws, p_purpose: purpose, p_estimate: estimate, p_limit: limit })).data as string | null,
+    1_000_000, () => dailyCap(db, ws, today()));
+    expect(await reserve("research.web", 60_000)).toBeTruthy();
+    expect(await reserve("research.web", 60_000)).toBeFalsy();
   });
 
   it("teto diário entra como limite da IA e o estouro é explícito", async () => {

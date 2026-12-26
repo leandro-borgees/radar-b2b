@@ -1,9 +1,11 @@
 /** Diretor estratégico e agente de qualidade: leem o que as outras frentes gravaram. */
 import { today } from "@/lib/format";
 import { z } from "zod";
+import { parseSettings } from "@/modules/cadence/settings";
 import { unansweredLeads } from "@/modules/crm/lead-alert";
+import { MIN_SAMPLE } from "@/modules/learning/stats";
 import { fetchAll } from "@/modules/reports/fetch";
-import { buildPlan, buildRisks, findIssues, type Budget, type PlanFacts } from "./plan";
+import { buildPlan, buildRisks, channelStrategy, findIssues, weekOf, type Budget, type ChannelFacts, type PlanFacts, type WeekPlan } from "./plan";
 import type { AgentContext, AgentHandler } from "./types";
 
 const count = async (ctx: AgentContext, table: string, filter: (q: ReturnType<typeof query>) => ReturnType<typeof query>) => {
@@ -49,6 +51,59 @@ async function mediaBudget(ctx: AgentContext, day: string): Promise<Budget> {
   };
 }
 
+const AD_CHANNEL: Record<string, string> = { google_ads: "google_search", instagram_ads: "instagram", meta_ads: "instagram" };
+/** Leads e vendas por canal dos últimos 90 dias; contatos e respostas dos últimos 30. */
+const LEAD_DAYS = 90, CONTACT_DAYS = 30;
+
+/** Semana corrente a partir do que está registrado: objetivos, capacidade, cotas, verba e canais. */
+export async function weekPlan(ctx: AgentContext, facts: PlanFacts, budget: Budget): Promise<WeekPlan> {
+  const since = (days: number) => new Date(Date.now() - days * 86_400_000).toISOString();
+  const opps = await fetchAll<{ first_origin: { channel?: string } | null; won_at: string | null }>((a, b) => ctx.db.from("opportunities")
+    .select("first_origin,won_at").eq("workspace_id", ctx.workspaceId).gte("created_at", since(LEAD_DAYS)).order("id").range(a, b));
+  const messages = await fetchAll<{ channel: string; direction: string; status: string }>((a, b) => ctx.db.from("outreach_messages")
+    .select("channel,direction,status").eq("workspace_id", ctx.workspaceId).gte("created_at", since(CONTACT_DAYS)).order("id").range(a, b));
+  const spend = await fetchAll<{ channel: string; cost_cents: number; source: string }>((a, b) => ctx.db.from("ad_metrics")
+    .select("channel,cost_cents,source").eq("workspace_id", ctx.workspaceId).eq("currency", "BRL")
+    .gte("day", `${facts.day.slice(0, 7)}-01`).lte("day", facts.day).order("id").range(a, b));
+  const channels = new Map<string, ChannelFacts>();
+  const at = (channel: string) => {
+    const found = channels.get(channel) ?? { channel, leads: 0, won: 0, spentCents: null, contacts: 0, replies: 0 };
+    channels.set(channel, found);
+    return found;
+  };
+  for (const o of opps) {
+    const raw = o.first_origin?.channel || "unknown";
+    const row = at(AD_CHANNEL[raw] ?? raw);
+    row.leads++;
+    if (o.won_at) row.won++;
+  }
+  for (const m of messages) {
+    if (m.direction === "in") at(m.channel).replies++;
+    else if (["sent", "done_manual", "replied"].includes(m.status)) at(m.channel).contacts++;
+  }
+  for (const m of spend) {
+    if (m.source === "demo") continue;
+    const row = at(m.channel);
+    row.spentCents = (row.spentCents ?? 0) + Number(m.cost_cents);
+  }
+  const s = (ctx.settings ?? {}) as { goals?: string | null; segments?: string[]; regions?: string[]; daily_capacity?: number; channels?: unknown };
+  const { email, calendar } = parseSettings(s.channels);
+  const perDay = s.daily_capacity ?? 20;
+  const whatsapp = Number((ctx.workspace.commercial_rules as { whatsapp_daily_limit?: number } | null)?.whatsapp_daily_limit);
+  return {
+    ...weekOf(facts.day),
+    objectives: { goals: s.goals ?? null, segments: s.segments ?? [], regions: s.regions ?? [] },
+    capacity: {
+      perDay, workDays: calendar.workDays.length, perWeek: perDay * calendar.workDays.length,
+      overdueFollowups: facts.overdueFollowups, openTasks: facts.openTasksDue, classA: facts.classA,
+      drafts: await count(ctx, "outreach_messages", (q) => q.eq("status", "draft")),
+    },
+    quotas: { emailPerDay: email.mode === "off" ? null : email.dailyLimit, emailMode: email.mode, whatsappPerDay: whatsapp || null },
+    budget,
+    channels: channelStrategy([...channels.values()], { minSample: MIN_SAMPLE, emailMode: email.mode }),
+  };
+}
+
 export const agents: AgentHandler[] = [
   {
     agent: "director", kind: "director.plan", title: "Plano do dia", standalone: true,
@@ -60,7 +115,8 @@ export const agents: AgentHandler[] = [
       // A IA só redige a síntese; números e prioridades vêm das regras.
       const note = await ctx.ai("plan", "Você resume em até 3 frases, em português, o dia comercial a partir dos números. Não invente dados.",
         JSON.stringify({ goals: ctx.settings?.goals ?? null, facts, budget, risks, priorities: plan.map((p) => p.text) }), z.object({ note: z.string().max(600) }));
-      const content = { facts, priorities: plan, budget, risks, note: "data" in note ? note.data.note : null };
+      const week = await ctx.tool("metrics.read", () => weekPlan(ctx, facts, budget));
+      const content = { facts, priorities: plan, budget, risks, week, note: "data" in note ? note.data.note : null };
       await ctx.tool("plan.save", async () => {
         const { error } = await ctx.db.from("director_reports").upsert(
           { workspace_id: ctx.workspaceId, kind: "daily", period_start: facts.day, content },

@@ -7,7 +7,7 @@ export const deps: Deps = { handlers: HANDLERS, ai: (workspaceId, o) => aiDeps(w
 
 export const jobs: ModuleJobs = {
   handlers: {
-    "agent.run": async (job, db) => { await executeTask(db, String(job.payload.taskId), deps); },
+    "agent.run": async (job, db, hardDeadline) => { await executeTask(db, String(job.payload.taskId), deps, hardDeadline); },
   },
   schedule: (db) => scheduleAgents(db, HANDLERS),
 };

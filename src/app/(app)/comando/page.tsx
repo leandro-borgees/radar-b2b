@@ -4,16 +4,17 @@ import { requireContext } from "@/lib/auth";
 import { brl, date, today } from "@/lib/format";
 import { COMMERCIAL } from "@/lib/roles";
 import { agentDef } from "@/modules/agents/registry";
-import type { Budget, Priority } from "@/modules/agents/plan";
+import type { Budget, Priority, WeekPlan } from "@/modules/agents/plan";
 import { dailyLimit } from "@/modules/agents/budget";
 import { fetchAll } from "@/modules/reports/fetch";
 import { PAUSE_NOTE, TASK_STATUS, TASK_TONE, usd, type TaskStatus } from "../agentes/labels";
 import { completeTask, generatePlan, revokeAll, setPause } from "./actions";
 import { APPROVAL_COLUMNS, ApprovalItem, type Approval } from "./approval";
 import { CycleCard, type CycleRun, type CycleTask } from "./cycle-card";
+import { WeekCard } from "./week-card";
 
 type Task = { id: string; agent: string; title: string; status: TaskStatus; summary: string | null; error: string | null; created_at: string };
-type Plan = { period_start: string; content: { priorities?: Priority[]; budget?: Budget; risks?: string[]; note?: string | null } };
+type Plan = { period_start: string; content: { priorities?: Priority[]; budget?: Budget; risks?: string[]; note?: string | null; week?: WeekPlan } };
 const TASK_COLUMNS = "id,agent,title,status,summary,error,created_at";
 
 export default async function Page({ searchParams }: { searchParams: Promise<{ ok?: string; erro?: string }> }) {
@@ -95,6 +96,8 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ o
         <CycleCard root={root} nodes={nodes} runs={(cycleRuns?.data ?? []) as CycleRun[]} paused={paused} manager={manager}
           owner={owner} dailyLimit={perDay} timeZone={workspace.timezone} />
       </div>
+
+      {manager && <div className="mb-4"><WeekCard week={report?.content.week ?? null} /></div>}
 
       <div className="grid gap-4 lg:grid-cols-2">
         <Card title="Precisa de você">

@@ -110,6 +110,8 @@ async function research(ctx: AgentContext, input: Record<string, unknown>, facto
 
 export const researchAgent = (factory: SearchFactory = serverSearch): AgentHandler =>
   ({ agent: "research", kind: "research.icp", title: "Empresas com sinal dentro do perfil ideal", standalone: true,
+    // A pesquisa na web pode levar até 240 s; o resto é folga para ler e gravar.
+    minSeconds: 260,
     run: (ctx, input) => research(ctx, input, factory) });
 
 export const agents: AgentHandler[] = [

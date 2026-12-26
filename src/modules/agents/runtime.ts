@@ -10,7 +10,7 @@ import { askJson, type AiDeps } from "@/modules/ai/client";
 import { asData } from "@/modules/ai/mask";
 import { costMicros, type Tier } from "@/modules/ai/provider";
 import { requestApproval } from "./approvals";
-import { dailyLimit, tokensUsed } from "./budget";
+import { dailyCap } from "./budget";
 import { agentDef, denial, type Autonomy } from "./registry";
 import type { AgentContext, AgentHandler, AgentResult } from "./types";
 
@@ -115,10 +115,19 @@ class Stopped extends Error {
   constructor(message: string, readonly resume = false) { super(message); }
 }
 
-export async function executeTask(db: SupabaseClient, taskId: string, deps: Deps) {
+/** `hardDeadline`: instante em que o processo será encerrado (função da hospedagem). */
+export async function executeTask(db: SupabaseClient, taskId: string, deps: Deps, hardDeadline = Infinity) {
   const task = must(await db.from("agent_tasks").select("*").eq("id", taskId).maybeSingle());
   if (!task || task.status !== "queued") return "skipped";
   const ws: string = task.workspace_id;
+  const handler = deps.handlers.find((h) => h.agent === task.agent && h.kind === task.kind);
+  const minMs = (handler?.minSeconds ?? 0) * 1000;
+  // Etapa longa não começa se o processo vai morrer antes: espera o próximo ciclo, sem gastar tentativa.
+  if (minMs && Date.now() + minMs > hardDeadline) {
+    await enqueue(db, { workspaceId: ws, kind: "agent.run", payload: { taskId }, runAt: new Date(Date.now() + 30_000),
+      dedupeKey: `agent:${taskId}:late:${Date.now()}` });
+    return "deferred";
+  }
   const manual = Boolean(task.created_by);
   const claim = must(await db.rpc("claim_agent_task", { p_task: taskId, p_manual: manual })) as unknown as string;
   if (claim !== "ok") {
@@ -162,7 +171,7 @@ export async function executeTask(db: SupabaseClient, taskId: string, deps: Deps
     workspace_id: ws, task_id: taskId, agent: task.agent, config_version: cfg?.version ?? 0,
   }).select("id").single())!;
 
-  const deadline = Date.now() + (cfg?.timeout_seconds ?? 120) * 1000;
+  const deadline = Date.now() + Math.max((cfg?.timeout_seconds ?? 120) * 1000, minMs);
   const maxTokens: number = cfg?.max_tokens_per_run ?? 30000;
   const actions: { tool: string; ok: boolean }[] = [];
   const usage = { tokens: 0, cost: null as number | null, provider: null as string | null, model: null as string | null, source: "rules" };
@@ -205,14 +214,8 @@ export async function executeTask(db: SupabaseClient, taskId: string, deps: Deps
       await alive();
       let limit: number | null = settings?.ai_monthly_token_limit ?? null;
       let daily = false;
-      const perDay = await dailyLimit(db, ws);
-      if (perDay !== null) {
-        // Teto do dia expresso como teto do mês (o que já havia antes de hoje + o dia): a reserva continua atômica.
-        const day = today(workspace!.timezone as string);
-        const [month, spent] = await Promise.all([tokensUsed(db, ws, `${day.slice(0, 7)}-01`), tokensUsed(db, ws, day)]);
-        const cap = month - spent + perDay;
-        if (limit === null || cap < limit) { limit = cap; daily = true; }
-      }
+      const cap = await dailyCap(db, ws, today(workspace!.timezone as string));
+      if (cap !== null && (limit === null || cap < limit)) { limit = cap; daily = true; }
       const base = deps.ai(ws, { tier, agent: task.agent, limit });
       if (usage.tokens >= maxTokens) return { error: "Limite de tokens desta execução atingido" };
       const counted: AiDeps = {
@@ -293,7 +296,6 @@ export async function executeTask(db: SupabaseClient, taskId: string, deps: Deps
   };
 
   try {
-    const handler = deps.handlers.find((h) => h.agent === task.agent && h.kind === task.kind);
     if (!handler) throw new Error(`Sem executor para ${task.agent}/${task.kind}`);
     let timer: ReturnType<typeof setTimeout> | undefined;
     const result: AgentResult = await Promise.race([
@@ -312,8 +314,8 @@ export async function executeTask(db: SupabaseClient, taskId: string, deps: Deps
     const status = e instanceof Stopped ? "cancelled" : "failed";
     if (cycle && e instanceof Stopped && e.resume) return requeue(message, 0);
     if (cycle && status === "failed" && attempts < MAX_ATTEMPTS) return requeue(message, backoffSeconds(attempts));
-    // Etapa opcional (uma empresa entre várias) que esgotou as tentativas não derruba o restante do ciclo.
-    if (cycle && status === "failed" && task.input?.optional) {
+    // Etapa opcional (uma empresa, uma frente paralela) que desistiu não derruba o restante do ciclo.
+    if (cycle && task.input?.optional) {
       const next = must(await db.from("agent_tasks").select("id,depends_on").eq("workspace_id", ws).eq("parent_task_id", cycle).eq("status", "queued")) as
         { id: string; depends_on: string[] }[] | null;
       for (const t of next ?? []) {
