@@ -20,9 +20,9 @@ Complementa [2.1](../radar-2.1/SEGURANCA.md) e [2.0](../radar-2.0/SEGURANCA.md).
 - **Pausa geral não segura tudo:** WhatsApp agendado à mão sai durante a pausa (decisão pendente do dono). Também continuam outros pedidos manuais (busca de contatos, imagem, coleta manual) e os alertas ao operador.
 - Backup nunca verificado; sem Preview/staging; 0021 aplicada sem backup.
 - `ALLOW_LIVE_SEND` libera de uma vez e-mail, WhatsApp e alertas: não há trava por canal no ambiente (há modo por operação).
-- Webchat: conversa é acessível a quem tiver o token da sessão; o limite por IP depende do cabeçalho da hospedagem.
-- Anonimização e expurgo não alcançam backups, provedores, conteúdo de artes e arquivos anexados (salvo remoção marcada), apelidos ou só o primeiro nome, nem o nome digitado em decisão de proposta ou arte.
-- Carteira protegida continua desligada (migração 0008) e não é configurável.
+- Webchat: conversa é acessível a quem tiver o token da sessão; o limite por IP usa `x-forwarded-for`, confiável só em hospedagem que o sobrescreve (não conferido na hospedagem atual); atrás de outro proxy, rever `clientIp`.
+- Anonimização e expurgo não alcançam backups, provedores, conteúdo de artes e arquivos anexados (salvo remoção marcada), apelidos não informados, nem primeiro nome ou apelido fora do que está ligado ao titular. Decisão com nome que não confere com o dele é mantida.
+- Carteira protegida: desligada por padrão; só o proprietário liga, por operação (exige a migração 0028, ainda não aplicada).
 - Proteção contra senha vazada, redirects, Storage, drift de schema e RLS em produção não conferidos.
 - Sem agregação de logs nem monitor externo: um worker parado não avisa sozinho (o alerta só sai quando volta a rodar).
 - CI nunca rodou no GitHub.

@@ -9,6 +9,19 @@ import { audit, parse } from "@/modules/crm/server";
 const PATH = "/configuracoes/carteira";
 const managers = () => requireContext(["owner", "commercial_manager"]);
 
+/** Liga ou desliga o bloqueio desta operação. Só o proprietário (a política do banco também exige). */
+export async function setWalletBlock(form: FormData) {
+  const ctx = await requireContext(["owner"]);
+  const enabled = form.get("enabled") === "1";
+  const { error } = await ctx.supabase.from("wallet_settings").upsert(
+    { workspace_id: ctx.workspace.id, block_enabled: enabled, updated_by: ctx.user.id, updated_at: new Date().toISOString() },
+    { onConflict: "workspace_id" });
+  if (error) fail(PATH, "Não foi possível salvar. Confira se a migração 0028 foi aplicada.");
+  await audit(ctx, "wallet_block", "wallet_settings", null, { ligado: enabled });
+  const notice = enabled ? await sweepNotice(ctx.supabase, adminClient, ctx.workspace.id) : "";
+  done(PATH, enabled ? `Bloqueio ligado.${notice}` : "Bloqueio desligado. O que já foi para a triagem continua lá até você decidir.");
+}
+
 export async function saveProtected(form: FormData) {
   const { supabase, workspace } = await managers();
   const v = parse(protectedSchema, form, PATH);

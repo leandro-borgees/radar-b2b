@@ -8,7 +8,9 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { consumeApproval, requestApproval } from "@/modules/agents/approvals";
 import { chunks, fetchAll } from "@/modules/reports/fetch";
+import { clearDecisionAudit } from "./service";
 import { TIME_ACTION, VOID_ACTION } from "@/modules/reports/time";
+import { DECLINED } from "@/modules/sales/proposal-public";
 
 export const PURGE_KIND = "privacy.purge";
 /** Teto por categoria em cada execução; o restante aparece na prévia seguinte. */
@@ -24,6 +26,7 @@ export const CATEGORIES = {
   drafts: "Rascunhos de reativação e de cadência nunca enviados",
   audit: "Detalhes da auditoria (quem, o quê e quando ficam; autorizações e privacidade não mudam)",
   attachments: "Anexos de oportunidades perdidas (arquivo e registro apagados)",
+  decisions: "Nome e comentário de quem decidiu proposta ou arte em negócios perdidos (a decisão e a data ficam)",
 } as const;
 export type Category = keyof typeof CATEGORIES;
 export const CATEGORY_KEYS = Object.keys(CATEGORIES) as Category[];
@@ -54,6 +57,11 @@ async function candidates(db: SupabaseClient, ws: string, category: Category, be
     chunks(values).map((part) => fetchAll<Row>((a, b) => db.from(table).select(columns).eq("workspace_id", ws)
       .in(column, part).order("id").range(a, b) as never)))).flat();
   const ids = (rows: Row[], key = "id") => [...new Set(rows.map((r) => String(r[key])))];
+  /** Perdidas e nunca ganhas. */
+  const lostOpportunities = async () => {
+    const lost = ids(ok(await db.from("funnel_stages").select("id").eq("workspace_id", ws).eq("kind", "lost")));
+    return lost.length ? ids((await inIds("opportunities", "id,won_at", "stage_id", lost)).filter((o) => !o.won_at)) : [];
+  };
 
   switch (category) {
     case "webhooks":
@@ -86,9 +94,18 @@ async function candidates(db: SupabaseClient, ws: string, category: Category, be
       return ids((await all("audit_log", "id,action,detail", "created_at"))
         .filter((r) => !keep.includes(String(r.action)) && !String(r.action).startsWith("privacy_") && filled(r.detail)));
     }
+    case "decisions": {
+      const opps = await lostOpportunities();
+      const quotes = opps.length ? ids(await inIds("quotes", "id", "opportunity_id", opps)) : [];
+      const versions = quotes.length ? ids(await inIds("quote_versions", "id", "quote_id", quotes)) : [];
+      const old = (r: Row) => !!r.decided_at && Date.parse(String(r.decided_at)) < Date.parse(before)
+        && !!r.decided_by_name && r.decided_by_name !== GONE;
+      const proposals = await inIds("proposal_decisions", "id,decided_by_name,decided_at", "quote_version_id", versions);
+      const arts = await inIds("art_versions", "id,decided_by_name,decided_at", "quote_id", quotes);
+      return [...proposals.filter(old).map((r) => `p:${r.id}`), ...arts.filter(old).map((r) => `a:${r.id}`)];
+    }
     case "attachments": {
-      const lost = ids(ok(await db.from("funnel_stages").select("id").eq("workspace_id", ws).eq("kind", "lost")));
-      const opps = lost.length ? ids((await inIds("opportunities", "id,won_at", "stage_id", lost)).filter((o) => !o.won_at)) : [];
+      const opps = await lostOpportunities();
       const requests = opps.length ? ids(await inIds("quote_requests", "id", "opportunity_id", opps)) : [];
       const files = [
         ...await inIds("attachments", "id,created_at", "opportunity_id", opps),
@@ -153,6 +170,22 @@ async function apply(db: SupabaseClient, ws: string, category: Category, ids: st
     }
     case "audit":
       return update("audit_log", { detail: {} }, "id", ids);
+    case "decisions": {
+      const of = (prefix: string) => ids.filter((i) => i.startsWith(prefix)).map((i) => i.slice(2));
+      const versions: string[] = [];
+      for (const part of chunks(of("p:"))) {
+        const rows = ok<{ id: string; quote_version_id: string; comment: string | null }[]>(await db.from("proposal_decisions")
+          .select("id,quote_version_id,comment").eq("workspace_id", ws).in("id", part));
+        for (const r of rows) {
+          versions.push(r.quote_version_id);
+          // O marcador de recusa decide o estado da proposta.
+          await update("proposal_decisions", { decided_by_name: GONE, comment: r.comment?.startsWith(DECLINED) ? DECLINED : null }, "id", [r.id]);
+        }
+      }
+      await update("art_versions", { decided_by_name: GONE, comment: null }, "id", of("a:"));
+      await clearDecisionAudit(db, ws, "quote_versions", versions);
+      return clearDecisionAudit(db, ws, "art_versions", of("a:"));
+    }
   }
 }
 

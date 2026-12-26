@@ -4,7 +4,7 @@ import { date } from "@/lib/format";
 import { orIlike, PAGE_SIZE, pageNumber, searchTerm } from "@/modules/crm/util";
 import { uploadFile } from "../../reativacao/importar/actions";
 import { Back } from "../back";
-import { endException, grantException, saveProtected, setProtectedActive } from "./actions";
+import { endException, grantException, saveProtected, setProtectedActive, setWalletBlock } from "./actions";
 
 type Account = { id: string; company_name: string; document: string | null; domain: string | null; aliases: string[]; rules: string | null; partner_id: string | null; active: boolean };
 
@@ -28,7 +28,7 @@ function AccountForm({ a, partners }: { a?: Account; partners: { id: string; nam
 export const maxDuration = 300;
 
 export default async function Page({ searchParams }: { searchParams: Promise<Record<string, string | undefined>> }) {
-  const { supabase, workspace } = await requireContext(["owner", "commercial_manager"]);
+  const { supabase, workspace, role } = await requireContext(["owner", "commercial_manager"]);
   const sp = await searchParams;
   const page = pageNumber(sp.p), term = searchTerm(sp.q), companyTerm = searchTerm(sp.empresa);
   let query = supabase.from("protected_accounts").select("id,company_name,document,domain,aliases,rules,partner_id,active")
@@ -41,11 +41,28 @@ export default async function Page({ searchParams }: { searchParams: Promise<Rec
       .gt("expires_at", new Date().toISOString()).order("expires_at").limit(100),
     companyTerm ? supabase.from("companies").select("id,name").eq("workspace_id", workspace.id).ilike("name", `%${companyTerm}%`).order("name").limit(20) : null,
   ]);
+  // Sem a migração 0028 a consulta falha e o bloqueio está desligado.
+  const setting = await supabase.from("wallet_settings").select("block_enabled").eq("workspace_id", workspace.id).maybeSingle();
+  const blocking = setting.data?.block_enabled === true;
   const rows = ((accounts.data ?? []) as Account[]).slice(0, PAGE_SIZE);
   return (
     <>
-      <PageHeader title="Carteira protegida" hint="Bloqueio desligado: esta lista serve só para consulta"><Back /></PageHeader>
+      <PageHeader title="Carteira protegida" hint={blocking ? "Bloqueio ligado: contas desta lista não entram em prospecção" : "Bloqueio desligado: esta lista serve só para consulta"}><Back /></PageHeader>
       <Flash params={sp} />
+      {role === "owner" && (
+        <div className="mb-4">
+          <Card title="Bloqueio da carteira">
+            {setting.error ? <p className="text-sm">Desligado. Para poder ligar, aplique a migração 0028.</p> : (
+              <form action={setWalletBlock} className="flex flex-wrap items-center gap-3 text-sm">
+                <input type="hidden" name="enabled" value={blocking ? "0" : "1"} />
+                <p className="min-w-0">{blocking ? "Ligado. Desligar não tira da triagem o que já foi para lá."
+                  : "Desligado. Ao ligar, oportunidades em andamento dessas contas vão para a triagem e as sequências delas param."}</p>
+                <button className={ghostCls}>{blocking ? "Desligar bloqueio" : "Ligar bloqueio"}</button>
+              </form>
+            )}
+          </Card>
+        </div>
+      )}
       <div className="mb-4">
         <Card title="Importar carteira por planilha">
           <form action={uploadFile} className="grid gap-3 md:grid-cols-3 md:items-end">

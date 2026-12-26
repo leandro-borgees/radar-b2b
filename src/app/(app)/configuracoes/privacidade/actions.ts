@@ -39,7 +39,8 @@ export async function anonymize(form: FormData) {
   if (String(form.get("confirm")).trim() !== "ANONIMIZAR") fail(page, "Digite ANONIMIZAR para confirmar.");
   let counts: Record<string, number> = {};
   try {
-    counts = await anonymizeSubject(adminClient(), ctx.workspace.id, id, { removeFiles: form.get("files") === "on" });
+    const aliases = String(form.get("aliases") ?? "").slice(0, 300).split(/[;,]/).map((a) => a.trim()).filter(Boolean);
+    counts = await anonymizeSubject(adminClient(), ctx.workspace.id, id, { removeFiles: form.get("files") === "on", aliases });
   } catch (e) {
     console.error("anonimização", e instanceof Error ? e.message : e);
     fail(page, "A anonimização não terminou. Repita a operação.");

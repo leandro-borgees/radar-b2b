@@ -7,6 +7,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { phoneE164 } from "@/lib/format";
 import { hasSuppression, suppress, suppressionValues } from "@/modules/contacts/suppression";
+import { DECLINED } from "@/modules/sales/proposal-public";
 import { chunks, fetchAll } from "@/modules/reports/fetch";
 import { removeAttachments } from "./retention";
 
@@ -15,8 +16,12 @@ export const REMOVED = "[removido]";
 /** O que a anonimização não alcança: precisa de revisão manual quando o pedido exigir. */
 export const NOT_COVERED = [
   "Artes, mockups e o conteúdo dos arquivos anexados (anexos só são apagados se você marcar a opção)",
-  "Textos de terceiros que citem a pessoa por apelido ou só pelo primeiro nome",
-  "Nome digitado por quem decidiu uma proposta ou arte",
+  "Apelidos não informados no pedido e grafias diferentes (erros, sem acento)",
+  "Primeiro nome ou apelido em registros sem ligação com o titular",
+  "Nome de quem decidiu proposta ou arte quando não confere com o do titular (pode ser outra pessoa)",
+  "Registros soltos que citem só o nome, quando há outro contato com o mesmo nome",
+  "Tarefas ainda na fila de execução",
+  "Escopo da proposta e instruções de entrega da ordem de produção",
   "Cópias em backups e nos provedores externos (WhatsApp, e-mail, anúncios)",
 ];
 
@@ -52,8 +57,16 @@ async function linked(db: SupabaseClient, ws: string, c: Contact) {
     await by("quote_requests", "phone", shared ? [] : phones));
   const attachments = merge(await by("attachments", "opportunity_id", oppIds),
     await by("attachments", "quote_request_id", quoteRequests.map((q) => q.id as string)));
+  const quotes = await by("quotes", "opportunity_id", oppIds);
+  const quoteIds = quotes.map((q) => q.id as string);
+  const quoteVersions = await by("quote_versions", "quote_id", quoteIds);
+
   return {
-    opportunities, conversations, quoteRequests, attachments, sharedPhone: shared,
+    opportunities, conversations, quoteRequests, attachments, sharedPhone: shared, quotes,
+    proposalDecisions: await by("proposal_decisions", "quote_version_id", quoteVersions.map((v) => v.id as string)),
+    artDecisions: (await by("art_versions", "quote_id", quoteIds)).filter((a) => a.decided_by_name || a.comment || a.token_hash),
+    proposalLinks: await by("proposal_links", "quote_id", quoteIds),
+    tasks: await by("tasks", "opportunity_id", oppIds),
     evidence: await by("contact_evidence", "contact_id", [c.id]),
     messages: await by("messages", "conversation_id", conversations.map((x) => x.id as string)),
     outreach: await by("outreach_messages", "contact_id", [c.id]),
@@ -66,6 +79,22 @@ async function linked(db: SupabaseClient, ws: string, c: Contact) {
   };
 }
 
+const PARTICLES = new Set(["da", "das", "de", "do", "dos", "e"]);
+const tokens = (s: string) => s.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().split(/[^\p{L}\p{N}]+/u).filter((t) => t && !PARTICLES.has(t));
+const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+/** Palavra inteira (com acentos): "Ana" não pega "Mariana" nem "semana". */
+const matcher = (terms: string[]) => {
+  const list = [...new Set(terms.map((t) => t.trim()).filter((t) => t.length > 1 && t !== ANONYMOUS))].sort((a, b) => b.length - a.length);
+  return list.length ? new RegExp(`(?<![\\p{L}\\p{N}])(?:${list.map(escape).join("|")})(?![\\p{L}\\p{N}])`, "giu") : null;
+};
+
+/** A decisão é do titular se cada parte do nome digitado está no nome dele ou nos apelidos informados. */
+function isSubject(typed: unknown, name: string, aliases: string[]) {
+  const own = new Set([name, ...aliases].flatMap(tokens));
+  const parts = typeof typed === "string" ? tokens(typed) : [];
+  return parts.length > 0 && parts.every((p) => own.has(p));
+}
+
 export async function exportSubject(db: SupabaseClient, ws: string, contactId: string) {
   const contact = await contactOf(db, ws, contactId);
   const data = await linked(db, ws, contact);
@@ -75,9 +104,15 @@ export async function exportSubject(db: SupabaseClient, ws: string, contactId: s
     ? ok(await db.from("suppressions").select("channel,value,reason,created_at").eq("workspace_id", ws).in("value", values)) : [];
   const company = contact.company_id
     ? ok<Row | null>(await db.from("companies").select("name,city,state").eq("workspace_id", ws).eq("id", contact.company_id).maybeSingle()) : null;
-  const { sharedPhone, ...rest } = data;
-  void sharedPhone;
-  return { generatedAt: new Date().toISOString(), contact, company, ...rest, suppressions, notCovered: NOT_COVERED };
+  const { sharedPhone, quotes, proposalLinks, proposalDecisions, artDecisions, ...rest } = data;
+  void sharedPhone; void quotes; void proposalLinks;
+  // Só as decisões do titular; nome de terceiros e tokens não saem.
+  const decided = (rows: Row[]) => rows.filter((r) => isSubject(r.decided_by_name, contact.name, []))
+    .map((r) => ({ decided_by_name: r.decided_by_name, comment: r.comment, decided_at: r.decided_at }));
+  return {
+    generatedAt: new Date().toISOString(), contact, company, ...rest,
+    proposalDecisions: decided(proposalDecisions), artDecisions: decided(artDecisions), suppressions, notCovered: NOT_COVERED,
+  };
 }
 
 export type Correction = { name: string; job_title: string | null; email: string | null; phone: string | null };
@@ -93,18 +128,38 @@ export async function correctSubject(db: SupabaseClient, ws: string, contactId: 
     if (!before || !after || suppressionValues(channel, before)[0] === suppressionValues(channel, after)[0]) continue;
     if (await hasSuppression(db, ws, channel, before)) await suppress(db, ws, channel, after, "Mantida na correção de dados do titular");
   }
+  // Antes do cadastro: se falhar aqui, o nome antigo ainda está lá para repetir.
+  if (c.name.trim() !== next.name.trim()) await renameLinked(db, ws, c, next.name.trim());
   ok(await db.from("contacts").update({ name: next.name, job_title: next.job_title, email, phone })
     .eq("workspace_id", ws).eq("id", contactId));
   return (["name", "job_title", "email", "phone"] as const).filter((k) => (c[k] ?? null) !== ({ ...next, email, phone })[k]);
 }
 
-const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+/** Troca o nome antigo só onde ele é o valor gravado (ou está no título) em registros do próprio titular. */
+async function renameLinked(db: SupabaseClient, ws: string, c: Contact, name: string) {
+  const d = await linked(db, ws, c);
+  const old = c.name.trim().toLowerCase();
+  const same = (v: unknown) => typeof v === "string" && v.trim().toLowerCase() === old;
+  const set = async (table: string, rows: Row[], column: string) => {
+    for (const r of rows) if (same(r[column])) ok(await db.from(table).update({ [column]: name }).eq("workspace_id", ws).eq("id", r.id));
+  };
+  await set("proposal_decisions", d.proposalDecisions, "decided_by_name");
+  await set("art_versions", d.artDecisions, "decided_by_name");
+  await set("quote_requests", d.quoteRequests, "name");
+  const re = matcher([c.name]);
+  for (const o of d.opportunities) {
+    const title = re ? String(o.title).replace(re, () => name) : o.title;
+    if (title !== o.title) ok(await db.from("opportunities").update({ title }).eq("workspace_id", ws).eq("id", o.id));
+  }
+}
 
 /**
  * Anonimiza mantendo linhas, datas, etapas e valores (os indicadores não mudam). O contato é o último
  * passo: se algo falhar no meio, ele ainda tem e-mail/telefone para repetir a operação.
  */
-export async function anonymizeSubject(db: SupabaseClient, ws: string, contactId: string, options: { removeFiles?: boolean } = {}) {
+export async function anonymizeSubject(
+  db: SupabaseClient, ws: string, contactId: string, options: { removeFiles?: boolean; aliases?: string[] } = {},
+) {
   const c = await contactOf(db, ws, contactId);
   const d = await linked(db, ws, c);
   const reason = "Titular anonimizado a pedido (LGPD)";
@@ -133,8 +188,13 @@ export async function anonymizeSubject(db: SupabaseClient, ws: string, contactId
       ...(String(q.document ?? "").replace(/\D/g, "").length === 14 ? {} : { document: null }),
     });
   }
-  const name = c.name.trim();
-  const scrub = (v: unknown) => (typeof v === "string" && name.length > 2 ? v.replace(new RegExp(escape(name), "gi"), ANONYMOUS) : v);
+  // Repetição (ex.: apelido lembrado depois): o cadastro já não tem nome, só os apelidos valem.
+  const name = c.name === ANONYMOUS ? "" : c.name.trim();
+  const aliases = (options.aliases ?? []).map((a) => a.trim()).filter((a) => a.length > 1);
+  // Primeiro nome e apelidos só valem aqui, no que é comprovadamente do titular.
+  const first = name.split(/\s+/)[0];
+  const local = matcher([name, first.length > 2 ? first : "", ...aliases]);
+  const scrub = (v: unknown) => (typeof v === "string" && local ? v.replace(local, ANONYMOUS) : v);
   for (const o of d.opportunities) {
     await patch("opportunities", [o.id], {
       title: scrub(o.title), signal_reason: scrub(o.signal_reason), next_action: scrub(o.next_action), viability_note: scrub(o.viability_note),
@@ -145,6 +205,27 @@ export async function anonymizeSubject(db: SupabaseClient, ws: string, contactId
   await patch("lead_qualifications", ids(d.qualifications), { data: {}, summary: null, suggested_reply: null, handoff_reason: null });
   await patch("conversion_events", ids(d.conversions), { payload: {} });
   await patch("conversion_events", ids(d.conversions.filter((e) => e.status === "pending")), { status: "skipped", detail: reason });
+  for (const t of d.tasks) await patch("tasks", [t.id], { title: scrub(t.title) });
+  // O marcador de recusa fica: ele decide o estado da proposta.
+  const mine = (rows: Row[]) => rows.filter((r) => isSubject(r.decided_by_name, name, aliases));
+  const free = (r: Row) => (String(r.comment ?? "").startsWith(DECLINED) ? DECLINED : null);
+  const decisions = mine(d.proposalDecisions), arts = mine(d.artDecisions);
+  for (const r of decisions) await patch("proposal_decisions", [r.id], { decided_by_name: ANONYMOUS, comment: free(r) });
+  for (const r of arts) await patch("art_versions", [r.id], { decided_by_name: ANONYMOUS, comment: null });
+  // Comentários de quem não é o titular: troca só as citações a ele.
+  for (const [table, rows] of [["proposal_decisions", d.proposalDecisions], ["art_versions", d.artDecisions]] as const) {
+    for (const r of rows) {
+      if (decisions.includes(r) || arts.includes(r) || scrub(r.comment) === r.comment) continue;
+      await patch(table, [r.id], { comment: scrub(r.comment) });
+    }
+  }
+  // Auditoria das decisões dele (guarda o nome digitado).
+  await clearDecisionAudit(db, ws, "quote_versions", decisions.map((r) => String(r.quote_version_id)));
+  await clearDecisionAudit(db, ws, "art_versions", ids(arts) as string[]);
+  // Links em aberto não valem mais.
+  const now = new Date().toISOString();
+  await patch("proposal_links", ids(d.proposalLinks.filter((l) => !l.revoked_at)), { revoked_at: now });
+  await patch("art_versions", ids(d.artDecisions.filter((a) => a.token_hash)), { token_hash: null, token_expires_at: null });
   // Antes de apagar o contato: se falhar aqui, ele ainda identifica o que falta.
   await scrubMentions(db, ws, c, d.sharedPhone);
   if (c.company_id) ok(await db.from("reactivation_drafts").delete().eq("workspace_id", ws).eq("company_id", c.company_id));
@@ -156,31 +237,70 @@ export async function anonymizeSubject(db: SupabaseClient, ws: string, contactId
   }).eq("workspace_id", ws).eq("id", contactId));
   return {
     conversations: d.conversations.length, messages: d.messages.length, opportunities: d.opportunities.length,
-    quoteRequests: d.quoteRequests.length, attachmentsRemoved: options.removeFiles ? d.attachments.length : 0,
+    quoteRequests: d.quoteRequests.length, decisions: decisions.length + arts.length, attachmentsRemoved: options.removeFiles ? d.attachments.length : 0,
   };
 }
 
+/** Só o registro da decisão (guarda o nome digitado); o resto do histórico fica. */
+export async function clearDecisionAudit(db: SupabaseClient, ws: string, entity: string, entityIds: string[]) {
+  for (const part of chunks(entityIds)) {
+    ok(await db.from("audit_log").update({ detail: {} }).eq("workspace_id", ws).eq("entity", entity)
+      .in("action", ["approved", "changes_requested"]).in("entity_id", part));
+  }
+}
+
 /**
- * Registros sem vínculo direto (webhooks, agentes, assistente, auditoria): procura pelo nome completo,
- * e-mail ou telefone. Telefone compartilhado com outro contato não é usado.
+ * Registros sem vínculo direto (webhooks, agentes, memória, relatórios, fila, aprovações, assistente,
+ * auditoria): procura pelo nome completo, e-mail ou telefone. Telefone compartilhado não é usado; nome
+ * igual ao de outro contato também não.
  */
 async function scrubMentions(db: SupabaseClient, ws: string, c: Contact, sharedPhone: boolean) {
   const phone = !sharedPhone && c.phone ? suppressionValues("phone", c.phone).map((v) => v.replace(/\D/g, "")) : [];
-  const terms = [c.name.trim(), c.email ?? "", ...phone].filter((t) => t.length > 5 && t !== ANONYMOUS).map((t) => t.toLowerCase());
+  const name = c.name.trim();
+  const namesakes = ok(await db.from("contacts").select("id").eq("workspace_id", ws)
+    .ilike("name", name.replace(/[\\%_]/g, "\\$&")).neq("id", c.id));
+  const terms = [namesakes.length ? "" : name, c.email ?? "", ...phone]
+    .filter((t) => t.length > 5 && t !== ANONYMOUS).map((t) => t.toLowerCase());
   if (!terms.length) return;
-  const scrub = async (table: string, columns: string[], values: Row, keep: (r: Row) => boolean = () => false) => {
-    const rows = await fetchAll<Row>((a, b) => db.from(table).select(["id", ...columns].join(",")).eq("workspace_id", ws).order("id").range(a, b) as never);
-    const hit = rows.filter((r) => {
-      if (keep(r)) return false;
-      const text = JSON.stringify(columns.map((k) => r[k])).toLowerCase();
-      return terms.some((t) => text.includes(t));
-    }).map((r) => r.id as string);
-    for (const part of chunks(hit)) ok(await db.from(table).update(values).eq("workspace_id", ws).in("id", part));
+  const mentions = (v: unknown) => {
+    const text = JSON.stringify(v ?? "").toLowerCase();
+    return terms.some((t) => text.includes(t));
   };
+  const find = async (table: string, columns: string[], keep: (r: Row) => boolean = () => false) =>
+    (await fetchAll<Row>((a, b) => db.from(table).select(["id", ...columns].join(",")).eq("workspace_id", ws).order("id").range(a, b) as never))
+      .filter((r) => !keep(r) && mentions(columns.map((k) => r[k])));
+  const write = async (table: string, rows: Row[], values: Row) => {
+    for (const part of chunks(rows.map((r) => r.id as string))) ok(await db.from(table).update(values).eq("workspace_id", ws).in("id", part));
+  };
+  const scrub = async (table: string, columns: string[], values: Row, keep?: (r: Row) => boolean) =>
+    write(table, await find(table, columns, keep), values);
+  /** Troca só os textos que citam a pessoa e mantém o resto da estrutura. */
+  const re = matcher([name, ...terms]);
+  const deep = (v: unknown): unknown => (typeof v === "string" ? (re ? v.replace(re, ANONYMOUS) : v)
+    : Array.isArray(v) ? v.map(deep)
+    : v && typeof v === "object" ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, deep(x)])) : v);
+  const rewrite = async (table: string, column: string) => {
+    for (const r of await find(table, [column])) await write(table, [r], { [column]: deep(r[column]) });
+  };
+
   await scrub("webhook_events", ["payload"], { payload: {} });
   await scrub("assistant_messages", ["body", "sources"], { body: REMOVED, sources: [] });
   await scrub("agent_tasks", ["input", "output", "summary", "error"], { input: {}, output: null, summary: null, error: null });
+  await rewrite("agent_tasks", "title");
+  await rewrite("agent_tasks", "review_note");
   await scrub("agent_runs", ["summary", "evidence", "actions", "error"], { summary: null, evidence: [], actions: [], error: null });
+  await scrub("tool_calls", ["detail"], { detail: null });
+  await rewrite("agent_memory", "value");
+  await rewrite("director_reports", "content");
+  // Fila: só o que já terminou.
+  const jobs = await find("jobs", ["status", "payload", "last_error"], (r) => !["done", "failed", "cancelled"].includes(String(r.status)));
+  await write("jobs", jobs, { payload: {}, last_error: null });
+  // Sem conteúdo não dá para reprocessar.
+  await write("jobs", jobs.filter((j) => j.status === "failed"), { status: "cancelled" });
+  // Sem o conteúdo o hash não confere: a aprovação deixa de valer.
+  const approvals = await find("approvals", ["status", "title", "content"]);
+  await write("approvals", approvals, { title: REMOVED, content: {} });
+  await write("approvals", approvals.filter((a) => a.status === "pending" || a.status === "approved"), { expires_at: new Date().toISOString() });
   await scrub("audit_log", ["detail", "action"], { detail: {} }, (r) => String(r.action).startsWith("privacy_"));
 }
 
