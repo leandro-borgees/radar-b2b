@@ -132,6 +132,16 @@ export async function seed(pg: PGlite) {
   await add("audit_log", { actor_id: USER.id, action: "teste.semente", entity: "workspace", detail: {} });
   await add("jobs", { kind: "signals.collect", status: "failed", last_error: "erro fictício", attempts: 5 });
 
+  // Telas do Radar 2.1: pesquisa registrada, alerta, tempo declarado, plano com semana e ciclo, parceiro a conferir.
+  await add("research_runs", { request: `${F} empresas que vão expor em feiras de brindes corporativos na zona leste`, provider: "anthropic", model: "ficticio", status: "done", queries: ["expositores feira de brindes 2027"], results: [{ url: "https://noticia-ficticia.invalid/um-caminho-muito-comprido-sem-espacos-para-testar-quebra-de-linha-no-celular", title: "", publishedOn: day(-3), quotes: ["trechoficticiosemespacosmuitocompridoparatestarquebradelinhanocelularemtelaestreita"], companies: [longName] }], searches: 3, tokens: 1200, cost_micros: 4200, found: 1, added: 1 });
+  await add("research_runs", { request: `${F} pedido que falhou`, provider: "anthropic", model: "ficticio", status: "error", error: "erro fictício" });
+  await add("tasks", { title: `${F} alerta: o processamento automático não dá sinal há mais de uma hora`, kind: "system_alert" });
+  await add("audit_log", { actor_id: USER.id, action: "operation_time", entity: "operation_time", detail: { day: day(0), activity: `${F} Responder leads e revisar propostas pendentes`, minutes: 30, method: "timed", intervention: "conferir preço", result: "enviado", baselineMinutes: 60 } });
+  await add("director_reports", { kind: "daily", period_start: day(0), content: { priorities: [{ text: `${F} responder lead atrasado`, href: "/hoje", you: true }], risks: ["risco fictício"], week: { from: day(0), to: day(6), objectives: { goals: `${F} meta`, segments: ["feiras"], regions: ["São Paulo"] }, capacity: { perDay: 10, workDays: 5, perWeek: 50, overdueFollowups: 1, openTasks: 2, classA: 1, drafts: 1 }, quotas: { emailPerDay: 20, emailMode: "manual", whatsappPerDay: null }, budget: { spentCents: null, limitCents: null }, channels: [{ channel: "site", label: "Site", leads: 3, won: 1, contacts: 2, replies: 1, spentCents: null, action: "responder mais rápido" }] } } });
+  const cycle = await add("agent_tasks", { agent: "director", kind: "director.cycle", title: "Ciclo comercial completo", status: "running", created_by: USER.id, output: { skipped: ["mídia (agente desligado)"] } });
+  await add("agent_tasks", { agent: "attendance", kind: "qualify", title: `${F} etapa do ciclo`, status: "failed", error: "erro-ficticio-sem-espacos-muito-comprido-para-testar-quebra-de-linha-na-tabela-do-ciclo", parent_task_id: cycle.id, depends_on: [cycle.id] });
+  await add("partnerships", { company_id: company2.id, name: `${F} Parceiro achado na web`, kind: "events", dedupe_key: "pt-2", evidence_url: "https://fonte-ficticia.invalid/parceiro", evidence: "A conferir na fonte. trecho fictício", history: [] });
+
   const ids = {
     company: company.id, contact: contact.id, event: event.id, source: source.id, opp: opp.id, product: product.id, quote: quote.id,
     order: order.id, campaign: campaign.id, conv: conv.id, message: "", task: task.id, brief: brief.id, asset: asset.id, mockup: mockup.id,

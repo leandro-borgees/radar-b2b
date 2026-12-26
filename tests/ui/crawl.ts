@@ -7,6 +7,7 @@ import { spawn } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { pathToFileURL } from "node:url";
 import { session } from "./fake-supabase";
 import { start } from "./serve";
 import { TOKENS } from "./seed";
@@ -103,6 +104,8 @@ async function main() {
     if (after !== "/operacoes") throw new Error("login falhou: " + after);
 
     const i = ids;
+    // UI_ONLY=/rota,/rota abre só essas telas, sem as variações nem as rotas de arquivo.
+    const only = process.env.UI_ONLY?.split(",");
     const listed: [string, string][] = [
       "/", "/operacoes", "/inicio", "/hoje", "/agentes", `/agentes/{task}`, "/anuncios", "/anuncios/autorizacoes", "/anuncios/conexoes", "/anuncios/metricas",
       "/anuncios/recomendacoes", "/anuncios/{campaign}", "/artes", "/artes/{quote}", "/assistente", "/atendimento", "/atendimento/conhecimento", "/atendimento/{opp}",
@@ -117,8 +120,10 @@ async function main() {
       "/resultados/experimentos", "/resultados/simulador", "/sinais", "/sinais/fontes", "/site", "/site/paginas/{page}", "/vendas", "/whatsapp",
       "/whatsapp/automacoes", "/whatsapp/conexao", "/whatsapp/modelos", "/whatsapp/{conv}",
       "/s/ficticia-cheia", "/s/ficticia-cheia/cotar", "/s/ficticia-cheia/produto/caneca", "/s/ficticia-cheia/categoria/canecas", "/s/ficticia-cheia/campanha/feira",
+      "/sinais/pesquisas", "/configuracoes/email", "/configuracoes/saude", "/configuracoes/privacidade", "/configuracoes/privacidade/{contact}",
+      "/resultados/tempo",
       "/p/{token}", "/arte/{arttoken}", "/convite/{invite}", "/sem-acesso", "/login", "/senha", "/senha/nova",
-    ].map((p) => [p, p] as [string, string]);
+    ].map((p) => [p, p] as [string, string]).filter(([p]) => !only || only.includes(p));
     const values: Record<string, string> = { ...i, token: TOKENS.proposal, arttoken: TOKENS.art, invite: TOKENS.invite,
       request: (await fake.pg.query<{ id: string }>("select id from quote_requests")).rows[0].id };
     const real = (p: string) => p.replace(/\{(\w+)\}/g, (_, k) => values[k]);
@@ -170,11 +175,12 @@ async function main() {
       found.clear();
       const routes = phase === "cheia" ? listed
         // Vazia: listas e telas sem id; ids da outra operação não valem aqui.
-        : listed.filter(([p]) => !p.includes("{") && !p.startsWith("/s/")).concat([["/s/ficticia-vazia", "/s/ficticia-vazia"], ["/s/ficticia-vazia/cotar", "/s/ficticia-vazia/cotar"]]);
+        : listed.filter(([p]) => !p.includes("{") && !p.startsWith("/s/")).concat(only ? [] : [["/s/ficticia-vazia", "/s/ficticia-vazia"], ["/s/ficticia-vazia/cotar", "/s/ficticia-vazia/cotar"]]);
       for (const [label] of routes) {
         for (const mobile of [false, true]) await visit(label, real(label), phase, mobile);
         seen.add(phase + real(label));
       }
+      if (only) continue;
       // Variações que as próprias telas oferecem (abas, filtros, páginas).
       for (const link of [...found].filter((l) => !download.test(l) && l.includes("?") && !seen.has(phase + l)).slice(0, 80)) {
         await visit(link, link, phase + "+link", true);
@@ -183,6 +189,12 @@ async function main() {
         if (!listed.some(([p]) => real(p) === link)) await visit(link, link, phase + "+link", true);
       }
     }
+
+    // UI_SCRIPT=caminho: roteiro extra (envio de formulários) com o navegador já logado.
+    if (process.env.UI_SCRIPT) {
+      await (await import(pathToFileURL(process.env.UI_SCRIPT).href)).default({ fake, go, js, size, settle, events, report, cdp, APP, serverLog: () => serverLog, status: () => docStatus, arm: () => { loaded = false; events.length = 0; } });
+    }
+    if (only) return;
 
     // Id que não existe (ou não é id): a tela deve dizer "não encontrada", sem erro 500.
     await cdp("Network.setCookie", { name: "ws", value: full, url: APP });

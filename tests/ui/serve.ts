@@ -6,6 +6,8 @@ import { seed } from "./seed";
 export async function start(port: number) {
   const pg = await freshDb();
   const data = await seed(pg);
+  // UI_SEM=tabela1,tabela2: imita o banco sem a migração que as cria (ex.: research_runs, da 0021).
+  for (const table of process.env.UI_SEM?.split(",") ?? []) await pg.exec(`drop table public.${table} cascade`);
   const fake = await fakeSupabase(pg);
   await new Promise<void>((ok) => fake.server.listen(port, "127.0.0.1", ok));
   return { ...fake, ...data, pg };
