@@ -9,14 +9,17 @@ Sem autorização nesta sessão para alterar o Supabase real, publicar em `main`
 - Migrações novas, só aditivas, não aplicadas: pesquisa usa `0021_*`, orquestração `0022_*`; depois em sequência.
 - Cada frente edita só seus arquivos; commits por caminho; sem push.
 
+## Migrações
+Nenhuma é aplicada sem pedido do dono (26/12/2026). Pendente: `0021_research_runs.sql`.
+
 ## Frentes e estado
 | Onda | Frente | Estado |
 |---|---|---|
-| 1A | Pesquisa web e motor de oportunidades (seção 5) | em andamento |
-| 1B | Orquestração real dos agentes (seção 6) | em andamento |
-| 2 | Enriquecimento, score, fila; cadências e e-mail (7, 8) | pendente |
-| 3 | Atendimento, cotação, catálogo (9) | pendente |
-| 4 | Ads e estúdio (10, 11) | pendente |
+| 1A | Pesquisa web e motor de oportunidades (seção 5) | código e teste local (d1fd441); sem consulta real |
+| 1B | Orquestração real dos agentes (seção 6) | código e teste local (f0141d8); falta estratégia semanal e parte dos agentes no ciclo |
+| 2 | Enriquecimento, score, fila; cadências e e-mail (7, 8) | código e teste local (db0fa3a); sem envio real |
+| 3 | Atendimento, cotação, catálogo (9) | parcial (7fb771d): sem webchat e sem envio de proposta |
+| 4 | Ads e estúdio (10, 11) | em andamento |
 | 5 | Parcerias, PNCP, retenção, aprendizado (12, 13) | pendente |
-| 6 | Escala, segurança, LGPD, UX (4, 14) | pendente |
+| 6 | Escala, segurança, LGPD, UX (4, 14) | em andamento |
 | 7 | Integração, homologação, ativação (15–17) | pendente |
