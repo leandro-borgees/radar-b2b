@@ -105,3 +105,13 @@ Migrations `0055`–`0057` aplicadas e conferidas (não há 0054). Testes: 1471 
 **Conferir no uso:** marcar os alertas "Possível perda de receita" e "Recebimento atrasado" se as categorias já
 tinham sido salvas; em Processos, "Instalar ou completar" e publicar os rascunhos; regra de margem nova ou maior
 barra o envio e o aceite de proposta já publicada; a antecedência sazonal adianta cerca de 15 dias.
+
+## Branch `radar-3.7` (26/12/2026, **publicada**: `main` a63b15e, CI com verificador de telas e Vercel verdes)
+Migrations `0058` e `0059` aplicadas e conferidas. Testes: 1509 ok, 2 pulados, 1 pendente.
+
+- Diretor sugere itens no calendário; marca orienta a escrita; desfazer mudança de verba; sugestão de pausa e de
+  público (só Meta, por idade); janela de atribuição; frescor das métricas; campanhas externas em leitura.
+- Kits com local de entrega, compatibilidade e comparação; custo por fornecedor, faixa e versão; margem realizada;
+  PDF com logo e fotos (WebP e PNG entrelaçado ou que não seja 8 bits ficam de fora).
+
+A contagem de `CONFORMIDADE.md` é anterior a esta branch e não foi refeita.
