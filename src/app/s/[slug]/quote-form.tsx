@@ -1,5 +1,5 @@
 "use client";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { createClient } from "@supabase/supabase-js";
 import type { CustomField, Variant } from "@/modules/site/form";
 import { readTracking } from "./tracking";
@@ -16,6 +16,19 @@ export function QuoteForm(props: {
   const [sending, setSending] = useState(false);
   const [error, setError] = useState("");
   const [sent, setSent] = useState<{ protocol: string; ref: string; whatsapp: string | null } | null>(null);
+
+  const started = useRef(false);
+  /** Avisa uma vez que o preenchimento começou, sem enviar o que foi digitado. Respeita "não rastrear". */
+  function start() {
+    const nav = navigator as Navigator & { globalPrivacyControl?: boolean };
+    if (started.current || !props.page || props.preview || nav.globalPrivacyControl || nav.doNotTrack === "1") return;
+    started.current = true;
+    const body = new FormData();
+    body.set("slug", props.slug);
+    body.set("page", props.page);
+    body.set("event", "start");
+    void fetch("/api/public/page-view", { method: "POST", body, keepalive: true }).catch(() => {});
+  }
 
   async function submit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -80,7 +93,7 @@ export function QuoteForm(props: {
     );
   }
   return (
-    <form onSubmit={submit} className="grid gap-4 sm:grid-cols-2">
+    <form onSubmit={submit} onInput={start} className="grid gap-4 sm:grid-cols-2">
       <input type="hidden" name="slug" value={props.slug} />
       <input type="hidden" name="idempotency_key" value={props.idempotencyKey} />
       {props.product && <input type="hidden" name="product" value={props.product} />}

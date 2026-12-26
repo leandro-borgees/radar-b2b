@@ -62,6 +62,7 @@ export function pgClient(pg: PGlite): SupabaseClient {
       if (op === "is") { this.where.push(() => `${ident(c)} is not ${v === null ? "null" : v}`); return this; }
       const sql = { eq: "<>", in: "in" }[op];
       if (op === "eq") return this.cmp(c, sql!, v);
+      if (op === "like") { this.where.push((add) => `${ident(c)} not like ${add(v)}`); return this; }
       throw new Error(`pg-client: not(${op}) não suportado`);
     }
     in(c: string, list: unknown[]) {

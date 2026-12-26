@@ -9,6 +9,7 @@ import { loadAsset, pieceMetrics } from "@/modules/studio/service";
 import { changeStatus, saveVersion } from "../actions";
 import { cancelScheduleAction, publishedAction, scheduleAction } from "../agencia-actions";
 import { loadPublications, PUBLISH_CHANNELS, publicationLabel, results } from "@/modules/marketing/publications";
+import { socialStatus } from "@/modules/marketing/social-adapter";
 
 const ROLES = ["owner", "commercial_manager", "media", "sales"] as const;
 const money = (cents: number) => (cents / 100).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
@@ -89,7 +90,7 @@ export default async function AssetPage({ params, searchParams }: { params: Prom
       {publications.available && (publications.rows.length > 0 || a.status === "approved" || a.status === "exported") && (
         <div className="mt-4">
           <Card title="Agendamento e publicação manual">
-            <p className="mb-2 text-sm text-stone-600">Não há conexão para publicar por API: no horário, exporte, publique na sua conta e registre o endereço.</p>
+            <p className="mb-2 text-sm text-stone-600"><Badge tone="warn">Publicação automática: não configurado</Badge> No horário, exporte, publique na sua conta e registre o endereço.</p>
             {publications.rows.map((p) => {
               const r = outcome?.get(p.id);
               const fields = <><input type="hidden" name="id" value={p.id} /><input type="hidden" name="asset_id" value={id} /></>;
@@ -97,6 +98,7 @@ export default async function AssetPage({ params, searchParams }: { params: Prom
                 <div key={p.id} className="mb-3 grid gap-2 border-b pb-3 text-sm">
                   <p>{PUBLISH_CHANNELS[p.channel]?.label ?? p.channel} · {new Date(p.scheduled_at).toLocaleString("pt-BR", { timeZone: workspace.timezone })} · <Badge>{publicationLabel(p)}</Badge></p>
                   {p.tracked_url && <p className="break-all">Link com UTM: {p.tracked_url}</p>}
+                  {p.status === "scheduled" && <p className="text-stone-600">{socialStatus(p.channel).message}</p>}
                   <p>{!outcome ? "Seu papel não vê o funil: resultados não são exibidos." : r
                     ? `Pelo link: ${r.leads} pedido(s) no site, ${r.opportunities} oportunidade(s), ${r.orders} pedido(s) válido(s)${can.finance ? `, ${money(r.revenueCents)}` : ""}.`
                     : "Sem link rastreável: resultado sem dados."}</p>

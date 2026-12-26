@@ -39,6 +39,16 @@ export async function publicMaterial(db: SupabaseClient, ws: { id: string; timez
   return m && (!m.expires_on || String(new Date(m.expires_on).toISOString()).slice(0, 10) >= today(ws.timezone, now)) ? m : null;
 }
 
+/** Soma uma visita à página de captura (agregado por dia, sem identificar ninguém). */
+export async function countVisit(db: SupabaseClient, ws: string, slug: string, now = new Date()) {
+  const space = must(await db.from("workspaces").select("id,timezone").eq("id", ws).single()) as { id: string; timezone: string };
+  const material = await publicMaterial(db, space, slug, now);
+  if (!material) return;
+  const r = await db.rpc("count_material_visit", { p_ws: ws, p_material: material.id, p_slug: material.slug, p_day: today(space.timezone, now) });
+  // Sem a migração 0046 a função não existe: a medição só não acontece.
+  if (r.error && r.error.code !== "PGRST202" && !/function .*count_material_visit.* does not exist/i.test(r.error.message)) throw new Error(r.error.message);
+}
+
 export type Captured = { token: string } | { error: string; status: number };
 
 export async function submitCapture(db: SupabaseClient, fields: Record<string, string>, now = new Date()): Promise<Captured> {

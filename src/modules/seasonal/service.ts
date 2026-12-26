@@ -1,11 +1,12 @@
 /**
  * Campanhas sazonais: um plano por edição do calendário. Gravação com o cliente do servidor.
- * Nada é enviado: a aprovação só abre alertas de recompra, que seguem os bloqueios de sempre.
+ * Nada é enviado: a aprovação abre alertas de contato e prepara rascunhos (ver links.ts).
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { date, today } from "@/lib/format";
 import { channelBlock, contactBlock, type Channel, type Suppression } from "@/modules/cadence/eligibility";
 import { isProtected } from "@/modules/crm/service";
+import { inPriorityRegion } from "@/modules/intel/rules";
 import { PROCESS_CATALOG } from "@/modules/processes/catalog";
 import { cancelRun, confirmStep, startProcess } from "@/modules/processes/service";
 import { fetchAll } from "@/modules/reports/fetch";
@@ -14,6 +15,7 @@ import { loadPurchases } from "@/modules/retention/service";
 import { toSlug } from "@/modules/site/form";
 import { computedDate } from "./dates";
 import { missingTable } from "./due";
+import { withdrawLinked, type AdPauser, type Withdrawal } from "./links";
 import { stepDue, windowsFor, type Windows } from "./rules";
 
 export const UNAVAILABLE = "Aplique a migração 0037 para usar campanhas sazonais.";
@@ -101,14 +103,14 @@ async function stopRun(db: SupabaseClient, ws: string, plan: Plan) {
   must(await db.from("seasonal_plans").update({ process_run_id: null }).eq("workspace_id", ws).eq("id", plan.id));
 }
 
-/** Nada obsoleto fica pendente: alertas abertos saem e a página da campanha sai do ar. */
-async function withdraw(db: SupabaseClient, ws: string, plan: Plan, reason: string) {
+/** Nada obsoleto fica pendente: alertas, publicações agendadas, cadências, página e anúncio ligados. */
+async function withdraw(db: SupabaseClient, ws: string, plan: Plan, reason: string, mode: "cancel" | "replan", ads?: AdPauser) {
+  // Antes de descartar os alertas: é por eles que se sabe quais cadências nasceram da campanha.
+  const report = await withdrawLinked(db, ws, plan, reason, mode, ads);
   must(await db.from("retention_actions").update({ status: "dismissed", outcome: reason })
     .eq("workspace_id", ws).like("dedupe_key", `season:${plan.id}:%`).in("status", ["open", "blocked"]));
-  if (plan.landing_slug) {
-    must(await db.from("landing_pages").update({ published: false }).eq("workspace_id", ws).eq("slug", plan.landing_slug));
-  }
   await stopRun(db, ws, plan);
+  return report;
 }
 
 /** O roteiro e o processo mostram a mesma coisa: passo feito confirma a tarefa, tarefa feita marca o passo. */
@@ -171,18 +173,25 @@ export async function createPlan(db: SupabaseClient, ws: string, eventId: string
   return { id: id!, created: true };
 }
 
-export async function cancelPlan(db: SupabaseClient, ws: string, planId: string, reason: string) {
+/** `ads` só vem de uma ação do proprietário; sem ele, anúncio no ar fica como "pausa pendente". */
+export async function cancelPlan(db: SupabaseClient, ws: string, planId: string, reason: string, ads?: AdPauser): Promise<Withdrawal> {
   const plan = await getPlan(db, ws, planId);
-  await withdraw(db, ws, plan, reason);
+  const report = await withdraw(db, ws, plan, reason, "cancel", ads);
   must(await db.from("seasonal_plans").update({ status: "cancelled", status_reason: reason, approved_at: null, approved_by: null })
     .eq("workspace_id", ws).eq("id", planId));
+  return report;
 }
 
 /** Chamar antes de excluir uma data do calendário. */
 export async function cancelEventPlans(db: SupabaseClient, ws: string, eventId: string) {
   const r = await db.from("seasonal_plans").select("id").eq("workspace_id", ws).eq("calendar_event_id", eventId).neq("status", "cancelled");
-  if (r.error && missingTable(r.error)) return;
-  for (const p of must(r) as { id: string }[]) await cancelPlan(db, ws, p.id, "Data excluída do calendário");
+  if (r.error && missingTable(r.error)) return 0;
+  let unpaused = 0;
+  for (const p of must(r) as { id: string }[]) {
+    const report = await cancelPlan(db, ws, p.id, "Data excluída do calendário");
+    unpaused += report.ads.filter((a) => a.state !== "paused").length;
+  }
+  return unpaused;
 }
 
 /** Leva adiamentos e cancelamentos do calendário aos planos. Repetir não muda nada. */
@@ -201,14 +210,14 @@ export async function syncPlans(db: SupabaseClient, ws: string) {
       changed++;
     } else if (!event.starts_on) {
       if (plan.status === "on_hold") continue;
-      await withdraw(db, ws, plan, "Data adiada sem novo dia");
+      await withdraw(db, ws, plan, "Data adiada sem novo dia", "replan");
       must(await db.from("seasonal_plans").update({
         status: "on_hold", status_reason: "Data adiada sem novo dia", approved_at: null, approved_by: null,
       }).eq("workspace_id", ws).eq("id", plan.id));
       changed++;
     } else if (event.starts_on !== plan.target_date || plan.status === "on_hold") {
       const reason = `Data mudou de ${date(plan.target_date)} para ${date(event.starts_on)}: revise e aprove de novo`;
-      await withdraw(db, ws, plan, reason);
+      await withdraw(db, ws, plan, reason, "replan");
       must(await db.from("seasonal_plans").update({
         target_date: event.starts_on, edition: Number(event.starts_on.slice(0, 4)), revision: plan.revision + 1,
         status: "planned", status_reason: reason, approved_at: null, approved_by: null,
@@ -240,8 +249,37 @@ const dayGap = (a: string, b: string) => {
   return Math.min(d, 366 - d);
 };
 
-/** Quem comprou antes, um por empresa, sem quem pediu para não ser contatado nem quem já está em outra frente. */
-export async function audience(db: SupabaseClient, ws: string, planId: string, timezone: string) {
+type Signal = { company_id: string | null; kind: string; city: string | null; zone: string | null; region: string | null; description: string };
+type Profile = { segments: string[] | null; regions: string[] | null; priority_zones: string[] | null; icp_confirmed_at: string | null };
+const PROSPECT_LIMIT = 200;
+const fold = (s: string) => s.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().trim();
+
+/** Quem nunca comprou, mas tem sinal aceito ou novo, ou se encaixa no perfil ideal confirmado. */
+async function prospects(db: SupabaseClient, ws: string, buyers: Set<string>) {
+  const out = new Map<string, string>();
+  const signals = await fetchAll<Signal>((a, b) => db.from("signals").select("company_id,kind,city,zone,region,description")
+    .eq("workspace_id", ws).in("status", ["new", "accepted"]).order("id").range(a, b));
+  for (const s of signals) {
+    if (s.company_id && !buyers.has(s.company_id)) out.set(s.company_id, `Sinal: ${s.description.slice(0, 160)}`);
+  }
+  const icp = must(await db.from("radar_settings").select("segments,regions,priority_zones,icp_confirmed_at")
+    .eq("workspace_id", ws).maybeSingle()) as Profile | null;
+  if (!icp?.icp_confirmed_at) return out;
+  const segments = (icp.segments ?? []).map(fold).filter(Boolean);
+  const companies = await fetchAll<{ id: string; segment: string | null; city: string | null; zone: string | null }>((a, b) =>
+    db.from("companies").select("id,segment,city,zone").eq("workspace_id", ws).order("id").range(a, b));
+  for (const c of companies) {
+    if (buyers.has(c.id) || out.has(c.id)) continue;
+    const reasons: string[] = [];
+    if (c.segment && segments.some((g) => fold(c.segment!).includes(g))) reasons.push(`segmento ${c.segment}`);
+    if (inPriorityRegion({ city: c.city, zone: c.zone, region: null }, icp)) reasons.push("região prioritária");
+    if (reasons.length) out.set(c.id, `Perfil ideal: ${reasons.join(", ")}`);
+  }
+  return out;
+}
+
+/** Um por empresa, sem quem pediu para não ser contatado nem quem já está em outra frente. */
+export async function audience(db: SupabaseClient, ws: string, planId: string, timezone: string, o: { prospects?: boolean } = {}) {
   const plan = await getPlan(db, ws, planId);
   const { purchases } = await loadPurchases(db, ws, timezone);
   const history = new Map<string, { on: string; item: string; seasonal: boolean }>();
@@ -265,36 +303,47 @@ export async function audience(db: SupabaseClient, ws: string, planId: string, t
     && !a.dedupe_key.startsWith(mine)).map((a) => a.company_id));
 
   const eligible: Member[] = [], excluded: { companyId: string; company: string; reason: string }[] = [];
-  for (const [companyId, h] of history) {
+  const candidates: [string, string, boolean][] = [...history].map(([id, h]) =>
+    [id, `${h.seasonal ? "Comprou nesta época" : "Já comprou"}: ${h.item} em ${date(h.on)}`, false]);
+  let inFunnel = new Set<string | null>();
+  if (o.prospects) {
+    const found = await prospects(db, ws, new Set(history.keys()));
+    candidates.push(...[...found].slice(0, PROSPECT_LIMIT).map(([id, basis]): [string, string, boolean] => [id, basis, true]));
+    const openStages = new Set((await all<{ id: string; kind: string }>("funnel_stages", "id,kind"))
+      .filter((x) => x.kind === "open").map((x) => x.id));
+    inFunnel = new Set((await all<{ company_id: string | null; stage_id: string }>("opportunities", "id,company_id,stage_id"))
+      .filter((x) => openStages.has(x.stage_id)).map((x) => x.company_id));
+  }
+  for (const [companyId, basis, prospect] of candidates) {
     const company = companies.get(companyId);
     if (!company) continue;
     const out = (reason: string) => excluded.push({ companyId, company, reason });
     const people = contacts.filter((c) => c.company_id === companyId);
     const open = people.filter((c) => !contactBlock(c, suppressions));
     if (people.length && !open.length) { out("Descadastro ou supressão"); continue; }
-    if (await isProtected(db, ws, companyId)) { out("Carteira protegida"); continue; }
     if (people.some((c) => enrolled.has(c.id))) { out("Já está em uma cadência"); continue; }
     if (busy.has(companyId)) { out("Já tem alerta de recompra aberto"); continue; }
-    const best = open.map((c) => ({ c, channels: CHANNELS.filter((ch) => !channelBlock(ch, c, suppressions, "repurchase")) }))
+    if (prospect && inFunnel.has(companyId)) { out("Já tem oportunidade aberta"); continue; }
+    const purpose = prospect ? "prospecting" : "repurchase";
+    const best = open.map((c) => ({ c, channels: CHANNELS.filter((ch) => !channelBlock(ch, c, suppressions, purpose)) }))
       .sort((a, b) => b.channels.length - a.channels.length)[0];
     if (!best?.channels.length) { out("Sem canal elegível cadastrado"); continue; }
-    eligible.push({
-      companyId, company, contact: best.c.name, channels: best.channels,
-      basis: `${h.seasonal ? "Comprou nesta época" : "Já comprou"}: ${h.item} em ${date(h.on)}`,
-    });
+    if (await isProtected(db, ws, companyId)) { out("Carteira protegida"); continue; }
+    eligible.push({ companyId, company, contact: best.c.name, channels: best.channels, basis });
   }
   return { eligible: eligible.sort((a, b) => a.company.localeCompare(b.company)), excluded };
 }
 
-/** Aprova a revisão atual e abre um alerta de recompra por empresa elegível (nenhum envio). */
-export async function approvePlan(db: SupabaseClient, ws: string, planId: string, userId: string, timezone: string, now = new Date()) {
+/** Aprova a revisão atual e abre um alerta de contato por empresa elegível (nenhum envio). */
+export async function approvePlan(db: SupabaseClient, ws: string, planId: string, userId: string, timezone: string, now = new Date(),
+  o: { prospects?: boolean } = {}) {
   const plan = await getPlan(db, ws, planId);
   if (plan.status !== "planned" && plan.status !== "approved") throw new Error("Essa campanha não está disponível para aprovação.");
   const event = plan.calendar_event_id ? must(await db.from("calendar_events").select("starts_on,active")
     .eq("workspace_id", ws).eq("id", plan.calendar_event_id).maybeSingle()) as { starts_on: string | null; active: boolean } | null : null;
   if (!event?.active || !event.starts_on || ymd(event.starts_on) !== plan.target_date) throw new Error("A data mudou no calendário. Atualize a página e revise.");
   if (plan.target_date < today(timezone, now)) throw new Error("Essa data já passou.");
-  const { eligible } = await audience(db, ws, planId, timezone);
+  const { eligible } = await audience(db, ws, planId, timezone, o);
   const due = [stepDue("campanha", plan.target_date, plan.windows), today(timezone, now)].sort()[1];
   const had = new Set((must(await db.from("retention_actions").select("company_id").eq("workspace_id", ws)
     .like("dedupe_key", `season:${plan.id}:%`).neq("status", "dismissed")) as { company_id: string }[]).map((r) => r.company_id));

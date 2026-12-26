@@ -65,12 +65,13 @@ export async function removeEvent(form: FormData) {
   if (!id) return fail(path, "Evento inválido.");
   const owned = await supabase.from("calendar_events").select("id").eq("workspace_id", workspace.id).eq("id", id);
   if (owned.error || !owned.data.length) return fail(path, "Não foi possível excluir.");
-  try { await cancelEventPlans(adminClient(), workspace.id, id); }
+  let unpaused = 0;
+  try { unpaused = await cancelEventPlans(adminClient(), workspace.id, id); }
   catch (e) { console.error(e); return fail(path, "Não foi possível cancelar a campanha desta data. Tente de novo."); }
   const { data, error } = await supabase.from("calendar_events").delete().eq("workspace_id", workspace.id).eq("id", id).select("id");
   if (error || !data.length) return fail(path, "Não foi possível excluir.");
   revalidatePath("/calendario");
-  done(path, "Evento excluído.");
+  done(path, unpaused ? `Evento excluído. ATENÇÃO: ${unpaused} anúncio(s) sem pausa confirmada; veja Campanhas sazonais.` : "Evento excluído.");
 }
 
 export async function importCalendar() {

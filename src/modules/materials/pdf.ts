@@ -1,6 +1,6 @@
 /**
  * PDF mínimo (A4, Helvetica, WinAnsi), sem dependência. Puro: o mesmo conteúdo gera os mesmos bytes.
- * Sem marcação estrutural (tags); a alternativa acessível é a versão em HTML.
+ * Com marcação estrutural básica; a versão em HTML segue como alternativa.
  */
 import type { MaterialContent } from "./templates";
 
@@ -41,49 +41,124 @@ export function wrap(text: string, size: number, max: number): string[] {
   return lines;
 }
 
-export function renderPdf(doc: Partial<MaterialContent> & Pick<MaterialContent, "title" | "intro" | "sections" | "notes">): Uint8Array {
-  const pages: string[] = [];
-  let ops = "", y = H - MARGIN;
-  const flush = () => { if (ops) pages.push(ops); ops = ""; y = H - MARGIN; };
-  const write = (text: string, size: number, bold = false, indent = 0, gap = 4, bullet = false) => {
+type Kid = { page: number; mcid: number; link?: number };
+type Block = { tag: "H1" | "H2" | "P" | "LI"; kids: Kid[] };
+type Link = { page: number; rect: number[]; url: string; block: number };
+/** Primeiro endereço https do texto, sem a pontuação do fim. */
+const URL_RE = /https:\/\/[^\s<>"']*[^\s<>"'.,;:!?)\]]/g;
+
+/**
+ * Marcação básica de acessibilidade (título, idioma, títulos, parágrafos e listas na ordem de leitura),
+ * sem pretender conformidade PDF/UA. `links` torna clicáveis os endereços https do texto.
+ */
+export function renderPdf(doc: Partial<MaterialContent> & Pick<MaterialContent, "title" | "intro" | "sections" | "notes">,
+  options: { links?: boolean } = {}): Uint8Array {
+  const pages: string[] = [], blocks: Block[] = [], links: Link[] = [];
+  let ops = "", y = H - MARGIN, mcid = 0;
+  const flush = () => { if (ops) pages.push(ops); ops = ""; y = H - MARGIN; mcid = 0; };
+  const write = (text: string, size: number, tag: Block["tag"], bold = false, indent = 0, gap = 4) => {
+    const block: Block = { tag, kids: [] };
+    blocks.push(block);
+    const whole = text.split(/\s+/u).filter(Boolean).join(" ");
+    // Endereço inválido fica como texto. `href` preserva o que já veio codificado.
+    const urls = options.links ? [...whole.matchAll(URL_RE)].filter((m) => URL.canParse(m[0])) : [];
+    let at = 0;
     wrap(text, size, W - 2 * MARGIN - indent).forEach((line, i) => {
       if (y - size < MARGIN) flush();
       y -= size;
       const font = bold ? "F2" : "F1";
-      if (bullet && i === 0) ops += `BT /${font} ${size} Tf ${MARGIN} ${y} Td (${ansi("•")}) Tj ET\n`;
-      ops += `BT /${font} ${size} Tf ${MARGIN + indent} ${y} Td (${escape(ansi(line))}) Tj ET\n`;
+      let show = `BT /${font} ${size} Tf ${MARGIN + indent} ${y} Td (${escape(ansi(line))}) Tj ET\n`;
+      if (tag === "LI" && i === 0) show = `BT /${font} ${size} Tf ${MARGIN} ${y} Td (${ansi("•")}) Tj ET\n${show}`;
+      // Endereço quebrado em várias linhas ganha um retângulo por linha, todos para o endereço inteiro.
+      const from = whole.indexOf(line, at), to = from + line.length;
+      at = to;
+      const url = urls.find((m) => m.index < to && m.index + m[0].length > from);
+      const kid: Kid = { page: pages.length, mcid: mcid++ };
+      if (url) {
+        kid.link = links.length;
+        const right = Math.min(W - MARGIN, MARGIN + indent + width(line) * size);
+        links.push({ page: pages.length, rect: [MARGIN + indent, y - size * 0.25, right, y + size], url: url[0], block: blocks.length - 1 });
+      }
+      block.kids.push(kid);
+      ops += `/${url ? "Link" : tag === "LI" ? "LBody" : tag} <</MCID ${kid.mcid}>> BDC\n${show}EMC\n`;
       y -= size * 0.35;
     });
     y -= gap;
   };
-  write(doc.title, 22, true, 0, 10);
-  write(doc.intro, 11, false, 0, 10);
+  write(doc.title, 22, "H1", true, 0, 10);
+  write(doc.intro, 11, "P", false, 0, 10);
   for (const section of doc.sections) {
     if (y < MARGIN + 60) flush(); // título não fica sozinho no fim da página
-    write(section.heading, 14, true, 0, 6);
-    if (section.text) write(section.text, 11, false, 0, 6);
-    for (const item of section.items) write(item, 11, false, 14, 3, true);
+    write(section.heading, 14, "H2", true, 0, 6);
+    if (section.text) write(section.text, 11, "P", false, 0, 6);
+    for (const item of section.items) write(item, 11, "LI", false, 14, 3);
     y -= 8;
   }
-  for (const note of doc.notes) write(note, 9, false, 0, 3);
+  for (const note of doc.notes) write(note, 9, "P", false, 0, 3);
   flush();
 
-  // 1 catálogo, 2 árvore de páginas, 3 e 4 fontes, 5 informações; depois página + conteúdo.
-  const kids = pages.map((_, i) => `${6 + i * 2} 0 R`).join(" ");
+  // 1 catálogo, 2 árvore de páginas, 3 e 4 fontes, 5 informações; depois página + conteúdo, links e estrutura.
+  const pageId = (i: number) => 6 + i * 2;
+  const linkId = (i: number) => 6 + pages.length * 2 + i;
+  const rootId = linkId(links.length), documentId = rootId + 1, parentTreeId = rootId + 2;
+  const kids = pages.map((_, i) => `${pageId(i)} 0 R`).join(" ");
   const title = Array.from(doc.title, (c) => c.charCodeAt(0).toString(16).padStart(4, "0")).join("");
   const font = (name: string) => `<< /Type /Font /Subtype /Type1 /BaseFont /${name} /Encoding /WinAnsiEncoding >>`;
+
+  const elements: string[] = [];
+  const owners: number[][] = pages.map(() => []), linkOwners: number[] = [];
+  const add = (tag: string, parent: number, children: (id: number) => string[]) => {
+    const id = parentTreeId + 1 + elements.length;
+    const at = elements.push("") - 1;
+    elements[at] = `<< /Type /StructElem /S /${tag} /P ${parent} 0 R /K [${children(id).join(" ")}] >>`;
+    return id;
+  };
+  const content = (block: Block, owner: number) => block.kids.map((k) => {
+    const mcr = `<< /Type /MCR /Pg ${pageId(k.page)} 0 R /MCID ${k.mcid} >>`;
+    if (k.link === undefined) { owners[k.page][k.mcid] = owner; return mcr; }
+    const id = add("Link", owner, () => [mcr, `<< /Type /OBJR /Pg ${pageId(k.page)} 0 R /Obj ${linkId(k.link!)} 0 R >>`]);
+    owners[k.page][k.mcid] = id;
+    linkOwners[k.link] = id;
+    return `${id} 0 R`;
+  });
+  const top: number[] = [];
+  for (let i = 0; i < blocks.length; i++) {
+    if (blocks[i].tag !== "LI") { top.push(add(blocks[i].tag, documentId, (id) => content(blocks[i], id))); continue; }
+    top.push(add("L", documentId, (list) => {
+      const items: string[] = [];
+      for (; blocks[i]?.tag === "LI"; i++) {
+        items.push(`${add("LI", list, (li) => [`${add("LBody", li, (body) => content(blocks[i], body))} 0 R`])} 0 R`);
+      }
+      i--;
+      return items;
+    }));
+  }
+  const nums = [
+    ...owners.map((ids, i) => `${i} [${ids.map((id) => `${id} 0 R`).join(" ")}]`),
+    ...linkOwners.map((id, i) => `${pages.length + i} ${id} 0 R`),
+  ].join(" ");
+
   const objects = [
-    "<< /Type /Catalog /Pages 2 0 R /Lang (pt-BR) /ViewerPreferences << /DisplayDocTitle true >> >>",
+    `<< /Type /Catalog /Pages 2 0 R /Lang (pt-BR) /ViewerPreferences << /DisplayDocTitle true >> /MarkInfo << /Marked true >> /StructTreeRoot ${rootId} 0 R >>`,
     `<< /Type /Pages /Kids [${kids}] /Count ${pages.length} >>`,
     font("Helvetica"), font("Helvetica-Bold"),
     `<< /Title <FEFF${title}> >>`,
-    ...pages.flatMap((content, i) => {
-      const body = `${content}BT /F1 8 Tf ${W - MARGIN - 40} 30 Td (${i + 1}/${pages.length}) Tj ET\n`;
+    ...pages.flatMap((body, i) => {
+      const stream = `${body}/Artifact BMC\nBT /F1 8 Tf ${W - MARGIN - 40} 30 Td (${i + 1}/${pages.length}) Tj ET\nEMC\n`;
+      const annots = links.flatMap((l, n) => (l.page === i ? [`${linkId(n)} 0 R`] : []));
       return [
-        `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${W} ${H}] /Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> /Contents ${7 + i * 2} 0 R >>`,
-        `<< /Length ${body.length} >>\nstream\n${body}endstream`,
+        `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${W} ${H}] /Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> /Contents ${pageId(i) + 1} 0 R /StructParents ${i}${annots.length ? ` /Tabs /S /Annots [${annots.join(" ")}]` : ""} >>`,
+        `<< /Length ${stream.length} >>\nstream\n${stream}endstream`,
       ];
     }),
+    ...links.map((l, n) => {
+      const uri = escape(new URL(l.url).href);
+      return `<< /Type /Annot /Subtype /Link /Rect [${l.rect.map((v) => v.toFixed(2)).join(" ")}] /Border [0 0 0] /F 4 /StructParent ${pages.length + n} /Contents (${uri}) /A << /S /URI /URI (${uri}) >> >>`;
+    }),
+    `<< /Type /StructTreeRoot /K ${documentId} 0 R /ParentTree ${parentTreeId} 0 R /ParentTreeNextKey ${pages.length + links.length} >>`,
+    `<< /Type /StructElem /S /Document /P ${rootId} 0 R /K [${top.map((id) => `${id} 0 R`).join(" ")}] >>`,
+    `<< /Nums [${nums}] >>`,
+    ...elements,
   ];
   // Cada caractere é um byte (latin1), então o comprimento da string é o deslocamento.
   let out = "%PDF-1.7\n%\xe2\xe3\xcf\xd3\n";
@@ -95,11 +170,20 @@ export function renderPdf(doc: Partial<MaterialContent> & Pick<MaterialContent, 
 }
 
 const html = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+/** Texto escapado, com os endereços https clicáveis. */
+const linked = (s: string) => {
+  let out = "", at = 0;
+  for (const m of s.matchAll(URL_RE)) {
+    out += `${html(s.slice(at, m.index))}<a href="${html(m[0])}" rel="noopener noreferrer">${html(m[0])}</a>`;
+    at = m.index + m[0].length;
+  }
+  return out + html(s.slice(at));
+};
 export function renderHtml(doc: MaterialContent) {
   return `<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">`
     + `<meta name="robots" content="noindex"><title>${html(doc.title)}</title>`
-    + `<style>body{font:1rem/1.5 system-ui,sans-serif;max-width:42rem;margin:auto;padding:1rem}</style></head><body><main><h1>${html(doc.title)}</h1><p>${html(doc.intro)}</p>`
-    + doc.sections.map((s) => `<h2>${html(s.heading)}</h2>${s.text ? `<p>${html(s.text)}</p>` : ""}`
-      + (s.items.length ? `<ul>${s.items.map((i) => `<li>${html(i)}</li>`).join("")}</ul>` : "")).join("")
-    + doc.notes.map((n) => `<p><small>${html(n)}</small></p>`).join("") + "</main></body></html>";
+    + `<style>body{font:1rem/1.5 system-ui,sans-serif;max-width:42rem;margin:auto;padding:1rem}</style></head><body><main><h1>${html(doc.title)}</h1><p>${linked(doc.intro)}</p>`
+    + doc.sections.map((s) => `<h2>${html(s.heading)}</h2>${s.text ? `<p>${linked(s.text)}</p>` : ""}`
+      + (s.items.length ? `<ul>${s.items.map((i) => `<li>${linked(i)}</li>`).join("")}</ul>` : "")).join("")
+    + doc.notes.map((n) => `<p><small>${linked(n)}</small></p>`).join("") + "</main></body></html>";
 }

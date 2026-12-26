@@ -95,6 +95,7 @@ const TABLES: Record<string, Spec & { as?: keyof Ctx; rows?: number }> = {
   process_versions: { ...spec(C, NONE, (c, n) => ({ workspace_id: c.ws, process_id: c.process, number: n === "seed" ? 1 : 2, content: "{}", content_hash: "h" })), as: "processVersion" },
   process_runs: spec(C, NONE, (c, n) => ({ workspace_id: c.ws, process_id: c.process, version_id: c.processVersion, trigger: "manual", slot: n })),
   seasonal_plans: { ...spec(CM, NONE, (c, n) => ({ workspace_id: c.ws, event_name: n, edition: 2027, target_date: "2027-01-01", windows: "{}" })), as: "plan" },
+  seasonal_links: spec(CM, NONE, (c, n) => ({ workspace_id: c.ws, plan_id: c.plan, kind: "brief", key: n })),
   seasonal_steps: spec(CM, NONE, (c, n) => ({ workspace_id: c.ws, plan_id: c.plan, key: n, title: "t", position: 0, due_on: "2027-01-01" })),
   materials: { ...spec(CM, NONE, (c, n) => ({ workspace_id: c.ws, type: "gift_guide", slug: "guia", version: n === "seed" ? 1 : 2, title: "t", content: "{}", content_hash: "h", as_of: "2027-01-01" })), as: "material" },
   material_downloads: spec(C, NONE, (c, n) => ({ workspace_id: c.ws, material_id: c.material, slug: "guia", idempotency_key: n })),
@@ -110,6 +111,9 @@ const TABLES: Record<string, Spec & { as?: keyof Ctx; rows?: number }> = {
   landing_page_versions: { ...spec([...C, "media"], [...M, "media"], (c, n) => ({ workspace_id: c.ws, page_id: c.landingPage, number: n === "seed" ? 1 : 2, content: "{}" }), { update: NONE, delete: NONE }), as: "landingVersion", rows: 2 },
   landing_publications: spec([...C, "media"], [...M, "media"], (c) => ({ workspace_id: c.ws, page_id: c.landingPage, action: "unpublish" }), { update: NONE, delete: NONE }),
   landing_experiments: { ...spec([...C, "media"], [...M, "media"], (c, n) => ({ workspace_id: c.ws, page_id: c.landingPage, hypothesis: "hipótese de teste", version_a: c.landingVersion, version_b: c.landingVersionB, min_sample: 50, status: n === "seed" ? "running" : "stopped" })), as: "landingExperiment" },
+  landing_blocks: spec([...C, "media"], [...M, "media"], (c, n) => ({ workspace_id: c.ws, name: `bloco-${n}` })),
+  landing_redirects: spec([...C, "media"], [...M, "media"], (c, n) => ({ workspace_id: c.ws, from_slug: `antigo-${n.replace(/[^a-z0-9]/g, "-")}`, reason: "removed" })),
+  material_visits: spec([...C, "media"], NONE, (c, n) => ({ workspace_id: c.ws, material_id: c.material, slug: "guia", day: n === "seed" ? "2027-01-01" : "2027-01-02" })),
   landing_events: spec([...C, "media"], NONE, (c, n) => ({ workspace_id: c.ws, page_id: c.landingPage, variant: "a", visitor: n, kind: "view" })),
   revenue_goals: spec([...M, "finance"], M, (c, n) => ({ workspace_id: c.ws, month: `${2000 + [...n].reduce((t, x) => t + x.charCodeAt(0), 0)}-01-01`, target_cents: 100 })),
   simulator_scenarios: spec([...M, "finance"], M, (c, n) => ({ workspace_id: c.ws, name: `c-${n}`, kind: "goal", inputs: "{}" })),
@@ -130,6 +134,8 @@ const RPCS = {
   is_company_protected: "member",
   publish_landing_version: "editor",
   unpublish_landing: "editor",
+  rename_landing: "editor",
+  count_material_visit: "service",
 } as const;
 
 let pg: PGlite, A: Ctx, B: Ctx, ownerB: string;
@@ -336,6 +342,8 @@ describe("RPCs", () => {
     publish_skill_version: ["select publish_skill_version($1, gen_random_uuid(), gen_random_uuid()) as r", [c.ws]],
     publish_landing_version: ["select publish_landing_version($1, $2, gen_random_uuid()) as r", [c.ws, c.landingPage]],
     unpublish_landing: ["select unpublish_landing($1, $2) as r", [c.ws, c.landingPage]],
+    rename_landing: ["select rename_landing($1, $2, 'outro') as r", [c.ws, c.landingPage]],
+    count_material_visit: ["select count_material_visit($1, $2, 'guia', '2027-01-01') as r", [c.ws, c.material]],
   } satisfies Record<keyof typeof RPCS, [string, unknown[]]>)[name] as [string, unknown[]];
   const approvalOf = (c: Ctx) => one("select id from approvals where workspace_id = $1", [c.ws]);
   const result = async (actor: Actor | { id: string }, q: [string, unknown[]]) => as(actor, async () => {
@@ -382,7 +390,16 @@ describe("RPCs", () => {
     }
   });
 
-  it.each(["consume_approval", "claim_agent_task", "reserve_ai_tokens", "respond_proposal"] as const)("%s: só o servidor", async (name) => {
+  it("rename_landing: só quem edita páginas na própria operação", async () => {
+    const q = call("rename_landing", A, await approvalOf(A));
+    const renamed = (actor: Actor | { id: string }) => as(actor, async () => {
+      try { await pg.query(...q); return true; } catch { return false; }
+    });
+    for (const actor of ACTORS) expect(await renamed(actor), actor).toBe(["owner", "commercial_manager", "media"].includes(actor));
+    expect(await renamed({ id: ownerB })).toBe(false);
+  });
+
+  it.each(["consume_approval", "claim_agent_task", "reserve_ai_tokens", "respond_proposal", "count_material_visit"] as const)("%s: só o servidor", async (name) => {
     const q = call(name, A, await approvalOf(A));
     for (const actor of ACTORS) expect(await result(actor, q), actor).toBe("negado");
     expect(await result({ id: ownerB }, q)).toBe("negado");

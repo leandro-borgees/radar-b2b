@@ -16,6 +16,11 @@ export const contentSchema = z.object({
   body: text(6000), category_id: text(40), cta: text(60), seo_title: text(70), seo_description: text(170),
   /** Briefing interno: não aparece na página. */
   audience: text(200), keyword: text(120), region: text(120), offer: text(300),
+  event_date: z.union([z.literal(""), z.iso.date("Data do evento inválida.")]).default(""),
+  photos: z.array(z.object({ path: z.string().max(300), alt: z.string().trim().min(3, "Descreva a foto (texto alternativo).").max(160) }))
+    .max(8, "No máximo 8 fotos.").default([]),
+  blocks: z.array(z.object({ heading: z.string().trim().min(1, "O bloco precisa de um título.").max(120), body: z.string().trim().max(2000).default("") }))
+    .max(8, "No máximo 8 blocos.").default([]),
 });
 export type Content = z.infer<typeof contentSchema>;
 
@@ -31,11 +36,22 @@ function must<T extends Result>(r: T) {
   return r;
 }
 
+const EMPTY = { title: "", body: "", category_id: "", cta: "", seo_title: "", seo_description: "", audience: "", keyword: "",
+  region: "", offer: "", event_date: "", photos: [], blocks: [] } as const;
+/** Versões antigas não têm os campos novos; o JSON pode ter sido gravado direto pela API. */
+export function normalize(c: Partial<Content> | null | undefined): Content {
+  const merged = { ...EMPTY, ...c } as unknown as Content;
+  return { ...merged, photos: Array.isArray(merged.photos) ? merged.photos : [], blocks: Array.isArray(merged.blocks) ? merged.blocks : [] };
+}
+/** Foto da própria página: pasta da operação e da página, nome gerado pelo servidor. */
+export const photoFolder = (ws: string, pageId: string) => `${ws}/landing/${pageId}/`;
+export const ownPhoto = (ws: string, pageId: string, path: unknown) =>
+  typeof path === "string" && path.startsWith(photoFolder(ws, pageId)) && /^[0-9a-f-]+\.(png|jpg|webp)$/.test(path.slice(photoFolder(ws, pageId).length));
+const onlyOwn = (ws: string, pageId: string, c: Content): Content => ({ ...c, photos: c.photos.filter((p) => ownPhoto(ws, pageId, p?.path)) });
+
 /** O que já está no ar não é revalidado: um título curto ou texto longo antigo não pode derrubar a página. */
-export const contentOf = (p: PageRow): Content => ({
-  cta: "", seo_title: "", seo_description: "", audience: "", keyword: "", region: "", offer: "",
-  ...p.extras, title: p.title, body: p.body ?? "", category_id: p.category_id ?? "",
-});
+export const contentOf = (p: PageRow): Content =>
+  normalize({ ...p.extras, title: p.title, body: p.body ?? "", category_id: p.category_id ?? "" });
 
 /** null = migração 0038 não aplicada. */
 export async function listVersions(db: SupabaseClient, ws: string, pageId: string): Promise<Version[] | null> {
@@ -43,14 +59,15 @@ export async function listVersions(db: SupabaseClient, ws: string, pageId: strin
     .eq("workspace_id", ws).eq("page_id", pageId).order("number", { ascending: false }).limit(50);
   if (r.error && missingTable(r.error)) return null;
   must(r);
-  return (r.data ?? []) as Version[];
+  return ((r.data ?? []) as Version[]).map((v) => ({ ...v, content: normalize(v.content) }));
 }
 
 async function versionById(db: SupabaseClient, ws: string, pageId: string, id: string): Promise<Version | null> {
   const r = await db.from("landing_page_versions").select("id,number,content,created_at")
     .eq("workspace_id", ws).eq("page_id", pageId).eq("id", id).maybeSingle();
   if (r.error && missingTable(r.error)) return null;
-  return must(r).data as Version | null;
+  const v = must(r).data as Version | null;
+  return v && { ...v, content: normalize(v.content) };
 }
 
 async function addVersion(db: SupabaseClient, ws: string, pageId: string, number: number, content: Content) {
@@ -65,6 +82,7 @@ export async function saveDraft(db: SupabaseClient, ws: string, page: PageRow, i
   const parsed = contentSchema.safeParse(input);
   if (!parsed.success) throw new Error(parsed.error.issues[0].message);
   const content = parsed.data;
+  if (content.photos.some((p) => !ownPhoto(ws, page.id, p.path))) throw new Error("Foto inválida: envie o arquivo por esta página.");
   let last = versions[0]?.number ?? 0;
   // Página publicada antes das versões: guarda o que está no ar para poder voltar.
   if (!last && page.published) await addVersion(db, ws, page.id, ++last, contentOf(page));
@@ -73,7 +91,8 @@ export async function saveDraft(db: SupabaseClient, ws: string, page: PageRow, i
 
 /** Problemas do texto antes de publicar. `hard` impede; os demais são aviso para quem aprova. */
 export function contentWarnings(c: Content) {
-  return checkContent([c.title, c.body, c.cta, c.seo_title, c.seo_description].join("\n"), { origin: "human" });
+  return checkContent([c.title, c.body, c.cta, c.seo_title, c.seo_description,
+    ...(c.blocks ?? []).flatMap((b) => [b.heading, b.body]), ...(c.photos ?? []).map((p) => p.alt)].join("\n"), { origin: "human" });
 }
 
 export async function publish(db: SupabaseClient, ws: string, pageId: string, versionId: string) {
@@ -140,7 +159,7 @@ export async function liveLanding(db: SupabaseClient, ws: string, slug: string, 
     else variant = "a";
   }
   const versionId = experiment ? (variant === "b" ? experiment.version_b : experiment.version_a) : page.published_version_id ?? "";
-  return { page, content, variant, experiment, versionId };
+  return { page, content: onlyOwn(ws, page.id, content), variant, experiment, versionId };
 }
 
 /**
@@ -160,17 +179,19 @@ export async function resolveArm(db: SupabaseClient, ws: string, slug: string, v
 }
 export type LandingArm = NonNullable<Awaited<ReturnType<typeof resolveArm>>>;
 
-/** Registra visita ou lead. Repetição não conta duas vezes; sem a migração, não faz nada. */
-export async function recordLandingEvent(db: SupabaseClient, ws: string, arm: LandingArm, kind: "view" | "lead", quoteRequestId?: string) {
-  if (!arm.visitor && kind === "view") return;
+/** Registra visita, início de formulário ou lead. Repetição não conta duas vezes; sem a migração, não faz nada. */
+export async function recordLandingEvent(db: SupabaseClient, ws: string, arm: LandingArm, kind: "view" | "start" | "lead", quoteRequestId?: string) {
+  if (!arm.visitor && kind !== "lead") return;
   const insert = await db.from("landing_events").upsert({
     workspace_id: ws, page_id: arm.pageId, experiment_id: arm.experimentId, variant: arm.variant, kind,
     visitor: arm.visitor ?? `pedido-${quoteRequestId}`, quote_request_id: quoteRequestId ?? null,
   }, { onConflict: "workspace_id,page_id,experiment_id,visitor,kind,quote_request_id", ignoreDuplicates: true });
-  if (insert.error && insert.error.code !== "23505" && !missingTable(insert.error)) throw new Error(insert.error.message);
+  // Sem a migração 0046, o banco ainda não aceita "start".
+  if (insert.error && insert.error.code !== "23505" && !(kind === "start" && insert.error.code === "23514") && !missingTable(insert.error))
+    throw new Error(insert.error.message);
 }
 
-type Event = { variant: "a" | "b"; visitor: string; kind: "view" | "lead"; quote_request_id: string | null };
+type Event = { variant: "a" | "b"; visitor: string; kind: "view" | "start" | "lead"; quote_request_id: string | null };
 
 /** Visitantes, leads e pedidos válidos por variante. `orders` null = papel sem acesso ao CRM. */
 export async function landingResults(db: SupabaseClient, ws: string, pageId: string, experiment: Experiment | null,
@@ -192,11 +213,15 @@ export async function landingResults(db: SupabaseClient, ws: string, pageId: str
       for (const o of opps) if (isOrder(o, sales)) orders.add(o.id);
     }
   }
-  const arm = (v: "a" | "b"): Arm => {
+  const arm = (v: "a" | "b"): Arm & { started: number; abandoned: number } => {
     const own = events.filter((e) => e.variant === v);
     const views = new Set(own.filter((e) => e.kind === "view").map((e) => e.visitor));
     const leads = own.filter((e) => e.kind === "lead");
+    const sent = new Set(leads.map((e) => e.visitor));
+    const started = [...new Set(own.filter((e) => e.kind === "start" && views.has(e.visitor)).map((e) => e.visitor))];
     return {
+      started: started.length,
+      abandoned: started.filter((id) => !sent.has(id)).length,
       views: views.size,
       // Taxa de conversão: só lead de quem teve a visita contada.
       leads: new Set(leads.filter((e) => views.has(e.visitor)).map((e) => e.visitor)).size,
@@ -224,4 +249,78 @@ export async function anonymizeLandingEvents(db: SupabaseClient, ws: string, quo
       for (const row of same) must(await db.from("landing_events").update({ visitor: alias }).eq("workspace_id", ws).eq("id", row.id));
     }
   }
+}
+
+export const NEEDS_0046 = "Aplique a migração 0046 para usar este recurso.";
+type Redirect = { to_page_id: string | null; reason: "moved" | "removed" };
+
+async function redirectRow(db: SupabaseClient, ws: string, slug: string): Promise<Redirect | null> {
+  const r = await db.from("landing_redirects").select("to_page_id,reason").eq("workspace_id", ws).eq("from_slug", slug).maybeSingle();
+  if (r.error && missingTable(r.error)) return null;
+  return must(r).data as Redirect | null;
+}
+async function target(db: SupabaseClient, ws: string, id: string) {
+  return must(await db.from("landing_pages").select("slug,published").eq("workspace_id", ws).eq("id", id).maybeSingle()).data as
+    { slug: string; published: boolean } | null;
+}
+
+/**
+ * Para onde vai um endereço que não tem página no ar. `to` é o endereço de outra página da operação
+ * (null = início do site). Só leva a página publicada e no máximo um salto extra: não há ciclo.
+ */
+export async function redirectFor(db: SupabaseClient, ws: string, slug: string): Promise<{ to: string | null; permanent: boolean } | null> {
+  const first = await redirectRow(db, ws, slug);
+  if (!first) return null;
+  if (!first.to_page_id) return first.reason === "removed" ? { to: null, permanent: false } : null;
+  const page = await target(db, ws, first.to_page_id);
+  if (!page) return null;
+  if (page.published) return { to: page.slug, permanent: first.reason === "moved" };
+  // Mudou de endereço e depois saiu do ar: vale o destino escolhido ao despublicar.
+  const next = await redirectRow(db, ws, page.slug);
+  if (next?.reason !== "removed") return null;
+  const last = next.to_page_id ? await target(db, ws, next.to_page_id) : null;
+  return { to: last?.published ? last.slug : null, permanent: false };
+}
+
+/** Formulário aberto antes da mudança de endereço continua valendo na página nova. */
+export async function movedSlug(db: SupabaseClient, ws: string, slug: string) {
+  const r = await redirectRow(db, ws, slug);
+  if (r?.reason !== "moved" || !r.to_page_id) return null;
+  const page = await target(db, ws, r.to_page_id);
+  return page?.published ? page.slug : null;
+}
+
+export async function renamePage(db: SupabaseClient, ws: string, pageId: string, slug: string) {
+  const page = must(await db.from("landing_pages").select("slug").eq("workspace_id", ws).eq("id", pageId).single()).data as { slug: string };
+  if (page.slug === slug) return;
+  // A campanha sazonal despublica a página pelo endereço: mudar quebraria esse vínculo.
+  const plans = await db.from("seasonal_plans").select("id").eq("workspace_id", ws).eq("landing_slug", page.slug).limit(1);
+  if (plans.error && !missingTable(plans.error)) throw new Error(plans.error.message);
+  if ((plans.data as unknown[] | null)?.length) throw new Error("Esta página pertence a uma campanha sazonal e o endereço não pode mudar.");
+  const r = await db.rpc("rename_landing", { p_ws: ws, p_page: pageId, p_slug: slug });
+  if (r.error && (r.error.code === "PGRST202" || /function .*rename_landing.* does not exist/i.test(r.error.message))) throw new Error(NEEDS_0046);
+  if (r.error && (r.error.code === "23505" || /duplicate key/i.test(r.error.message))) throw new Error("Já existe outra página com este endereço.");
+  must(r);
+}
+
+/** Tira do ar e, se pedido, define o destino do endereço: "home" ou o id de outra página. Vazio = não encontrada. */
+export async function unpublishTo(db: SupabaseClient, ws: string, pageId: string, to: string) {
+  const page = must(await db.from("landing_pages").select("slug").eq("workspace_id", ws).eq("id", pageId).single()).data as { slug: string };
+  if (to && to !== "home" && (to === pageId || !await target(db, ws, to))) throw new Error("Destino inválido.");
+  await unpublish(db, ws, pageId);
+  const clear = await db.from("landing_redirects").delete().eq("workspace_id", ws).eq("from_slug", page.slug);
+  if (clear.error && missingTable(clear.error)) {
+    if (to) throw new Error(`A página saiu do ar, sem redirecionamento. ${NEEDS_0046}`);
+    return;
+  }
+  must(clear);
+  if (to) must(await db.from("landing_redirects").insert({ workspace_id: ws, from_slug: page.slug, to_page_id: to === "home" ? null : to, reason: "removed" }));
+}
+
+export type Block = { id: string; name: string; heading: string; body: string };
+/** null = migração 0046 não aplicada. */
+export async function listBlocks(db: SupabaseClient, ws: string): Promise<Block[] | null> {
+  const r = await db.from("landing_blocks").select("id,name,heading,body").eq("workspace_id", ws).order("name").limit(100);
+  if (r.error && missingTable(r.error)) return null;
+  return (must(r).data ?? []) as Block[];
 }

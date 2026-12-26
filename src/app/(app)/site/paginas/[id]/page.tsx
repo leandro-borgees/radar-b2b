@@ -3,9 +3,12 @@ import { notFound } from "next/navigation";
 import { Badge, buttonCls, Card, Field, Flash, ghostCls, inputCls, PageHeader, Table } from "@/components/ui";
 import { requireContext } from "@/lib/auth";
 import { appUrl } from "@/lib/env";
-import { date } from "@/lib/format";
-import { contentOf, contentWarnings, experimentsOf, landingResults, listVersions } from "@/modules/site/landing";
-import { publishVersion, savePage, startTest, stopTest, unpublishPage } from "../../actions";
+import { date, today } from "@/lib/format";
+import { catalogUrl } from "@/modules/site/data";
+import { contentOf, contentWarnings, experimentsOf, landingResults, listBlocks, listVersions } from "@/modules/site/landing";
+import {
+  addPageBlock, addPagePhoto, changeAddress, publishVersion, removePageBlock, removePagePhoto, savePage, startTest, stopTest, unpublishPage,
+} from "../../actions";
 
 const STATUS = { running: "Em andamento", stopped: "Encerrado", interrupted: "Interrompido pela despublicação" };
 
@@ -25,6 +28,10 @@ export default async function EditPage({ params, searchParams }: {
   // O formulário parte do rascunho mais recente.
   const draft = versions?.[0]?.content ?? contentOf(page);
   const warnings = contentWarnings(draft);
+  const [library, { data: others }] = await Promise.all([
+    listBlocks(supabase, workspace.id),
+    supabase.from("landing_pages").select("id,title").eq("workspace_id", workspace.id).eq("published", true).neq("id", page.id).order("title"),
+  ]);
   const experiments = await experimentsOf(supabase, workspace.id, page.id);
   const latest = experiments[0] ?? null;
   const results = versions
@@ -57,6 +64,8 @@ export default async function EditPage({ params, searchParams }: {
             </Field>
             {versions ? (
               <>
+                <Field label="Data do evento (opcional)"><input className={inputCls} type="date" name="event_date" defaultValue={draft.event_date} /></Field>
+                {draft.event_date && draft.event_date < today(workspace.timezone) && <p className="text-sm text-amber-900">A data do evento já passou e não aparece na página.</p>}
                 <Field label="Texto do botão"><input className={inputCls} name="cta" defaultValue={draft.cta} maxLength={60} /></Field>
                 <Field label="Título para buscadores"><input className={inputCls} name="seo_title" defaultValue={draft.seo_title} maxLength={70} /></Field>
                 <Field label="Descrição para buscadores"><textarea className={inputCls} name="seo_description" rows={2} defaultValue={draft.seo_description} maxLength={170} /></Field>
@@ -79,6 +88,50 @@ export default async function EditPage({ params, searchParams }: {
             </ul>
           )}
         </Card>
+
+        {versions && (
+          <Card title="Fotos e blocos do rascunho">
+            {!!draft.photos.length && (
+              <ul className="mb-3 flex flex-wrap gap-3">
+                {draft.photos.map((p) => (
+                  <li key={p.path} className="w-40 text-sm">
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img src={catalogUrl(p.path)} alt={p.alt} className="h-28 w-40 object-cover" />
+                    <p className="break-words">{p.alt}</p>
+                    <form action={removePagePhoto}><input type="hidden" name="id" value={page.id} /><input type="hidden" name="path" value={p.path} /><button className="underline">Remover</button></form>
+                  </li>
+                ))}
+              </ul>
+            )}
+            <form action={addPagePhoto} className="grid max-w-2xl gap-3">
+              <input type="hidden" name="id" value={page.id} />
+              <Field label="Foto própria (PNG, JPG ou WEBP até 4 MB)"><input className={inputCls} type="file" name="photo" accept="image/png,image/jpeg,image/webp" required /></Field>
+              <Field label="Texto alternativo (o que a foto mostra)"><input className={inputCls} name="alt" required minLength={3} maxLength={160} /></Field>
+              <label className="text-sm"><input type="checkbox" name="rights" required /> A foto é real e temos direito de usá-la. O arquivo fica em endereço público.</label>
+              <button className={ghostCls}>Adicionar foto</button>
+            </form>
+            {draft.blocks.map((b, i) => (
+              <div key={i} className="mt-3 rounded-md border border-stone-200 p-3 text-sm">
+                <p className="font-medium">{b.heading}</p><p className="whitespace-pre-line">{b.body}</p>
+                <form action={removePageBlock}><input type="hidden" name="id" value={page.id} /><input type="hidden" name="index" value={i} /><button className="underline">Remover</button></form>
+              </div>
+            ))}
+            {!!library?.length && (
+              <form action={addPageBlock} className="mt-3 flex flex-wrap gap-2">
+                <input type="hidden" name="id" value={page.id} />
+                <select className={`${inputCls} max-w-md`} name="block" aria-label="Bloco salvo">{library.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}</select>
+                <button className={ghostCls}>Inserir bloco salvo</button>
+              </form>
+            )}
+            <form action={addPageBlock} className="mt-3 grid max-w-2xl gap-3">
+              <input type="hidden" name="id" value={page.id} />
+              <Field label="Título do bloco"><input className={inputCls} name="heading" required maxLength={120} /></Field>
+              <Field label="Texto do bloco"><textarea className={inputCls} name="block_body" rows={3} maxLength={2000} /></Field>
+              {library && <Field label="Salvar para reutilizar com o nome (opcional; mesmo nome substitui)"><input className={inputCls} name="name" maxLength={80} /></Field>}
+              <button className={ghostCls}>Adicionar bloco</button>
+            </form>
+          </Card>
+        )}
 
         {versions && (
           <Card title="Versões">
@@ -104,10 +157,26 @@ export default async function EditPage({ params, searchParams }: {
             ) : <p className="text-sm">Salve o rascunho para criar a primeira versão.</p>}
             <p className="mt-2 text-sm text-stone-600">Publicar uma versão antiga reverte a página para ela.</p>
             {page.published && (
-              <form action={unpublishPage} className="mt-3"><input type="hidden" name="id" value={page.id} /><button className={ghostCls}>Despublicar</button></form>
+              <form action={unpublishPage} className="mt-3 flex flex-wrap items-center gap-2">
+                <input type="hidden" name="id" value={page.id} />
+                <select className={`${inputCls} max-w-md`} name="redirect_to" aria-label="Quem abrir este endereço vai para">
+                  <option value="">Mostrar &quot;página não encontrada&quot;</option><option value="home">Levar ao início do site</option>
+                  {others?.map((o) => <option key={o.id} value={o.id}>Levar para: {o.title}</option>)}
+                </select>
+                <button className={ghostCls}>Despublicar</button>
+              </form>
             )}
           </Card>
         )}
+
+        <Card title="Endereço">
+          <form action={changeAddress} className="flex flex-wrap items-end gap-2">
+            <input type="hidden" name="id" value={page.id} />
+            <Field label="Endereço da página"><input className={inputCls} name="slug" defaultValue={page.slug} required maxLength={80} /></Field>
+            <button className={ghostCls}>Mudar endereço</button>
+          </form>
+          <p className="mt-2 text-sm text-stone-600">Quem abrir o endereço antigo é levado ao novo.</p>
+        </Card>
 
         {versions && results && (
           <Card title="Resultado e teste A/B">
@@ -115,11 +184,12 @@ export default async function EditPage({ params, searchParams }: {
               {latest ? `Teste ${STATUS[latest.status].toLowerCase()}: "${latest.hypothesis}" (A = versão ${number(latest.version_a)}, B = versão ${number(latest.version_b)}).` : "Sem teste. Todas as visitas contam na A."}
               {results.expired && " O prazo máximo acabou: todos veem a versão publicada."}
             </p>
-            <Table head={["Variante", "Visitantes", "Leads", "Pedidos", "Saíram sem enviar"]}>
+            <Table head={["Variante", "Visitantes", "Leads", "Pedidos", "Saíram sem enviar", "Abandonaram o formulário"]}>
               {(["a", "b"] as const).filter((v) => latest || v === "a").map((v) => (
                 <tr key={v}>
                   <td>{v.toUpperCase()}</td><td>{results[v].views}</td><td>{results[v].leads}</td>
                   <td>{results.showOrders ? results[v].orders : "sem permissão"}</td><td>{results[v].views - results[v].leads}</td>
+                  <td>{results[v].abandoned} de {results[v].started} que começaram</td>
                 </tr>
               ))}
             </Table>

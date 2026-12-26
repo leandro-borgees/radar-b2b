@@ -9,7 +9,7 @@ import { inspectUpload, isUploadPath } from "@/modules/sales/direct-upload";
 import { MB, readUpload, safeName, storagePath, type Mime, type Upload } from "@/modules/sales/files";
 import { publishedProduct } from "./data";
 import { checkAgainstPublished, quoteSchema, type QuoteInput } from "./form";
-import { recordLandingEvent, resolveArm } from "./landing";
+import { movedSlug, recordLandingEvent, resolveArm } from "./landing";
 import { parseOrigin } from "./origin";
 
 export const PUBLIC_UPLOAD_LIMIT = 8 * MB;
@@ -46,7 +46,10 @@ export async function submitQuote(db: SupabaseClient, fields: Record<string, str
   if (input.page) {
     const { data: page } = await db.from("landing_pages").select("id").eq("workspace_id", ws.id)
       .eq("slug", input.page).eq("published", true).maybeSingle();
-    if (!page) return { error: "Esta página não está mais disponível.", status: 400 };
+    // Página no ar sempre vence; só sem ela o endereço antigo leva ao novo.
+    const moved = page ? null : await movedSlug(db, ws.id, input.page);
+    if (moved) input.page = moved;
+    else if (!page) return { error: "Esta página não está mais disponível.", status: 400 };
   }
   const custom = Object.fromEntries(Object.entries(fields).filter(([k]) => k.startsWith("cf_")).map(([k, v]) => [k.slice(3), v]));
   const extra = checkAgainstPublished(product, input.variant, custom);

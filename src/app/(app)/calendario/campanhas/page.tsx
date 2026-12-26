@@ -1,15 +1,16 @@
 import Link from "next/link";
-import { Badge, buttonCls, Empty, Flash, ghostCls, PageHeader } from "@/components/ui";
+import { Badge, buttonCls, Empty, Flash, ghostCls, inputCls, PageHeader } from "@/components/ui";
 import { requireContext } from "@/lib/auth";
 import { brl, date, today } from "@/lib/format";
 import { COMMERCIAL } from "@/lib/roles";
 import { CHANNEL_NAME } from "@/modules/cadence/eligibility";
 import { audience, loadPlans, missingTable, planResult, playbookState, UNAVAILABLE } from "@/modules/seasonal/service";
-import { approve, cancel, landing, step } from "./actions";
+import { loadLinks, unpausedPlans, type Link as PlanLink } from "@/modules/seasonal/links";
+import { approve, cancel, landing, linkAd, pauseAds, prepare, removed, step } from "./actions";
 
 const STATUS = { planned: "Aguardando aprovação", approved: "Aprovada", on_hold: "Suspensa", cancelled: "Cancelada" } as const;
 
-export default async function Page({ searchParams }: { searchParams: Promise<{ plano?: string; ok?: string; erro?: string }> }) {
+export default async function Page({ searchParams }: { searchParams: Promise<{ plano?: string; icp?: string; ok?: string; erro?: string }> }) {
   const params = await searchParams;
   const { supabase, workspace, role } = await requireContext(COMMERCIAL);
   const manager = role === "owner" || role === "commercial_manager";
@@ -21,8 +22,14 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ p
     return (<><PageHeader title="Campanhas sazonais" /><Empty>{UNAVAILABLE}</Empty></>);
   }
   const process = await playbookState(supabase, workspace.id);
+  const unpaused = await unpausedPlans(supabase, workspace.id);
   const open = plans.find((p) => p.id === params.plano);
-  const people = open && open.status !== "cancelled" ? await audience(supabase, workspace.id, open.id, workspace.timezone) : null;
+  const icp = params.icp === "1";
+  const people = open && open.status !== "cancelled" ? await audience(supabase, workspace.id, open.id, workspace.timezone, { prospects: icp }) : null;
+  const links = open ? await loadLinks(supabase, workspace.id, open.id) : null;
+  const campaigns = links && manager ? ((await supabase.from("campaigns").select("id,name,status").eq("workspace_id", workspace.id)
+    .order("name").limit(200)).data ?? []) as { id: string; name: string; status: string }[] : [];
+  const campaignName = new Map(campaigns.map((c) => [c.id, c.name]));
   const result = open ? await planResult(supabase, workspace.id, open) : null;
   const previous = open ? plans.find((p) => p.event_name === open.event_name && p.edition === open.edition - 1) : undefined;
   const before = previous ? await planResult(supabase, workspace.id, previous) : null;
@@ -45,6 +52,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ p
               <div className="flex flex-wrap items-center gap-2">
                 <h2 className="font-medium">{p.event_name} {p.edition}</h2>
                 <Badge tone={p.status === "approved" ? "good" : "warn"}>{STATUS[p.status]}</Badge>
+                {unpaused.has(p.id) && <Badge tone="bad">Anúncio sem pausa confirmada</Badge>}
                 {p.status !== "cancelled" && late > 0 && <Badge tone="warn">{late} passo(s) atrasado(s)</Badge>}
               </div>
               <p>Data: {date(p.target_date)} · planejar {p.windows.planning}, qualificar {p.windows.qualification}, campanha {p.windows.campaign} e acompanhar {p.windows.followup} dias antes
@@ -77,14 +85,34 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ p
                       </ul>
                     </details>
                   )}
+                  {p.status !== "cancelled" && (
+                    <p><Link className="underline" href={`?plano=${p.id}${icp ? "" : "&icp=1"}`}>
+                      {icp ? "Ver só quem já comprou" : "Incluir perfil ideal e sinais no público"}</Link></p>
+                  )}
+                  {links && links.length > 0 && <PlanLinks links={links} names={campaignName} manager={manager} />}
                   {result && (
                     <p>Resultado: {result.alerts} alerta(s), {result.done} concluído(s); pela página: {result.landing.leads} lead(s), {result.landing.quotes} orçamento(s)
                       {manager && `, ${result.landing.orders} pedido(s), ${brl(result.landing.revenueCents)}; informado nos alertas: ${brl(result.alertRevenueCents)}`}.
                       {before && ` Edição anterior: ${before.done} contato(s) concluído(s)${manager ? `, ${before.landing.orders} pedido(s), ${brl(before.landing.revenueCents)}` : ""}.`}</p>
                   )}
+                  {manager && links && (
+                    <div className="flex flex-wrap items-center gap-2">
+                      {p.status === "approved" && <form action={prepare}><input type="hidden" name="plan" value={p.id} /><button className={ghostCls}>Preparar rascunhos que faltam</button></form>}
+                      {p.status !== "cancelled" && campaigns.length > 0 && (
+                        <form action={linkAd} className="flex flex-wrap gap-2">
+                          <input type="hidden" name="plan" value={p.id} />
+                          <select name="campaign" aria-label="Anúncio existente" className={inputCls}>{campaigns.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select>
+                          <button className={ghostCls}>Ligar anúncio</button>
+                        </form>
+                      )}
+                      {role === "owner" && links.some((l) => l.kind === "campaign" && l.state.startsWith("pause_")) && (
+                        <form action={pauseAds}><input type="hidden" name="plan" value={p.id} /><button className={ghostCls}>Pausar anúncios ligados</button></form>
+                      )}
+                    </div>
+                  )}
                   {manager && p.status !== "cancelled" && (
                     <div className="flex flex-wrap gap-2">
-                      {p.status === "planned" && <form action={approve}><input type="hidden" name="plan" value={p.id} /><button className={buttonCls}>Aprovar e abrir alertas de contato</button></form>}
+                      {p.status === "planned" && <form action={approve}><input type="hidden" name="plan" value={p.id} />{icp && <input type="hidden" name="prospects" value="1" />}<button className={buttonCls}>{icp ? "Aprovar com perfil ideal e sinais" : "Aprovar, abrir alertas e preparar rascunhos"}</button></form>}
                       <form action={landing}><input type="hidden" name="plan" value={p.id} /><button className={ghostCls}>{p.landing_slug ? "Recriar página se excluída" : "Criar página em rascunho"}</button></form>
                       <form action={cancel}><input type="hidden" name="plan" value={p.id} /><button className={ghostCls}>Cancelar campanha</button></form>
                     </div>
@@ -96,5 +124,28 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ p
         })}
       </ul>
     </>
+  );
+}
+
+const AD_STATE: Record<PlanLink["state"], string> = {
+  linked: "ligado", paused: "pausado (conferido na plataforma)", pause_pending: "pausa pendente", pause_uncertain: "pausa não confirmada",
+  pause_failed: "não pausado", unpublish_pending: "retirada manual pendente", unpublished: "retirada informada",
+};
+
+/** O que a campanha preparou e o que ainda precisa ser retirado. */
+function PlanLinks({ links, names, manager }: { links: PlanLink[]; names: Map<string, string>; manager: boolean }) {
+  return (
+    <ul className="space-y-1">
+      {links.filter((l) => l.ref_id).map((l) => (
+        <li key={l.id} className="flex flex-wrap items-center gap-2">
+          {l.kind === "campaign" && <><Link className="underline" href={`/anuncios/${l.ref_id}`}>Anúncio {names.get(l.ref_id!) ?? ""}</Link><Badge tone={l.state.startsWith("pause_") ? "warn" : "neutral"}>{AD_STATE[l.state]}</Badge></>}
+          {l.kind === "brief" && <Link className="underline" href={`/estudio/briefing/${l.ref_id}`}>Peças em rascunho (briefing)</Link>}
+          {l.kind === "material" && <Link className="underline" href={`/marketing/materiais/${l.ref_id}`}>Material preparado</Link>}
+          {l.kind === "publication" && <><span>Publicação</span><Badge tone={l.state === "unpublished" ? "good" : "warn"}>{AD_STATE[l.state]}</Badge></>}
+          {l.detail && <span className="break-all text-stone-600">{l.detail}</span>}
+          {manager && l.state === "unpublish_pending" && <form action={removed}><input type="hidden" name="link" value={l.id} /><button className="underline">Já retirei</button></form>}
+        </li>
+      ))}
+    </ul>
   );
 }

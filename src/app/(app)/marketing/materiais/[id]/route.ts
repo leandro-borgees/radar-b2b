@@ -9,7 +9,7 @@ export async function GET(_request: Request, { params }: { params: Promise<{ id:
   const { id } = await params;
   const { data } = await supabase.from("materials").select("slug,version,content").eq("workspace_id", workspace.id).eq("id", id).maybeSingle();
   if (!data) return new Response("Material não encontrado.", { status: 404 });
-  return new Response(Buffer.from(renderPdf(data.content as MaterialContent)), {
+  return new Response(Buffer.from(renderPdf(data.content as MaterialContent, { links: true })), {
     headers: { "Content-Type": "application/pdf", "Content-Disposition": `inline; filename="${data.slug}-v${data.version}.pdf"`, "Cache-Control": "no-store" },
   });
 }

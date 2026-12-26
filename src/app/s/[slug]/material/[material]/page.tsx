@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { notFound } from "next/navigation";
 import { publicMaterial } from "@/modules/materials/capture";
 import { getSite } from "@/modules/site/data";
+import { ViewBeacon } from "../../campanha/[page]/view-beacon";
 import { CaptureForm } from "./form";
 
 export default async function MaterialPage({ params }: { params: Promise<{ slug: string; material: string }> }) {
@@ -19,6 +20,7 @@ export default async function MaterialPage({ params }: { params: Promise<{ slug:
         <h2 className="mb-4 text-2xl font-black">Receber o material</h2>
         <CaptureForm slug={slug} material={data.slug} company={name} idempotencyKey={randomUUID()} />
       </section>
+      <ViewBeacon slug={slug} material={data.slug} />
     </>
   );
 }

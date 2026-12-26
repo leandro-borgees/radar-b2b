@@ -23,7 +23,7 @@ export async function GET(request: Request) {
   const headers = { "Cache-Control": "no-store", "Referrer-Policy": "no-referrer", "X-Robots-Tag": "noindex" };
   return query.get("formato") === "html"
     ? new Response(renderHtml(material.content), { headers: { ...headers, "Content-Type": "text/html; charset=utf-8" } })
-    : new Response(Buffer.from(renderPdf(material.content)), {
+    : new Response(Buffer.from(renderPdf(material.content, { links: true })), {
       headers: { ...headers, "Content-Type": "application/pdf", "Content-Disposition": `attachment; filename="${material.slug}.pdf"` },
     });
 }

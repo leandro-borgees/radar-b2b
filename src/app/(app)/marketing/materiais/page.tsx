@@ -1,9 +1,9 @@
 import Link from "next/link";
-import { Badge, buttonCls, Card, Empty, Flash, ghostCls, PageHeader } from "@/components/ui";
+import { Badge, buttonCls, Card, Empty, Field, Flash, ghostCls, inputCls, PageHeader } from "@/components/ui";
 import { requireContext } from "@/lib/auth";
 import { brl, date } from "@/lib/format";
 import { COMMERCIAL } from "@/lib/roles";
-import { COLUMNS, report, UNAVAILABLE, type Material } from "@/modules/materials/service";
+import { COLUMNS, report, UNAVAILABLE, type Briefing, type Material } from "@/modules/materials/service";
 import { TYPES } from "@/modules/materials/templates";
 import { missingTable } from "@/modules/seasonal/service";
 import { approve, create, test, withdraw } from "./actions";
@@ -21,6 +21,13 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ o
     return (<><PageHeader title="Materiais gratuitos" /><Empty>{UNAVAILABLE}</Empty></>);
   }
   const materials = data as Material[];
+  const [{ data: categories }, { data: kits }] = await Promise.all([
+    supabase.from("categories").select("name").eq("workspace_id", workspace.id).order("name").limit(100),
+    supabase.from("kits").select("occasion").eq("workspace_id", workspace.id).eq("active", true).limit(100),
+  ]);
+  // Sem a migração 0046 a coluna não existe e o briefing simplesmente não aparece.
+  const { data: briefed } = await supabase.from("materials").select("id,briefing").eq("workspace_id", workspace.id).not("briefing", "is", null).limit(200);
+  const briefings = new Map((briefed ?? []).map((b) => [b.id as string, b.briefing as Briefing]));
   // Capturas têm dados de pessoas: só o comercial (o RLS também barra).
   const numbers = role === "media" ? null : await report(supabase, workspace.id);
 
@@ -30,11 +37,29 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ o
       <Flash params={params} />
       <p className="mb-4 text-sm"><Link className="underline" href="/marketing">Voltar ao marketing</Link></p>
       {manager && (
-        <div className="mb-4 flex flex-wrap gap-2">
-          {Object.entries(TYPES).map(([type, label]) => (
-            <form key={type} action={create}><input type="hidden" name="type" value={type} /><button className={ghostCls}>Gerar: {label}</button></form>
-          ))}
-        </div>
+        <>
+          <div className="mb-4 flex flex-wrap gap-2">
+            {Object.entries(TYPES).map(([type, label]) => (
+              <form key={type} action={create}><input type="hidden" name="type" value={type} /><button className={ghostCls}>Gerar: {label}</button></form>
+            ))}
+          </div>
+          <details className="mb-4 rounded-lg border border-stone-200 bg-white p-3 text-sm">
+            <summary className="cursor-pointer">Gerar com briefing ou variação por segmento</summary>
+            <form action={create} className="mt-3 grid max-w-2xl gap-3">
+              <Field label="Material"><select className={inputCls} name="type">{Object.entries(TYPES).map(([t, label]) => <option key={t} value={t}>{label}</option>)}</select></Field>
+              <Field label="Segmento (vira uma variação com endereço próprio)"><input className={inputCls} name="segment" maxLength={60} /></Field>
+              <Field label="Recorte do catálogo para o segmento">
+                <select className={inputCls} name="focus">
+                  <option value="">Sem recorte</option>
+                  {categories?.map((c) => <option key={c.name} value={`category:${c.name}`}>Categoria: {c.name}</option>)}
+                  {[...new Set((kits ?? []).map((k) => k.occasion as string))].map((o) => <option key={o} value={`occasion:${o}`}>Kits da ocasião: {o}</option>)}
+                </select>
+              </Field>
+              <Field label="Objetivo (interno, não aparece no material)"><textarea className={inputCls} name="objective" rows={2} maxLength={500} /></Field>
+              <button className={buttonCls}>Gerar rascunho</button>
+            </form>
+          </details>
+        </>
       )}
       {!materials.length && <Empty>Nenhum material gerado.</Empty>}
       <ul className="mb-4 space-y-2">
@@ -45,7 +70,11 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ o
               <Badge tone={m.status === "published" ? "good" : "warn"}>{STATUS[m.status]}</Badge>
             </div>
             <p>Dados de {date(m.as_of)}{m.expires_on && ` · válido até ${date(m.expires_on)}`}</p>
-            <p><a className="underline" href={`/marketing/materiais/${m.id}`} target="_blank">Ver PDF</a>
+            {briefings.get(m.id) && (
+              <p className="text-stone-600">Briefing: {[briefings.get(m.id)!.segment, briefings.get(m.id)!.objective].filter(Boolean).join(" · ")}</p>
+            )}
+            <p>{manager && m.status !== "revoked" && <><Link className="underline" href={`/marketing/materiais/${m.id}/editar`}>Editar (nova versão)</Link> · </>}
+              <a className="underline" href={`/marketing/materiais/${m.id}`} target="_blank">Ver PDF</a>
               {m.status === "published" && <> · <a className="underline" href={`/s/${workspace.slug}/material/${m.slug}`} target="_blank">Página de captura</a></>}</p>
             {manager && m.status === "draft" && (
               <form action={approve} className="mt-2 flex flex-wrap items-center gap-3">
@@ -63,11 +92,11 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ o
         ))}
       </ul>
       {numbers && (
-        <Card title="Resultados (sem testes; visitas não são medidas)">
+        <Card title="Resultados (capturas sem testes; visitas contam toda abertura da página)">
           {!numbers.bySlug.length ? <p className="text-sm">Nenhuma captura ainda.</p> : (
             <ul className="space-y-1 text-sm">
               {numbers.bySlug.map((r) => (
-                <li key={r.slug}>{r.slug}: {r.captures} captura(s) de {r.contacts} contato(s), {r.delivered} entrega(s), {r.optIns} autorização(ões) de ofertas, {r.leads} lead(s) novo(s), {r.quotes} orçamento(s){manager && `, ${r.orders} pedido(s), ${brl(r.revenueCents)}`}</li>
+                <li key={r.slug}>{r.slug}: {r.visits === null ? "visitas não medidas" : `${r.visits} visita(s)`}, {r.captures} captura(s) de {r.contacts} contato(s), {r.delivered} entrega(s), {r.optIns} autorização(ões) de ofertas, {r.leads} lead(s) novo(s), {r.quotes} orçamento(s){manager && `, ${r.orders} pedido(s), ${brl(r.revenueCents)}`}</li>
               ))}
             </ul>
           )}

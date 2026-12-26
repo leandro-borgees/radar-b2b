@@ -1,21 +1,32 @@
 import type { Metadata } from "next";
 import { randomUUID } from "node:crypto";
 import { cookies, headers } from "next/headers";
-import { notFound } from "next/navigation";
+import { notFound, permanentRedirect, redirect } from "next/navigation";
 import { appUrl } from "@/lib/env";
 import { catalogUrl, getSite, publishedProducts } from "@/modules/site/data";
-import { liveLanding } from "@/modules/site/landing";
+import { liveLanding, redirectFor } from "@/modules/site/landing";
+import { TRACKING_KEYS } from "@/modules/site/origin";
+import { today } from "@/lib/format";
 import { VISITOR_COOKIE } from "@/modules/site/variant";
 import { LandingView } from "../../landing-view";
 import { ViewBeacon } from "./view-beacon";
 
-type Props = { params: Promise<{ slug: string; page: string }> };
+type Props = { params: Promise<{ slug: string; page: string }>; searchParams: Promise<Record<string, string | string[] | undefined>> };
 
-async function load({ params }: Props) {
+async function load({ params, searchParams }: Props) {
   const { slug, page } = await params;
   const site = await getSite(slug);
   const live = await liveLanding(site.db, site.ws.id, page, (await cookies()).get(VISITOR_COOKIE)?.value);
-  if (!live) notFound();
+  if (!live) {
+    const moved = await redirectFor(site.db, site.ws.id, page);
+    if (!moved) notFound();
+    // Só os parâmetros de rastreamento conhecidos acompanham, para não perder a origem.
+    const sp = await searchParams;
+    const query = new URLSearchParams(TRACKING_KEYS.flatMap((k) => (typeof sp[k] === "string" ? [[k, sp[k]]] : []))).toString();
+    const to = `${moved.to ? `${site.base}/campanha/${moved.to}` : site.base || "/"}${query ? `?${query}` : ""}`;
+    if (moved.permanent) permanentRedirect(to);
+    redirect(to);
+  }
   return { slug, live, ...site };
 }
 
@@ -40,7 +51,7 @@ export default async function CampaignPage(props: Props) {
   const products = live.content.category_id ? await publishedProducts(ws.id, live.content.category_id) : [];
   return (
     <>
-      <LandingView content={live.content} products={products} base={base} slug={slug} page={live.page.slug} formKey={randomUUID()}
+      <LandingView today={today(ws.timezone)} content={live.content} products={products} base={base} slug={slug} page={live.page.slug} formKey={randomUUID()}
         variant={live.experiment ? live.variant : undefined} versionId={live.versionId || undefined} />
       <ViewBeacon slug={slug} page={live.page.slug} />
     </>

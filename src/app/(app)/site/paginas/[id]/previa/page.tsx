@@ -3,6 +3,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ghostCls } from "@/components/ui";
 import { requireContext } from "@/lib/auth";
+import { today } from "@/lib/format";
 import { publishedProducts } from "@/modules/site/data";
 import { listVersions } from "@/modules/site/landing";
 import { LandingView } from "@/app/s/[slug]/landing-view";
@@ -24,7 +25,7 @@ export default async function Preview({ params, searchParams }: { params: Promis
         <Link className={ghostCls} href={`/site/paginas/${id}`}>Voltar</Link>
       </p>
       <div style={{ "--brand": color } as React.CSSProperties} className="bg-[#f4f1ea] p-4 text-stone-900">
-        <LandingView content={version.content} products={products} base={`/s/${workspace.slug}`} slug={workspace.slug}
+        <LandingView today={today(workspace.timezone)} content={version.content} products={products} base={`/s/${workspace.slug}`} slug={workspace.slug}
           page={page.slug} formKey={randomUUID()} preview />
       </div>
     </>

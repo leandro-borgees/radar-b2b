@@ -130,8 +130,24 @@ export async function pauseLiveCampaigns(owner: SupabaseClient, admin: SupabaseC
     throw new Error("Ligue a parada de emergência de anúncios antes de pausar as campanhas.");
   }
   const stop = await stopStart(admin, ws);
+  return pauseEach(owner, admin, ws, userId, await published(admin, ws), opts, { action: PAUSE_AUDIT, detail: { stop } });
+}
+
+/**
+ * Pausa só as campanhas informadas, fora da parada de emergência (ex.: campanha sazonal cancelada).
+ * Mesmo caminho e mesma regra: sem confirmação por leitura, não é "pausada". Rascunho nunca enviado fica de fora.
+ */
+export async function pauseCampaigns(owner: SupabaseClient, admin: SupabaseClient, ws: string, userId: string,
+  campaignIds: string[], opts: PauseOptions): Promise<PauseRow[]> {
+  const list = (await published(admin, ws)).filter((c) => campaignIds.includes(c.id));
+  return pauseEach(owner, admin, ws, userId, list, opts, { action: "campaign_pause", detail: {} });
+}
+
+/** Uma por vez; o registro de auditoria separa a pausa da parada das demais. */
+async function pauseEach(owner: SupabaseClient, admin: SupabaseClient, ws: string, userId: string, list: Campaign[],
+  opts: PauseOptions, audit: { action: string; detail: Record<string, unknown> }): Promise<PauseRow[]> {
   const results: PauseRow[] = [];
-  for (const c of await published(admin, ws)) {
+  for (const c of list) {
     let outcome: Outcome;
     try {
       outcome = await pauseOne(owner, admin, ws, userId, c, opts);
@@ -147,8 +163,8 @@ export async function pauseLiveCampaigns(owner: SupabaseClient, admin: SupabaseC
     // Falha ao registrar não pode deixar as próximas campanhas gastando.
     try {
       must(await admin.from("audit_log").insert({
-        workspace_id: ws, actor_id: userId, action: PAUSE_AUDIT, entity: "campaigns", entity_id: c.id,
-        detail: { ...outcome, stop, at: new Date().toISOString() },
+        workspace_id: ws, actor_id: userId, action: audit.action, entity: "campaigns", entity_id: c.id,
+        detail: { ...outcome, ...audit.detail, at: new Date().toISOString() },
       }));
     } catch (e) {
       console.error(e);
