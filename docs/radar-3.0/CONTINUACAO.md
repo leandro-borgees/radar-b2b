@@ -75,3 +75,9 @@ avisos; corpo de e-mail, documentos do Drive e lembretes da agenda.
 
 Continua em aberto: publicação direta em rede social; rascunho no Gmail (exige novo escopo); PDF/Word do Drive;
 imagem no anúncio e proposta de público; gargalos de margem, follow-up, landing e tráfego; aceites H3 em staging.
+
+## Branch `radar-3.3` (26/12/2026, **publicada**: `main` 39cd014, CI e Vercel verdes, migration `0051` aplicada)
+Rascunho editado no diretor, imagem do estúdio no anúncio do Instagram, fiscal com IA nas mensagens, texto de
+anexos, DOCX e PDF simples, gargalos de margem, preço, follow-up, páginas e tráfego, despublicação sazonal.
+Testes: 1396 ok, 2 pulados, 1 pendente. O verificador de tela **não** foi rodado, a pedido do dono.
+A conformidade com o prompt inteiro está em [CONFORMIDADE.md](CONFORMIDADE.md): 63 de 156 exigências atendidas.
