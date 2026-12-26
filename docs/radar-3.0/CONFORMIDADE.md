@@ -37,3 +37,5 @@ nada; a contagem é aproximada (cada item ou marcador do prompt vale uma exigên
 - **Documentos:** faltam 11 dos 14 (execução, homologação, arquitetura, skills e processos, métricas, integrações,
   segurança, operação, backup, ativação, notas da versão) e o README não cita a 3.0.
 - **Relatório final** da seção 29: não entregue.
+
+Atualização: a `radar-3.4` tratou parte das lacunas de R3-03, R3-06, R3-07, R3-13 e da privacidade; a tabela acima não foi recontada.

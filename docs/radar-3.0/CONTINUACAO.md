@@ -81,3 +81,15 @@ Rascunho editado no diretor, imagem do estúdio no anúncio do Instagram, fiscal
 anexos, DOCX e PDF simples, gargalos de margem, preço, follow-up, páginas e tráfego, despublicação sazonal.
 Testes: 1396 ok, 2 pulados, 1 pendente. O verificador de tela **não** foi rodado, a pedido do dono.
 A conformidade com o prompt inteiro está em [CONFORMIDADE.md](CONFORMIDADE.md): 63 de 156 exigências atendidas.
+
+## Branch `radar-3.4` (26/12/2026, **publicada**: `main` 78d5b79, CI e Vercel verdes, migration `0053` aplicada)
+Cinco itens da conformidade. Testes: 1418 ok, 2 pulados, 1 pendente; verificador de tela não rodado.
+
+- Conversões respeitam descadastro e supressão; exigir "Marketing autorizado" é opção em Privacidade (desligada).
+- Formulários e webchat têm aviso; o link da política se informa em Site > Marca.
+- Atendimento passa para pessoa após duas perguntas essenciais ignoradas e avança a etapa sozinho.
+- Anúncios e sazonal conferem margem (sem gravação, embalagem e frete).
+- Aceite leva a "Negociação" com tarefa de fechamento; e-mail de proposta inicia cadência, mesmo com a inscrição
+  automática desligada, e encerra a de inbound/prospecção. Os e-mails só saem sozinhos no modo automático.
+- Proposta e PDF com código, unidade ("un."), subtotal, frete e impostos (texto em Operação), logo e fotos.
+  O PDF omite WebP, PNG entrelaçado ou de 16 bits e imagens acima de 3 MB no total.
