@@ -5,7 +5,8 @@ import type { z } from "zod";
 /**
  * read: só consulta. draft: cria sugestões/rascunhos (sempre permitido).
  * write: altera registros do CRM (autonomia "execute" ou pedido direto do operador).
- * external: efeito fora do Radar; além de "execute", exige aprovação consumida.
+ * external: efeito fora do Radar; além de "execute", exige aprovação consumida ou política explícita do
+ * proprietário (ex.: resposta automática do WhatsApp em radar_settings.channels.attendance).
  */
 export type Effect = "read" | "draft" | "write" | "external";
 export type ToolDef = { name: string; label: string; effect: Effect };

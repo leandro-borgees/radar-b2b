@@ -50,7 +50,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<Par
 
   return (
     <>
-      <PageHeader title="Atendimento" hint="Pedidos do site, WhatsApp e anúncios. Prazo da primeira resposta: 15 minutos em expediente.">
+      <PageHeader title="Atendimento" hint="Pedidos do site, WhatsApp e anúncios. O prazo da primeira resposta segue o expediente configurado.">
         <Link className={ghostCls} href="/atendimento/conhecimento">Base de conhecimento</Link>
       </PageHeader>
       <Flash params={sp} />

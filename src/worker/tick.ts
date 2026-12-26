@@ -14,6 +14,7 @@ import { jobs as scoring } from "@/modules/scoring/jobs";
 import { jobs as ads } from "@/modules/ads/jobs";
 import { jobs as contacts } from "@/modules/contacts/jobs";
 import { jobs as maintenance } from "@/modules/maintenance/jobs";
+import { beat, raiseAlerts } from "@/modules/health/service";
 import { holdIfPaused } from "@/modules/maintenance/pause";
 import { jobs as radar } from "@/modules/radar/jobs";
 import { jobs as reactivation } from "@/modules/reactivation/jobs";
@@ -49,7 +50,10 @@ async function run(job: Job) {
 
 /** Um ciclo: agenda e executa jobs até `budgetMs`. Usado pelo worker local e pelo cron da hospedagem. */
 export async function tick(budgetMs = Infinity) {
-  const deadline = Date.now() + budgetMs;
+  const started = Date.now(), deadline = started + budgetMs;
+  // Saúde nunca impede a fila de rodar.
+  const health = (fn: () => Promise<unknown>) => fn().catch((e: Error) => console.error(JSON.stringify({ level: "error", health: e.message })));
+  await health(() => beat(db));
   for (const m of modules) {
     await m.schedule?.(db).catch((e: Error) => console.error(JSON.stringify({ level: "error", scheduler: e.message })));
   }
@@ -61,4 +65,6 @@ export async function tick(budgetMs = Infinity) {
     if (!job) break;
     await run(job);
   }
+  await health(() => beat(db, { durationMs: Date.now() - started }));
+  await health(() => raiseAlerts(db));
 }

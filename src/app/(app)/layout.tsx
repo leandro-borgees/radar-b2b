@@ -7,7 +7,11 @@ import { LeadAlert } from "./lead-alert";
 import { MainNav } from "./main-nav";
 
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
-  const { role, workspace } = await requireContext();
+  const { supabase, role, workspace } = await requireContext();
+  // Alertas internos abertos (cron/fila). Falha na contagem não derruba a tela.
+  const alerts = role === "owner" || role === "commercial_manager"
+    ? (await supabase.from("tasks").select("id", { count: "exact", head: true }).eq("workspace_id", workspace.id)
+      .eq("kind", "system_alert").is("done_at", null)).count ?? 0 : 0;
   const groups = NAV_GROUPS.map((g) => ({ ...g, items: g.items.filter((n) => n.roles.includes(role)) }))
     .filter((g) => g.items.length);
   return (
@@ -21,6 +25,11 @@ export default async function AppLayout({ children }: { children: React.ReactNod
       </aside>
       <main className="min-w-0 flex-1 p-4 md:p-8">
         {COMMERCIAL.includes(role) && <LeadAlert />}
+        {alerts > 0 && (
+          <p role="status" className="mb-4 rounded-md bg-amber-50 p-3 text-sm text-amber-900">
+            {alerts} alerta(s) do sistema. <Link className="underline" href="/configuracoes/saude">Ver saúde do sistema</Link>
+          </p>
+        )}
         {children}
       </main>
     </div>

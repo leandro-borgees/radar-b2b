@@ -32,6 +32,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ d
         <nav aria-label="Aprendizado" className="flex flex-wrap gap-2">
           <Link className={ghostCls} href="/resultados/experimentos">Experimentos</Link>
           <Link className={ghostCls} href="/resultados/estrategia">Estratégia</Link>
+          <Link className={ghostCls} href="/resultados/tempo">Tempo</Link>
           <Link className={ghostCls} href="/resultados/simulador">Simulador</Link>
           <a className={ghostCls} href={`/resultados/export?${search}`}>Exportar CSV</a>
         </nav>
@@ -57,7 +58,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ d
           {!ai.rows.length ? <Empty>Sem oportunidades no período.</Empty> : table(ai.rows, "Grupo", (k) => k)}
           <p className="mt-2 text-xs text-stone-600">
             &quot;Com IA&quot; = há tarefa de agente concluída, respondida por modelo, ligada à oportunidade. O restante pode ter usado IA sem registro.
-            Os grupos não foram sorteados: a diferença não prova efeito. Horas de trabalho não são registradas.
+            Os grupos não foram sorteados: a diferença não prova efeito. Tempo de operação: ver a aba Tempo.
           </p>
         </Card>
         <p className="text-xs text-stone-600">

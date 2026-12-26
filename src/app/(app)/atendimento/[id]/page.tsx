@@ -7,6 +7,7 @@ import { brl, date } from "@/lib/format";
 import { COMMERCIAL } from "@/lib/roles";
 import { FIELDS, fieldLabel } from "@/modules/attendance/rules";
 import { loadLead, loadSaved } from "@/modules/attendance/service";
+import { loadEmailSettings } from "@/modules/cadence/settings";
 import { inboundSince, slaDueAt, slaState } from "@/modules/scoring/sla";
 import { manualBlock } from "@/modules/whatsapp/manual";
 import { WaDraft } from "../../whatsapp/wa-draft";
@@ -26,7 +27,8 @@ export default async function Page({ params, searchParams }: {
   const at = (v: string | null) => (v ? new Date(v).toISOString() : null);
   const since = inboundSince({ ...opp, inbound_at: at(opp.inbound_at), created_at: at(opp.created_at)! });
   const responded = at(opp.first_response_at);
-  const state = since ? slaState(since, responded, workspace.timezone) : null;
+  const { calendar } = await loadEmailSettings(supabase, workspace.id);
+  const state = since ? slaState(since, responded, workspace.timezone, new Date(), calendar) : null;
 
   const conversation = [...conversations].sort((a, b) => String(b.last_inbound_at ?? "").localeCompare(String(a.last_inbound_at ?? "")))[0];
   const phone = contact?.phone?.replace(/\D/g, "");
@@ -46,7 +48,7 @@ export default async function Page({ params, searchParams }: {
       <p className="mb-4 flex flex-wrap gap-2 text-sm">
         {state && <Badge tone={state === "overdue" ? "bad" : state === "met" ? "good" : "warn"}>
           {responded ? `Respondido ${state === "met" ? "no prazo" : "com atraso"}: ${date(responded, workspace.timezone)}`
-            : `Responder até ${date(slaDueAt(since!, workspace.timezone), workspace.timezone)}${state === "overdue" ? " (atrasado)" : ""}`}
+            : `Responder até ${date(slaDueAt(since!, workspace.timezone, calendar), workspace.timezone)}${state === "overdue" ? " (atrasado)" : ""}`}
         </Badge>}
         {saved?.needs_human && <Badge tone="warn">Precisa de pessoa</Badge>}
         {contact?.whatsapp_permission === "opted_out" && <Badge tone="bad">Pediu para sair</Badge>}

@@ -8,6 +8,7 @@ import { leadDays, tierPrice, tiersOf } from "@/modules/kits/rules";
 import { chunks, fetchAll } from "@/modules/reports/fetch";
 import { isOption, NO_EXTRAS, productOption, type Option } from "@/modules/sales/briefing";
 import { addDays, forecastDays } from "@/modules/sales/pricing";
+import { loadEmailSettings } from "@/modules/cadence/settings";
 import { inboundSince, slaState, type SlaState } from "@/modules/scoring/sla";
 import { backfillResponse } from "./response";
 import { fieldLabel, qualify, type Ai, type CatalogProduct, type AiOutput, type Fields, type Key, type Kit, type Knowledge, type Qualification, type QualifyInput, type Recommendations } from "./rules";
@@ -160,6 +161,8 @@ const channelOf = (o: Opp) => CHANNEL[o.first_origin?.channel ?? ""]
 
 /** Uma linha por oportunidade, mais conversas e pedidos ainda sem oportunidade. */
 export async function listInbox(db: SupabaseClient, ws: string, timezone: string, now = new Date()): Promise<InboxRow[]> {
+  // Expediente e feriados configurados pela operação.
+  const { calendar } = await loadEmailSettings(db, ws);
   // Só entradas: prospecção em massa não pode empurrar um lead sem resposta para fora da lista.
   const marked = await fetchAll<Opp>((a, b) => db.from("opportunities").select(OPP_COLS).eq("workspace_id", ws)
     .gte("inbound_at", "1970-01-01").order("id").range(a, b));
@@ -178,7 +181,7 @@ export async function listInbox(db: SupabaseClient, ws: string, timezone: string
   const waiting = new Set(convs.filter((c) => c.status === "needs_human" && c.opportunity_id).map((c) => c.opportunity_id));
   const byOpp = new Map(quals.map((q) => [q.opportunity_id, q]));
   const rows: InboxRow[] = [];
-  const row = (r: Omit<InboxRow, "sla">) => rows.push({ ...r, sla: slaState(r.since, r.respondedAt, timezone, now) });
+  const row = (r: Omit<InboxRow, "sla">) => rows.push({ ...r, sla: slaState(r.since, r.respondedAt, timezone, now, calendar) });
 
   for (const o of opps) {
     const since = inboundSince({ ...o, inbound_at: o.inbound_at && iso(o.inbound_at), created_at: iso(o.created_at) });

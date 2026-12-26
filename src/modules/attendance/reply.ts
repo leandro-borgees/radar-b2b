@@ -84,12 +84,17 @@ export async function autoReply(db: SupabaseClient, ws: string, o: {
     fromHour: policy.fromHour, toHour: policy.toHour, excludeMessageId: previous?.id, now,
   });
   if (refusal) return stop(refusal.reason, extra);
-  const queued = await queueMessage(db, ws, {
-    conversationId: conv.id, body: q.suggestedReply, idempotencyKey: key,
-    spec: { automated: true, fromHour: policy.fromHour, toHour: policy.toHour },
-  });
-  // Envio real ou simulado (ALLOW_LIVE_SEND) é decidido no único ponto de envio.
-  const sent = await dispatch(db, ws, queued.id);
+  // Efeito externo: passa pela allowlist do agente (desativar a ferramenta ou reduzir a autonomia barra).
+  // Fila e envio juntos: recusada, nada fica na fila.
+  const send = async () => {
+    const queued = await queueMessage(db, ws, {
+      conversationId: conv.id, body: q.suggestedReply, idempotencyKey: key,
+      spec: { automated: true, fromHour: policy.fromHour, toHour: policy.toHour },
+    });
+    // Envio real ou simulado (ALLOW_LIVE_SEND) é decidido no único ponto de envio.
+    return dispatch(db, ws, queued.id);
+  };
+  const sent = await (o.step ? o.step("whatsapp.reply", send) : send());
   if (sent.status === "accepted") await replayStatuses(db, ws, sent.id);
   const ok = sent.status === "accepted" || sent.status === "recorded";
   return { sent: ok, reason: sent.status_detail ?? "Enviada.", status: sent.status, ...extra };

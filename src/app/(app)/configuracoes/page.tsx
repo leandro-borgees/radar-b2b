@@ -10,7 +10,9 @@ export default async function Page() {
     ["operacao", "Operação", "Marca e regras comerciais"],
     ["radar", "Radar e agentes", "Objetivos, perfil ideal, limites e pesos da pontuação"],
     ["conexoes", "Conexões", "Situação das integrações (somente leitura)"],
+    ["saude", "Saúde do sistema", "Cron, fila em segundo plano e alertas"],
     ...(role === "owner" ? [
+      ["privacidade", "Privacidade (LGPD)", "Exportar, corrigir e anonimizar titulares; retenção"],
       ["auditoria", "Auditoria", "Trilha de ações da operação"],
       ["tarefas", "Tarefas em segundo plano", "Falhas e pendências: reprocessar ou cancelar"],
     ] : []),

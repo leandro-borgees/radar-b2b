@@ -27,7 +27,7 @@ export const AGENTS: AgentDef[] = [
     tools: [read("crm.read", "Ler oportunidades"), draft("outreach.draft", "Preparar mensagens"), draft("score.save", "Recalcular a pontuação"), write("cadence.write", "Inscrever em cadência"), write("tasks.write", "Criar tarefas")] },
   { key: "attendance", label: "Atendimento comercial", tier: "standard",
     objective: "Receber, qualificar, recomendar produtos e passar para o operador.",
-    tools: [read("crm.read", "Ler oportunidades"), read("catalog.read", "Ler catálogo"), read("knowledge.read", "Ler base de conhecimento"), draft("qualification.save", "Salvar qualificação e resposta sugerida"), write("quotes.draft", "Criar rascunho de cotação")] },
+    tools: [read("crm.read", "Ler oportunidades"), read("catalog.read", "Ler catálogo"), read("knowledge.read", "Ler base de conhecimento"), draft("qualification.save", "Salvar qualificação e resposta sugerida"), write("quotes.draft", "Criar rascunho de cotação"), external("whatsapp.reply", "Responder o cliente no WhatsApp (resposta automática)")] },
   { key: "traffic", label: "Gestor de tráfego", tier: "standard",
     objective: "Analisar mídia, recomendar e executar apenas mudanças autorizadas.",
     tools: [read("ads.read", "Ler campanhas e métricas"), draft("recommendations.save", "Registrar recomendações"), external("ads.change", "Alterar campanha autorizada")] },
