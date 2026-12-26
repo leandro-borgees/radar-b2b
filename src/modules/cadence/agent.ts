@@ -3,11 +3,27 @@ import { today } from "@/lib/format";
 import type { AgentHandler } from "@/modules/agents/types";
 import { loadContext, must } from "./context";
 import { channelBlock } from "./eligibility";
+import { advanceDue } from "./service";
 
 const schema = z.object({ messages: z.array(z.object({ id: z.string(), body: z.string().min(20).max(1000) })).max(10) });
 
 /** Prepara rascunhos para as melhores oportunidades sem contato. Nunca envia nem inscreve sozinho. */
-export const agents: AgentHandler[] = [{
+/** Etapa de cadência do ciclo: avança só quem já está inscrito. Cria tarefas e rascunhos; nunca envia. */
+const advance: AgentHandler = {
+  agent: "prospecting", kind: "prospecting.cadence", title: "Avançar cadências e montar a fila",
+  async run(ctx) {
+    if (!ctx.manual && ctx.autonomy !== "execute") {
+      return { summary: "Cadências não avançadas por este ciclo.", needsHuman: "dar autonomia de execução à Prospecção ou avançar pela tela de Cadências." };
+    }
+    const r = await ctx.tool("cadence.write", () => advanceDue(ctx.db, ctx.workspaceId));
+    return {
+      summary: `${r.created} passo(s) na fila, ${r.waiting} aguardando, ${r.stopped} encerrado(s). Nada foi enviado.`,
+      output: r, needsHuman: r.failed ? `${r.failed} passo(s) falharam; conferir em Cadências.` : undefined,
+    };
+  },
+};
+
+export const agents: AgentHandler[] = [advance, {
   agent: "prospecting", kind: "prospecting.draft", title: "Preparar abordagens", standalone: true,
   async run(ctx) {
     const targets = await ctx.tool("crm.read", async () => {

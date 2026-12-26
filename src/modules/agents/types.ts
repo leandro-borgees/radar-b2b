@@ -19,6 +19,8 @@ export type AgentResult = {
   /** Preenchido quando uma pessoa precisa decidir ou completar algo. */
   needsHuman?: string;
   needsApproval?: boolean;
+  /** Num ciclo, só um resultado bloqueante segura as etapas seguintes; o resto vira aviso. */
+  blocking?: boolean;
 };
 
 export type AgentContext = {

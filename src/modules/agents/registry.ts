@@ -24,7 +24,7 @@ export const AGENTS: AgentDef[] = [
     tools: [read("companies.read", "Ler empresas"), read("site.fetch", "Ler site da empresa"), draft("evidence.save", "Registrar evidências"), write("contacts.write", "Gravar contatos"), write("companies.write", "Atualizar empresa")] },
   { key: "prospecting", label: "Prospecção", tier: "standard",
     objective: "Criar argumentos, sugerir canal e agendar próximos passos.",
-    tools: [read("crm.read", "Ler oportunidades"), draft("outreach.draft", "Preparar mensagens"), write("cadence.write", "Inscrever em cadência"), write("tasks.write", "Criar tarefas")] },
+    tools: [read("crm.read", "Ler oportunidades"), draft("outreach.draft", "Preparar mensagens"), draft("score.save", "Recalcular a pontuação"), write("cadence.write", "Inscrever em cadência"), write("tasks.write", "Criar tarefas")] },
   { key: "attendance", label: "Atendimento comercial", tier: "standard",
     objective: "Receber, qualificar, recomendar produtos e passar para o operador.",
     tools: [read("crm.read", "Ler oportunidades"), read("catalog.read", "Ler catálogo"), read("knowledge.read", "Ler base de conhecimento"), draft("qualification.save", "Salvar qualificação e resposta sugerida"), write("quotes.draft", "Criar rascunho de cotação")] },

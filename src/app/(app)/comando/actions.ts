@@ -6,7 +6,8 @@ import { done, fail } from "@/lib/flash";
 import { today } from "@/lib/format";
 import { COMMERCIAL } from "@/lib/roles";
 import { adminClient } from "@/lib/supabase/admin";
-import { createTask } from "@/modules/agents/runtime";
+import { setDailyLimit } from "@/modules/agents/budget";
+import { cancelTask, createTask } from "@/modules/agents/runtime";
 
 const back = (form: FormData) => (form.get("back") === "aprovacoes" ? "/comando/aprovacoes" : "/comando");
 
@@ -70,4 +71,46 @@ export async function completeTask(form: FormData) {
   if (error || !data?.length) return fail("/comando", "Não foi possível concluir a tarefa.");
   revalidatePath("/comando");
   done("/comando", "Tarefa concluída.");
+}
+
+export async function startCycle() {
+  const { workspace, user } = await requireContext(["owner", "commercial_manager"]);
+  let problem = "";
+  try {
+    await createTask(adminClient(), workspace.id, {
+      agent: "director", kind: "director.cycle", title: "Ciclo comercial completo", createdBy: user.id,
+      dedupeKey: `manual:director.cycle:${Math.floor(Date.now() / 60_000)}`,
+    });
+  } catch (e) {
+    console.error(e);
+    problem = "Não foi possível colocar o ciclo na fila.";
+  }
+  if (problem) return fail("/comando", problem);
+  revalidatePath("/comando");
+  done("/comando", "Ciclo na fila. Atualize a página para acompanhar as etapas.");
+}
+
+export async function cancelCycle(form: FormData) {
+  const { workspace } = await requireContext(["owner", "commercial_manager"]);
+  const id = z.uuid().safeParse(form.get("id")).data;
+  if (!id) return fail("/comando", "Ciclo inválido.");
+  let ok = false;
+  try { ok = await cancelTask(adminClient(), workspace.id, id); }
+  catch (e) { console.error(e); }
+  if (!ok) return fail("/comando", "Não foi possível cancelar: o ciclo já terminou.");
+  revalidatePath("/comando");
+  done("/comando", "Ciclo cancelado. O que já foi gravado continua; nenhuma etapa nova roda.");
+}
+
+export async function saveDailyLimit(form: FormData) {
+  const { workspace } = await requireContext(["owner"]);
+  const raw = String(form.get("tokens") ?? "").trim();
+  const tokens = z.coerce.number().int().min(0).max(100_000_000).safeParse(raw).data;
+  if (raw && tokens === undefined) return fail("/comando", "Informe um número inteiro de tokens.");
+  let ok = false;
+  try { await setDailyLimit(adminClient(), workspace.id, raw ? tokens! : null); ok = true; }
+  catch (e) { console.error(e); }
+  if (!ok) return fail("/comando", "Não foi possível salvar o teto diário.");
+  revalidatePath("/comando");
+  done("/comando", raw ? "Teto diário salvo." : "Teto diário removido.");
 }

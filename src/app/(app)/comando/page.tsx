@@ -5,10 +5,12 @@ import { brl, date, today } from "@/lib/format";
 import { COMMERCIAL } from "@/lib/roles";
 import { agentDef } from "@/modules/agents/registry";
 import type { Budget, Priority } from "@/modules/agents/plan";
+import { dailyLimit } from "@/modules/agents/budget";
 import { fetchAll } from "@/modules/reports/fetch";
 import { PAUSE_NOTE, TASK_STATUS, TASK_TONE, usd, type TaskStatus } from "../agentes/labels";
 import { completeTask, generatePlan, revokeAll, setPause } from "./actions";
 import { APPROVAL_COLUMNS, ApprovalItem, type Approval } from "./approval";
+import { CycleCard, type CycleRun, type CycleTask } from "./cycle-card";
 
 type Task = { id: string; agent: string; title: string; status: TaskStatus; summary: string | null; error: string | null; created_at: string };
 type Plan = { period_start: string; content: { priorities?: Priority[]; budget?: Budget; risks?: string[]; note?: string | null } };
@@ -42,6 +44,20 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ o
   const error = settings.error ?? approvals?.error ?? waiting.error ?? executed.error ?? failed.error ?? sources.error ?? plan?.error ?? todo.error;
   if (error) throw new Error(error.message);
 
+  const CYCLE_COLUMNS = "id,agent,title,status,summary,error,depends_on,created_at,started_at,finished_at,output";
+  const cycleRoot = await supabase.from("agent_tasks").select(CYCLE_COLUMNS).eq("workspace_id", workspace.id)
+    .eq("kind", "director.cycle").order("created_at", { ascending: false }).limit(1).maybeSingle();
+  if (cycleRoot.error) throw new Error(cycleRoot.error.message);
+  const root = cycleRoot.data as CycleTask | null;
+  const cycleNodes = root ? await supabase.from("agent_tasks").select(CYCLE_COLUMNS).eq("workspace_id", workspace.id)
+    .eq("parent_task_id", root.id).order("created_at").limit(40) : null;
+  if (cycleNodes?.error) throw new Error(cycleNodes.error.message);
+  const nodes = (cycleNodes?.data ?? []) as CycleTask[];
+  const cycleRuns = root ? await supabase.from("agent_runs").select("task_id,tokens,cost_micros").eq("workspace_id", workspace.id)
+    .in("task_id", [root.id, ...nodes.map((n) => n.id)]).limit(200) : null;
+  if (cycleRuns?.error) throw new Error(cycleRuns.error.message);
+  const perDay = owner ? await dailyLimit(supabase, workspace.id) : null;
+
   const paused = Boolean(settings.data?.automations_paused);
   const pending = (approvals?.data ?? []) as Approval[];
   const report = (plan?.data ?? null) as Plan | null;
@@ -74,6 +90,11 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ o
       </PageHeader>
       <Flash params={params} />
       {paused && <p role="status" className="mb-4 rounded-md bg-amber-50 p-3 text-sm text-amber-900">Automações interrompidas. Agentes e trabalhos automáticos esperam a liberação; ações manuais continuam.</p>}
+
+      <div className="mb-4">
+        <CycleCard root={root} nodes={nodes} runs={(cycleRuns?.data ?? []) as CycleRun[]} paused={paused} manager={manager}
+          owner={owner} dailyLimit={perDay} timeZone={workspace.timezone} />
+      </div>
 
       <div className="grid gap-4 lg:grid-cols-2">
         <Card title="Precisa de você">
