@@ -24,7 +24,7 @@ const CM: Role[] = [...C, "media"];
 const NONE: Role[] = [];
 
 type Ctx = Record<"ws" | "company" | "contact" | "stage" | "opportunity" | "connection" | "campaign" | "product"
-  | "competitor" | "cadence" | "enrollment" | "task" | "run" | "source" | "partnership" | "experiment" | "authorization" | "user", string>;
+  | "competitor" | "cadence" | "enrollment" | "task" | "run" | "source" | "partnership" | "experiment" | "authorization" | "skill" | "skillVersion" | "user", string>;
 type Spec = {
   read: Role[]; insert: Role[]; update: Role[]; delete: Role[];
   /** Linha válida; `n` diferencia as colunas únicas. */
@@ -38,6 +38,7 @@ const spec = (read: Role[], write: Role[], row: Spec["row"], over: Partial<Spec>
 /** A ordem importa: pais antes dos filhos (a chave em Ctx é preenchida com o id da linha semeada). */
 const TABLES: Record<string, Spec & { as?: keyof Ctx }> = {
   radar_settings: spec([...C, "media", "finance"], M, (c) => ({ workspace_id: c.ws }), { delete: NONE }),
+  wallet_settings: spec(C, O, (c) => ({ workspace_id: c.ws }), { delete: NONE }),
   emergency_stops: spec([...C, "media", "production", "finance"], O, (c) => ({ workspace_id: c.ws }), { delete: NONE }),
   agent_configs: spec(C, O, (c, n) => ({ workspace_id: c.ws, agent: `a_${n}`.replace(/[^a-z_]/g, "_").slice(0, 30) }), { delete: NONE }),
   agent_tasks: { ...spec(C, NONE, (c, n) => ({ workspace_id: c.ws, agent: "research", kind: "k", title: `Tarefa ${n}` })), as: "task" },
@@ -80,7 +81,12 @@ const TABLES: Record<string, Spec & { as?: keyof Ctx }> = {
   experiment_assignments: spec(C, C, (c) => ({ workspace_id: c.ws, experiment_id: c.experiment, opportunity_id: c.opportunity, variant: "a" }), { update: NONE, delete: NONE }),
   strategy_changes: spec(M, O, (c) => ({ workspace_id: c.ws, area: "icp", before: "{}", after: "{}", reason: "r", proposed_by: "p" }), { delete: NONE }),
   research_runs: spec(C, C, (c) => ({ workspace_id: c.ws, request: "pedido", provider: "anthropic", model: "m", status: "done" }), { update: NONE, delete: NONE }),
+  skills: { ...spec(C, NONE, (c, n) => ({ workspace_id: c.ws, slug: `s-${n}`.replace(/[^a-z0-9-]/g, "-") })), as: "skill" },
+  skill_versions: { ...spec(C, NONE, (c, n) => ({ workspace_id: c.ws, skill_id: c.skill, number: n === "seed" ? 1 : 2, content: "{}", content_hash: "h" })), as: "skillVersion" },
+  skill_runs: spec(C, NONE, (c) => ({ workspace_id: c.ws, skill_id: c.skill, version_id: c.skillVersion, status: "ok" })),
   director_reports: spec(M, NONE, (c) => ({ workspace_id: c.ws, kind: "daily", period_start: "2026-01-01", content: "{}" })),
+  revenue_goals: spec([...M, "finance"], M, (c, n) => ({ workspace_id: c.ws, month: `${2000 + [...n].reduce((t, x) => t + x.charCodeAt(0), 0)}-01-01`, target_cents: 100 })),
+  revenue_exclusions: spec([...C, "media", "finance"], M, (c) => ({ workspace_id: c.ws, opportunity_id: c.opportunity, reason: "test" })),
 };
 
 /** RPCs: quem pode executar pela API autenticada. "service" = só o servidor. */
@@ -91,6 +97,8 @@ const RPCS = {
   claim_agent_task: "service",
   reserve_ai_tokens: "service",
   settle_uncertain_ad_change: "service",
+  publish_skill_version: "service",
+  is_company_protected: "member",
 } as const;
 
 let pg: PGlite, A: Ctx, B: Ctx, ownerB: string;
@@ -288,6 +296,8 @@ describe("RPCs", () => {
     claim_agent_task: ["select claim_agent_task($1, true) as r", [c.task]],
     reserve_ai_tokens: ["select reserve_ai_tokens($1, 'teste', 1, 1000) as r", [c.ws]],
     settle_uncertain_ad_change: ["select settle_uncertain_ad_change($1, gen_random_uuid(), 'applied', 1, 'paused') as r", [c.ws]],
+    is_company_protected: ["select is_company_protected($1, $2) as r", [c.ws, c.company]],
+    publish_skill_version: ["select publish_skill_version($1, gen_random_uuid(), gen_random_uuid()) as r", [c.ws]],
   } satisfies Record<keyof typeof RPCS, [string, unknown[]]>)[name] as [string, unknown[]];
   const approvalOf = (c: Ctx) => one("select id from approvals where workspace_id = $1", [c.ws]);
   const result = async (actor: Actor | { id: string }, q: [string, unknown[]]) => as(actor, async () => {
@@ -295,6 +305,14 @@ describe("RPCs", () => {
     catch (e) {
       if ((e as { code?: string }).code === "42501") return "negado";
       throw e;
+    }
+  });
+
+  it("is_company_protected: membro recebe resposta, de fora recebe nulo", async () => {
+    const q = call("is_company_protected", A, await approvalOf(A));
+    for (const actor of ACTORS) {
+      const member = (ROLES as readonly string[]).includes(actor);
+      expect(await result(actor, q), actor).toEqual(actor === "anonimo" ? "negado" : member ? false : null);
     }
   });
 

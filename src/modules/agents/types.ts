@@ -35,7 +35,7 @@ export type AgentContext = {
   /** Toda leitura/escrita relevante passa por aqui: allowlist, cancelamento, prazo e registro. */
   tool<T>(name: string, fn: () => Promise<T>): Promise<T>;
   /** IA com saída validada. `data` é texto não confiável. Sem chave/limite/erro devolve `error`: use regras. */
-  ai<T>(purpose: string, system: string, data: string, schema: z.ZodType<T>): Promise<{ data: T } | { error: string }>;
+  ai<T>(purpose: string, system: string, data: string, schema: z.ZodType<T>): Promise<{ data: T; model?: string | null } | { error: string }>;
   memory: {
     get<T>(key: string): Promise<T | null>;
     set(key: string, value: unknown, source: string): Promise<void>;

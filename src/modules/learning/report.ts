@@ -1,7 +1,8 @@
 /** Relatório semanal e mensal do diretor: fatos do período e, à parte, um cenário rotulado. */
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { fetchAll } from "@/modules/reports/fetch";
-import { localDay } from "@/modules/reports/metrics";
+import { isOrder, localDay, stillWon } from "@/modules/reports/metrics";
+import { loadOpportunities, loadSales } from "@/modules/reports/sales";
 import { addDays } from "@/modules/reactivation/queue";
 import { loadFacts } from "./data";
 import { MIN_SAMPLE, wilson } from "./stats";
@@ -30,20 +31,14 @@ export async function buildReport(db: SupabaseClient, ws: string, o: { from: str
   const within = (v: unknown) => { if (!v) return false; const d = localDay(String(v), o.timezone); return d >= o.from && d <= o.to; };
   const sum = (rows: Row[], k: string) => rows.reduce((t, r) => t + Number(r[k] ?? 0), 0);
 
-  const opps = await all("opportunities", "id,created_at,qualified_at,won_at,loss_reason");
-  const won = opps.filter((x) => within(x.won_at));
+  // Mesma regra de pedido da meta e do painel (reports): sem excluídos, perdidos, reabertos ou cancelados.
+  const { opps } = await loadOpportunities(db, ws, "created_at.gte.1970-01-01T00:00:00Z");
+  const sales = await loadSales(db, ws, opps.filter((x) => within(x.won_at) && stillWon(x)).map((x) => x.id));
+  const won = opps.filter((x) => within(x.won_at) && isOrder(x, sales));
   const lostIds = new Set((await all("activities", "id,opportunity_id,kind,occurred_at"))
     .filter((a) => a.kind === "stage" && within(a.occurred_at)).map((a) => a.opportunity_id));
-  const lost = opps.filter((x) => x.loss_reason && !x.won_at && lostIds.has(x.id));
-  const quotes = await all("quotes", "id,opportunity_id");
+  const lost = opps.filter((x) => x.loss_reason && !stillWon(x) && lostIds.has(x.id));
   const versions = await all("quote_versions", "id,quote_id,version,status,total_cents,published_at");
-  const wonIds = new Set(won.map((x) => x.id));
-  const sold = new Map<unknown, Row>();
-  const wonQuotes = new Set(quotes.filter((q) => wonIds.has(q.opportunity_id)).map((q) => q.id));
-  for (const v of versions) {
-    if (v.status === "approved" && wonQuotes.has(v.quote_id) && Number(v.version) > Number(sold.get(v.quote_id)?.version ?? 0)) sold.set(v.quote_id, v);
-  }
-  const withValue = new Set(quotes.filter((q) => sold.has(q.id)).map((q) => q.opportunity_id));
   const spend = (await all("ad_metrics", "id,day,cost_cents,currency,source"))
     .filter((m) => String(m.day).slice(0, 10) >= o.from && String(m.day).slice(0, 10) <= o.to && m.currency === "BRL" && m.source !== "demo");
   const tasks = (await all("agent_tasks", "id,status,finished_at")).filter((t) => within(t.finished_at));
@@ -53,15 +48,16 @@ export async function buildReport(db: SupabaseClient, ws: string, o: { from: str
   const reasons = new Map<string, number>();
   for (const x of lost) reasons.set(String(x.loss_reason), (reasons.get(String(x.loss_reason)) ?? 0) + 1);
   const line = (label: string, value: number | null, unit: ReportLine["unit"] = "count"): ReportLine => ({ label, value, unit });
-  const soldCents = sold.size ? sum([...sold.values()], "total_cents") : null;
+  const sold = won.flatMap((x) => sales.get(x.id) ?? []);
+  const soldCents = sold.length ? sold.reduce((t, x) => t + x.netCents, 0) : null;
   const facts = [
     line("Oportunidades novas", opps.filter((x) => within(x.created_at)).length),
     line("Qualificadas no período", opps.filter((x) => within(x.qualified_at)).length),
     line("Propostas publicadas", versions.filter((v) => within(v.published_at)).length),
     line("Ganhas", won.length),
-    line("Ganhas sem proposta aprovada", won.filter((x) => !withValue.has(x.id)).length),
+    line("Ganhas sem proposta aprovada", won.filter((x) => !sales.has(x.id)).length),
     line("Perdidas", lost.length),
-    line("Valor aprovado das ganhas (sem descontos lançados)", soldCents, "cents"),
+    line("Valor das ganhas (líquido de cancelamentos e descontos)", soldCents, "cents"),
     line("Investimento em mídia registrado", spend.length ? sum(spend, "cost_cents") : null, "cents"),
     line("Tarefas de agentes concluídas", tasks.filter((t) => t.status === "done").length),
     line("Tarefas de agentes com falha", tasks.filter((t) => t.status === "failed").length),

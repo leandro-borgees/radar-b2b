@@ -2,7 +2,8 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { CONTACT_CHANNELS, messageFact, outreachFact } from "@/modules/marketing/contact-channels";
 import { fetchAll } from "@/modules/reports/fetch";
-import { channelOf, localDay } from "@/modules/reports/metrics";
+import { channelOf, localDay, stillWon } from "@/modules/reports/metrics";
+import { loadExclusions } from "@/modules/reports/sales";
 import { CRITERIA } from "@/modules/scoring/score";
 import type { Fact } from "./stats";
 
@@ -21,9 +22,11 @@ export function leadTimeBand(createdOn: string, target: string | null) {
 export async function loadFacts(db: SupabaseClient, ws: string, o: { from: string; to: string; timezone: string }) {
   const day = (v: unknown) => (v ? localDay(String(v), o.timezone) : null);
   const by = (v: unknown) => { const d = day(v); return d !== null && d <= o.to; };
-  const opps = (await all(db, ws, "opportunities",
+  let opps = (await all(db, ws, "opportunities",
     "id,company_id,created_at,qualified_at,won_at,loss_reason,attributed_origin,signal,score_class,score_detail,scored_at,owner_id,event_id,stage_id,desired_delivery"))
     .filter((x) => { const d = day(x.created_at)!; return d >= o.from && d <= o.to; });
+  const { ids: excluded } = await loadExclusions(db, ws);
+  opps = opps.filter((x) => !excluded.has(String(x.id)));
   if (!opps.length) return [] as Fact[];
   const companies = new Map((await all(db, ws, "companies", "id,segment,zone,state")).map((c) => [c.id, c]));
   const quotes = await all(db, ws, "quotes", "id,opportunity_id");
@@ -35,7 +38,9 @@ export async function loadFacts(db: SupabaseClient, ws: string, o: { from: strin
 
   const events = new Map((await all(db, ws, "events", "id,source_id,starts_on")).map((e) => [e.id, e]));
   const sources = new Map((await all(db, ws, "event_sources", "id,name")).map((s) => [s.id, String(s.name)]));
-  const stageNames = new Map((await all(db, ws, "funnel_stages", "id,name")).map((s) => [s.id, String(s.name)]));
+  const funnel = await all(db, ws, "funnel_stages", "id,name,kind");
+  const stageNames = new Map(funnel.map((s) => [s.id, String(s.name)]));
+  const stageKinds = new Map(funnel.map((s) => [s.id, String(s.kind)]));
   const experiments = new Map((await all(db, ws, "experiments", "id,name,version")).map((e) => [e.id, `${e.name} v${e.version}`]));
   const assigned = new Map<unknown, string>();
   for (const a of await all(db, ws, "experiment_assignments", "id,experiment_id,opportunity_id,variant,assigned_at")) {
@@ -76,7 +81,7 @@ export async function loadFacts(db: SupabaseClient, ws: string, o: { from: strin
 
   return opps.map((x): Fact => {
     const id = String(x.id), company = companies.get(x.company_id);
-    const won = by(x.won_at);
+    const won = by(x.won_at) && stillWon({ ...x, stage_kind: stageKinds.get(x.stage_id) });
     const lostAt = stages.filter((a) => a.opportunity_id === id).map((a) => String(a.occurred_at)).sort().pop();
     const lost = !won && !!x.loss_reason && (!lostAt || by(lostAt));
     const published = versionsByOpp.get(id) ?? [];

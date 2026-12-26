@@ -58,7 +58,7 @@ describe("no banco", () => {
     const pg = await freshDb();
     const db = pgClient(pg);
     const { ws, user } = await seedWorkspace(pg, "apr");
-    const stage = (await db.from("funnel_stages").insert({ workspace_id: ws, name: "Entrada", position: 1 }).select("id").single()).data!.id;
+    const stage = (await db.from("funnel_stages").insert({ workspace_id: ws, name: "Entrada", position: 1, kind: "won" }).select("id").single()).data!.id;
     const opp = async (created: string, over: object = {}) => (await db.from("opportunities").insert({
       workspace_id: ws, stage_id: stage, title: "Teste", signal_reason: "teste", created_at: created, ...over }).select("id").single()).data!.id as string;
     await opp("2026-03-02T12:00:00Z", { won_at: "2026-05-01T12:00:00Z", score_class: "A", scored_at: "2026-05-02T12:00:00Z" });

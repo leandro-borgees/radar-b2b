@@ -2,8 +2,8 @@
 export type Spend = { channel: "google_search" | "instagram"; campaign_external_id: string; creative_key: string;
   day: string; currency: string; cost_cents: number; impressions: number; clicks: number; source: "api" | "file" | "demo" };
 export type Opp = { id: string; title: string; created_at: string; qualified_at: string | null; won_at: string | null;
-  attributed_origin: { channel?: string } | null };
-export type Sale = { opportunityId: string; netCents: number; costCents: number | null };
+  attributed_origin: { channel?: string } | null; loss_reason?: string | null; stage_kind?: string | null };
+export type Sale = { opportunityId: string; netCents: number; costCents: number | null; cancelled?: boolean };
 export type Period = { from: string; to: string };
 
 export const PAID: Record<string, Spend["channel"]> = { google_ads: "google_search", instagram_ads: "instagram", meta_ads: "instagram" };
@@ -18,6 +18,13 @@ export function median(values: number[]) {
   const s = [...values].sort((a, b) => a - b), m = Math.floor(s.length / 2);
   return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2;
 }
+/**
+ * Pedido fechado válido (regra única do painel, do aprendizado e da meta): tem data de ganho, não virou
+ * perda nem voltou para uma etapa em andamento (`won_at` não é apagado ao reabrir) e não foi todo cancelado.
+ */
+export const stillWon = (o: { won_at?: unknown; loss_reason?: unknown; stage_kind?: unknown }) =>
+  !!o.won_at && !o.loss_reason && (!o.stage_kind || o.stage_kind === "won" || o.stage_kind === "repurchase");
+export const isOrder = (o: Opp, sales: Map<string, Sale>) => stillWon(o) && !sales.get(o.id)?.cancelled;
 const sum = <T>(list: T[], f: (x: T) => number) => list.reduce((a, x) => a + f(x), 0);
 
 /** Minutos entre a primeira mensagem recebida e a primeira resposta seguinte, por conversa. */
@@ -48,6 +55,13 @@ export function spendBy(rows: Spend[], key: (r: Spend) => string) {
   return [...map.values()].sort((a, b) => b.costCents - a.costCents);
 }
 
+/**
+ * Vendas que entram nas somas: todo ganho mantido. O cancelado vale zero de receita, mas o custo já
+ * realizado continua pesando na margem (sem custo lançado, não entra).
+ */
+const moneyOf = (won: Opp[], sales: Map<string, Sale>) =>
+  won.flatMap((o) => sales.get(o.id) ?? []).filter((s) => !s.cancelled || s.costCents !== null);
+
 function saleTotals(sales: Sale[]) {
   const costed = sales.filter((s) => s.costCents !== null);
   return {
@@ -59,11 +73,12 @@ function saleTotals(sales: Sale[]) {
 
 /** Vendas fechadas no período (pela data do ganho), independente de quando o lead chegou. */
 export function periodResult(opps: Opp[], sales: Map<string, Sale>, p: Period, tz: string) {
-  const won = opps.filter((o) => o.won_at && within(localDay(o.won_at, tz), p));
+  const kept = opps.filter((o) => stillWon(o) && within(localDay(o.won_at!, tz), p));
+  const won = kept.filter((o) => isOrder(o, sales));
   const withValue = won.flatMap((o) => sales.get(o.id) ?? []);
   const unattributed = won.filter((o) => channelOf(o) === "unknown");
   return {
-    orders: won.length, withoutValue: won.length - withValue.length, ...saleTotals(withValue),
+    orders: won.length, withoutValue: won.length - withValue.length, ...saleTotals(moneyOf(kept, sales)),
     unattributedOrders: unattributed.length,
     unattributedCents: sum(unattributed.flatMap((o) => sales.get(o.id) ?? []), (s) => s.netCents),
   };
@@ -82,15 +97,16 @@ export function cohorts(opps: Opp[], sales: Map<string, Sale>, spend: Spend[], p
   }
   for (const s of spend) if (s.currency === "BRL" && within(s.day, p)) at(s.day.slice(0, 7)).spend.push(s);
   return [...months.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([month, g]) => {
-    const won = g.opps.filter((o) => o.won_at);
-    const paidWon = won.filter((o) => PAID[channelOf(o)]);
-    const paid = saleTotals(paidWon.flatMap((o) => sales.get(o.id) ?? []));
+    const kept = g.opps.filter(stillWon);
+    const won = kept.filter((o) => isOrder(o, sales));
+    const paidWon = kept.filter((o) => PAID[channelOf(o)]);
+    const paid = saleTotals(moneyOf(paidWon, sales));
     const spendCents = sum(g.spend, (s) => Number(s.cost_cents));
     // Sem valor ou custo em alguma venda paga, o resultado após mídia não é informado.
     const incomplete = paid.withoutCost > 0 || paidWon.some((o) => !sales.has(o.id));
     return {
       month, opportunities: g.opps.length, qualified: g.opps.filter((o) => o.qualified_at).length, won: won.length,
-      ...saleTotals(won.flatMap((o) => sales.get(o.id) ?? [])),
+      ...saleTotals(moneyOf(kept, sales)),
       spendCents, demo: g.spend.some((s) => s.source === "demo"),
       afterMediaCents: incomplete ? null : (paid.marginCents ?? 0) - spendCents,
     };
@@ -108,5 +124,7 @@ export function saleFrom(opportunityId: string, totalCents: number, budget: Budg
   const budgeted = budget ? sum([budget.supply_cents, budget.engraving_cents, budget.other_direct_cents,
     budget.packaging_cents, budget.freight_cost_cents], Number) : 0;
   const cost = Math.max(budgeted, of("realized_cost"));
-  return { opportunityId, netCents: Math.max(0, totalCents - of("cancellation", "discount")), costCents: cost > 0 ? cost : null };
+  const netCents = Math.max(0, totalCents - of("cancellation", "discount"));
+  return { opportunityId, netCents, costCents: cost > 0 ? cost : null,
+    ...(netCents === 0 && of("cancellation") > 0 ? { cancelled: true } : {}) };
 }

@@ -161,3 +161,37 @@ export function sensitivity(s: Scenario, history: Partial<Record<Rate, HistoryRa
   };
   return { low: at(0), base: simulate(s), high: at(1) };
 }
+
+// Simulador reverso: da meta que falta até leads por dia. Centavos inteiros e pontos-base, para cima em cada etapa.
+export type Reverse = { orders: number; proposals: number; leads: number; leadsPerDay: number | null; proposalsPerDay: number | null };
+export function reverseSimulate(i: { gapCents: number; ticketCents: number | null; proposalToOrderBps: number | null;
+  leadToProposalBps: number | null; businessDays: number }): Reverse | { error: string } {
+  const whole = (v: number | null, min: number, max = Number.MAX_SAFE_INTEGER): v is number =>
+    Number.isSafeInteger(v) && v! >= min && v! <= max;
+  if (!whole(i.gapCents, 0) || !whole(i.businessDays, 0)) return { error: "Meta restante ou dias úteis inválidos." };
+  // Meta batida: nada a pedir, mesmo sem premissas.
+  if (i.gapCents === 0) {
+    const none = i.businessDays ? 0 : null;
+    return { orders: 0, proposals: 0, leads: 0, leadsPerDay: none, proposalsPerDay: none };
+  }
+  if (!whole(i.ticketCents, 1)) return { error: "Informe o ticket médio (maior que zero)." };
+  if (!whole(i.proposalToOrderBps, 1, 10_000)) return { error: "Informe a taxa de proposta para pedido (acima de 0% até 100%)." };
+  if (!whole(i.leadToProposalBps, 1, 10_000)) return { error: "Informe a taxa de lead para proposta (acima de 0% até 100%)." };
+  const orders = Math.ceil(i.gapCents / i.ticketCents);
+  const proposals = Math.ceil((orders * 10_000) / i.proposalToOrderBps);
+  const leads = Math.ceil((proposals * 10_000) / i.leadToProposalBps);
+  const perDay = (n: number) => (i.businessDays ? Math.ceil(n / i.businessDays) : null);
+  return { orders, proposals, leads, leadsPerDay: perDay(leads), proposalsPerDay: perDay(proposals) };
+}
+
+/** [acertos, base] da janela recente e da anterior. Só há gargalo se os intervalos de 95% não se tocam. */
+export type StageSample = { stage: string; recent: [number, number]; baseline: [number, number] };
+export function findBottlenecks(stages: StageSample[]) {
+  return stages.flatMap(({ stage, recent, baseline }) => {
+    if (recent[1] < MIN_SAMPLE || baseline[1] < MIN_SAMPLE) return [];
+    const now = wilson(...recent)!, before = wilson(...baseline)!;
+    if (now[1] >= before[0]) return [];
+    return [{ stage, recent, baseline, note: `Hipótese a investigar: a conversão "${stage}" caiu (${recent[0]} de ${recent[1]} agora, `
+      + `${baseline[0]} de ${baseline[1]} antes). Os dados mostram onde, não a causa.` }];
+  });
+}

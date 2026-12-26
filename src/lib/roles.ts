@@ -52,6 +52,7 @@ export const NAV_GROUPS: { label: string; items: { href: string; label: string; 
   ] },
   { label: "Administração", items: [
     { href: "/agentes", label: "Agentes de IA", roles: COMMERCIAL },
+    { href: "/skills", label: "Skills comerciais", roles: COMMERCIAL },
     { href: "/resultados", label: "Resultados", roles: ["owner", "commercial_manager"] },
     { href: "/relatorios", label: "Relatórios", roles: ["owner", "commercial_manager", "finance", "media"] },
     { href: "/configuracoes", label: "Equipe e configurações", roles: ["owner", "commercial_manager"] },

@@ -238,7 +238,7 @@ export async function executeTask(db: SupabaseClient, taskId: string, deps: Deps
         usage.source = "ai";
         usage.provider = base.provider ?? "openai";
         usage.model = base.model ?? null;
-        return { data: parsed.data };
+        return { data: parsed.data, model: usage.model };
       } catch {
         return { error: "Falha na IA" };
       }
