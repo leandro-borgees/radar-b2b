@@ -213,18 +213,17 @@ async function byEmail(db: SupabaseClient, ws: string, p: MailProposal): Promise
     if (links.length) return no("Já existe um link gerado para esta versão.");
     const secret = newToken();
     const draft = {
-      id: "", enrollment_id: null, opportunity_id: p.opportunityId, contact_id: p.contactId, channel: "email", status: "draft",
+      enrollment_id: null, opportunity_id: p.opportunityId, contact_id: p.contactId, channel: "email", status: "draft",
       context: { purpose: "proposal", quote_version_id: p.versionId }, idempotency_key: p.key,
     };
     // Recusa de cadastro ou supressão antes de criar o link.
-    const check = await draftBlock(db, ws, draft as Draft, { provider: { allowsCold: true }, now: p.now });
+    const check = await draftBlock(db, ws, { ...draft, id: "" } as Draft, { provider: { allowsCold: true }, now: p.now });
     if (check.block !== null) return no(check.block);
     const expires = new Date(Math.min(p.now.getTime() + 15 * 86400_000, Date.parse(`${p.validUntil}T23:59:59-03:00`)));
     must(await db.from("proposal_links").insert({ workspace_id: ws, quote_id: p.quoteId, token_hash: sha256(secret), expires_at: expires.toISOString() }));
     const body = `Olá! Segue a proposta ${p.number}, versão ${p.version}, da ${p.workspaceName}: total ${brl(p.total)}, válida até ${date(p.validUntil)}.\n`
       + `${p.baseUrl ?? appUrl()}/p/${secret}\nPelo link você pode aprovar, pedir revisão ou recusar.`;
-    const { id: _, ...values } = draft;
-    const saved = await db.from("outreach_messages").insert({ ...values, workspace_id: ws, subject: `Proposta ${p.number} - ${p.workspaceName}`, body });
+    const saved = await db.from("outreach_messages").insert({ ...draft, workspace_id: ws, subject: `Proposta ${p.number} - ${p.workspaceName}`, body });
     if (saved.error) {
       // Outra execução ganhou a corrida: o link que sobrou é revogado.
       must(await db.from("proposal_links").update({ revoked_at: p.now.toISOString() }).eq("workspace_id", ws).eq("token_hash", sha256(secret)));

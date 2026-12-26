@@ -43,6 +43,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ d
   return (
     <>
       <PageHeader title="Canais e atribuição" hint={`Leads criados de ${date(period.from)} a ${date(period.to)}.`}>
+        <Link className={ghostCls} href="/marketing/contato">Canais de contato</Link>
         <Link className={ghostCls} href="/marketing/canais">Configurar canais</Link>
       </PageHeader>
       <form className="mb-4 flex flex-wrap gap-2">

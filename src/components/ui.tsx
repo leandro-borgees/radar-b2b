@@ -23,9 +23,10 @@ export function Card({ title, children }: { title?: string; children: React.Reac
 export function Field({ label, children }: { label: string; children: React.ReactNode }) {
   return <label className="block text-sm"><span className="mb-1 block text-stone-700">{label}</span>{children}</label>;
 }
-export function Table({ head, children }: { head: string[]; children: React.ReactNode }) {
+export function Table({ head, label = "Tabela", children }: { head: string[]; label?: string; children: React.ReactNode }) {
+  // Rolagem lateral no celular: a região precisa ser alcançável pelo teclado.
   return (
-    <div className="overflow-x-auto rounded-lg border border-stone-200 bg-white">
+    <div tabIndex={0} role="region" aria-label={label} className="overflow-x-auto rounded-lg border border-stone-200 bg-white">
       <table className="w-full text-left text-sm [&_td]:border-t [&_td]:border-stone-100 [&_td]:px-3 [&_td]:py-2 [&_th]:px-3 [&_th]:py-2">
         <thead><tr>{head.map((h) => <th key={h} className="font-medium text-stone-600">{h}</th>)}</tr></thead>
         <tbody>{children}</tbody>
