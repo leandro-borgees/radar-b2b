@@ -4,7 +4,7 @@ import { beforeAll, describe, expect, it, vi } from "vitest";
 import type { PGlite } from "@electric-sql/pglite";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { analyze, saveRecommendations } from "@/modules/ads/analysis";
-import { executeAdChange, requestAdChange, type Change } from "@/modules/ads/executor";
+import { executeAdChange, reconcileAdChange, requestAdChange, type Change } from "@/modules/ads/executor";
 import { ProviderError } from "@/modules/ads/http";
 import { recordLead } from "@/modules/ads/lead-intake";
 import { parseGoogleLead } from "@/modules/ads/leads";
@@ -235,6 +235,11 @@ describe("fluxo no banco", () => {
       expect((await exec(3100, async () => { throw new ProviderError("recusado", 400); }, 2000)).status).toBe("failed");
       expect((await exec(3200, timeout, 2000, 3200)).status).toBe("applied");
       expect((await exec(3300, timeout, 2000, null)).status).toBe("uncertain");
+      // A mudança incerta segura a conta até a leitura mostrar o que houve.
+      const held = await one<{ id: string }>("select id from ad_budget_reservations where status = 'uncertain'");
+      const adapter = { read: vi.fn(async () => state(3300)), write: vi.fn(async () => {}) };
+      expect(await reconcileAdChange(db, ws, held.id, { adapter, liveAds: true })).toBe("applied");
+      expect(adapter.write).not.toHaveBeenCalled();
       const write = vi.fn(async () => {});
       expect((await exec(3400, write, 3400)).notice).toContain("já estava");
       expect(write).not.toHaveBeenCalled();
