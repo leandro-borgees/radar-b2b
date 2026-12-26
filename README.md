@@ -15,7 +15,7 @@ Aplicação web multiempresa (cada **operação** é um workspace isolado) para 
 
 A operação é descrita em `docs/contratos.md`. Integrações e limites de cada provedor estão em `docs/integracoes.md` e `docs/anuncios.md`. Operação do dia a dia está em `docs/operacao.md`. O que está implementado, parcial ou não verificado está em `docs/matriz-requisitos.md`.
 
-**Estado atual (Radar 2.0, branch `radar-2.0`, 25/12/2026):** as fases 1 a 12 do Radar 2.0 estão implementadas ou parciais, com testes locais (44 arquivos, 474 testes passando). **Nenhuma fase está homologada.** No Supabase estão aplicadas da `0011` à `0019` (25/12/2026). O branch `main` não foi alterado. Nada foi verificado ao vivo com WhatsApp, Google, Meta, OpenAI ou Anthropic, nem em navegador. Antes de publicar, leia `docs/radar-2.0/OPERACAO.md` (ordem de publicação e rollback) e `docs/radar-2.0/HOMOLOGACAO.md` (estado de cada fase e ações que dependem de autorização).
+**Estado atual (Radar 2.0, branch `radar-2.0`, 25/12/2026):** as fases 1 a 12 do Radar 2.0 estão implementadas ou parciais, com testes locais (44 arquivos, 474 testes passando). **Nenhuma fase está homologada.** No Supabase estão aplicadas da `0011` à `0019` (25/12/2026). A `0020_tighten_permissions` **ainda não foi aplicada**: o Supabase pede confirmação manual porque ela remove políticas (a confirmação expirou em 26/12/2026). Até aplicá-la, valem no banco as 13 permissões largas descritas em `tests/rls-matrix.test.ts`. O branch `main` não foi alterado. Nada foi verificado ao vivo com WhatsApp, Google, Meta, OpenAI ou Anthropic, nem em navegador. Antes de publicar, leia `docs/radar-2.0/OPERACAO.md` (ordem de publicação e rollback) e `docs/radar-2.0/HOMOLOGACAO.md` (estado de cada fase e ações que dependem de autorização).
 
 Documentação do Radar 2.0 em `docs/radar-2.0/`: `ARQUITETURA.md`, `AGENTES.md`, `INTEGRACOES.md`, `SEGURANCA.md`, `OPERACAO.md`, `HOMOLOGACAO.md`, `ROADMAP.md`, `INVENTARIO.md` e `CONTRATOS.md`.
 
@@ -114,7 +114,8 @@ Arquivos em `supabase/migrations`. Não há migração de desfazer (rollback) no
 
 - 0001 a 0007: registradas como aplicadas no projeto Supabase em 20/12/2026. Esta documentação não tem acesso ao Supabase e não reconferiu isso.
 - 0008 a 0010: estado no Supabase não confirmado.
-- 0011 a 0019: aplicadas em 25/12/2026. Ordem e verificações em `docs/radar-2.0/OPERACAO.md`, seção 4.
+- 0011 a 0019: aplicadas em 25/12/2026.
+- 0020: **não aplicada** (permissões). Ordem e verificações em `docs/radar-2.0/OPERACAO.md`, seção 4.
 - Não há migração de desfazer no repositório. A reversão está em `docs/radar-2.0/OPERACAO.md`, seção 5.
 
 ## Comandos
