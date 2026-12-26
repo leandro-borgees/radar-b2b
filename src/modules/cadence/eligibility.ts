@@ -8,7 +8,7 @@ export type Channel = "email" | "call" | "whatsapp" | "linkedin" | "visit" | "ot
 export const CHANNEL_NAME: Record<Channel, string> = {
   email: "E-mail", call: "Ligação", whatsapp: "WhatsApp", linkedin: "LinkedIn", visit: "Visita", other: "Outro",
 };
-export type Purpose = "prospecting" | "inbound" | "proposal" | "repurchase" | "partner";
+export type Purpose = "prospecting" | "inbound" | "proposal" | "repurchase" | "partner" | "post_sale";
 export type Suppression = { channel: string; value: string };
 export type Contactable = { email: string | null; phone: string | null; whatsapp_permission: string; status?: string | null };
 

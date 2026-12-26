@@ -21,13 +21,17 @@ function item(slug: string, name: string, objective: string, steps: Step[], o: P
   } };
 }
 
+/** Agenda no horário de São Paulo. Tudo entra desligado: a hora pode ser mudada antes de ligar. */
+const daily = (time: string): ProcessSpec["trigger"] => ({ type: "schedule", every: "daily", time });
+const monday = (time: string): ProcessSpec["trigger"] => ({ type: "schedule", every: "weekly", weekday: 1, time });
+
 export const PROCESS_CATALOG: Item[] = [
   item("ciclo-radar", "Ciclo diário de radar", "Varrer fontes, conferir aderência e integridade todos os dias.", [
     agent("mercado", "Varrer fontes e prazos", "market:market.sweep"),
     agent("perfil", "Conferir aderência ao perfil", "research:research.icp", ["mercado"]),
     agent("qualidade", "Conferir integridade", "quality:quality.check", ["mercado"]),
     agent("plano", "Atualizar o plano do dia", "director:director.plan", ["perfil", "qualidade"]),
-  ], { frequency: "Diária", kpi: "Sinais aptos por dia" }),
+  ], { frequency: "Diária", kpi: "Sinais aptos por dia", trigger: daily("07:00") }),
   item("qualificacao", "Qualificação de oportunidades", "Repriorizar e preparar abordagens.", [
     agent("mercado", "Conferir aderência ao perfil", "research:research.icp"),
     agent("rascunho", "Preparar abordagens", "prospecting:prospecting.draft", ["mercado"]),
@@ -45,11 +49,11 @@ export const PROCESS_CATALOG: Item[] = [
   item("follow-up", "Follow-up comercial", "Não deixar próxima ação vencer.", [
     agent("plano", "Levantar o que venceu", "director:director.plan"),
     human("tratar", "Fazer os retornos vencidos", ["plano"], 24),
-  ], { frequency: "Diária" }),
+  ], { frequency: "Diária", trigger: daily("08:30") }),
   item("reativacao", "Reativação e recompra", "Sugerir pós-venda, recompra e recuperação.", [
     agent("varrer", "Sugerir ações de retenção", "retention:retention.scan"),
     human("escolher", "Escolher quais abordar", ["varrer"], 48),
-  ], { frequency: "Semanal", risk: "medium" }),
+  ], { frequency: "Semanal", risk: "medium", trigger: monday("09:30") }),
   item("campanha", "Campanha de mídia", "Analisar e decidir ajustes de campanha.", [
     agent("analisar", "Analisar mídia", "traffic:analyze"),
     approve("aprovar", "Aprovar o ajuste", ["analisar"]),
@@ -69,14 +73,22 @@ export const PROCESS_CATALOG: Item[] = [
   ], { commitment: true, risk: "high", autonomy: "approval" }),
   item("qualidade", "Qualidade dos registros", "Achar registros incompletos antes do cliente.", [
     agent("conferir", "Conferir integridade", "quality:quality.check"),
-  ], { frequency: "Diária", autonomy: "auto_limited" }),
+  ], { frequency: "Diária", autonomy: "auto_limited", trigger: daily("07:30") }),
   item("relatorio-diario", "Relatório diário", "Entregar o plano do dia.", [
     agent("plano", "Plano do dia", "director:director.plan"),
-  ], { frequency: "Diária", autonomy: "auto_limited" }),
+  ], { frequency: "Diária", autonomy: "auto_limited", trigger: daily("08:00") }),
+  item("leitura-diaria", "Leitura diária dos indicadores", "Resumir os números do dia e propor prioridades.", [
+    step("resumir", "Resumir os indicadores", "skill", "briefing-diretor", [], { input: { indicadores: "{{indicadores}}" } }),
+    human("ler", "Ler e decidir a prioridade", ["resumir"], 8),
+  ], { frequency: "Diária", trigger: daily("08:15"), dependencies: "Skill “Briefing do diretor comercial” publicada." }),
+  item("leitura-funil", "Leitura semanal do funil", "Apontar onde o funil trava, com o tamanho da amostra.", [
+    step("analisar", "Analisar o funil", "skill", "analise-funil", [], { input: { etapas: "{{funil}}", periodo: "{{periodo}}" } }),
+    human("decidir", "Decidir o ajuste", ["analisar"], 72),
+  ], { frequency: "Semanal", trigger: monday("09:15"), dependencies: "Skill “Análise de funil” publicada." }),
   item("relatorio-semanal", "Relatório semanal", "Medir resultados e sugerir ajustes.", [
     agent("analise", "Relatório e sugestões", "analyst:analyst.report"),
     human("decidir", "Decidir os ajustes sugeridos", ["analise"], 72),
-  ], { frequency: "Semanal" }),
+  ], { frequency: "Semanal", trigger: monday("09:00") }),
   item("campanha-sazonal", "Campanha sazonal", "Planejar uma data do calendário com antecedência.", [
     human("demanda", "Identificar a demanda e quem pode comprar"),
     human("ofertas", "Selecionar ofertas viáveis no prazo", ["demanda"]),

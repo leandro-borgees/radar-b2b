@@ -4,6 +4,7 @@ import type { Channel, Purpose } from "./eligibility";
 
 export type Step = { day: number; channel: Channel; title: string; template: string };
 export const PURPOSE_LABEL: Record<Purpose, string> = {
+  post_sale: "Pesquisa pós-venda",
   prospecting: "Prospecção", inbound: "Atendimento de inbound", proposal: "Proposta", repurchase: "Recompra", partner: "Parceria",
 };
 export const REEVALUATION = "Reavaliação";

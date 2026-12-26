@@ -35,7 +35,10 @@ export function processFromForm(form: FormData, previous: ProcessSpec): unknown 
   return {
     ...Object.fromEntries(Object.keys(TEXTS).map((k) => [k, text(k)])),
     risk: text("risk"), autonomy: text("autonomy"), maxOpenRuns: number("maxOpenRuns") ?? 1,
-    trigger: { type: text("trigger"), everyHours: number("everyHours"), event: text("event") || undefined },
+    trigger: {
+      type: text("trigger"), everyHours: number("everyHours"), every: text("every") || undefined, time: text("time") || undefined,
+      weekday: number("weekday"), event: text("event") || undefined,
+    },
     delegation: Object.fromEntries(Object.keys(DELEGATION).map((k) => [k, form.get(k) === "on"])),
     steps,
   };

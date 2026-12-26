@@ -10,6 +10,10 @@ import {
   actionOptions, confirmStep, createProcess, installProcesses, known, listProcesses, listRuns, processMetrics,
   getProcess, publishVersion, saveBaseline, saveDraft, scheduleProcesses, setState, startProcess,
 } from "@/modules/processes/service";
+import { installCatalog, listSkills, publishVersion as publishSkill, submitVersion, testVersion } from "@/modules/skills/service";
+import { occurrence } from "@/modules/processes/contract";
+import { resolveInputs } from "@/modules/processes/inputs";
+import { processFromForm } from "@/modules/processes/form";
 import { anonymizeSubject } from "@/modules/privacy/service";
 import { asUser, freshDb, seedWorkspace } from "./db-harness";
 import { pgClient } from "./pg-client";
@@ -45,7 +49,7 @@ async function drain() {
 const s = (key: string, type: Step["type"], action = "", dependsOn: string[] = [], extra: Partial<Step> = {}): Step =>
   ({ key, title: `Etapa ${key}`, type, action, dependsOn, input: {}, optional: false, ...extra });
 const spec = (over: Partial<ProcessSpec> = {}): ProcessSpec => specSchema.parse({
-  ...PROCESS_CATALOG[0].spec, name: "Processo de teste", autonomy: "approval",
+  ...PROCESS_CATALOG[0].spec, name: "Processo de teste", autonomy: "approval", trigger: { type: "manual" },
   delegation: { recurring: true, documented: true, computer: true, detectable: true, commitment: true },
   steps: [
     s("a", "agent", "quality:quality.check"),
@@ -93,6 +97,14 @@ describe("contrato", () => {
   it("o inventário inteiro é válido, entra desligado e não duplica", async () => {
     expect(await installProcesses(db, B.ws, B.user)).toBe(PROCESS_CATALOG.length);
     expect(await installProcesses(db, B.ws, B.user)).toBe(0);
+    // Os processos com Skill só publicam com a Skill publicada.
+    await installCatalog(db, B.ws, B.user);
+    for (const skill of (await listSkills(db, B.ws)).filter((x) => ["briefing-diretor", "analise-funil"].includes(x.slug))) {
+      await testVersion(db, B.ws, skill.latest.id);
+      await submitVersion(db, B.ws, skill.latest.id);
+      await asUser(pg, B.user, () => pg.query("select public.decide_approval(id, true, content_hash) from approvals where subject = $1 and status = 'pending'", [skill.latest.id]));
+      await publishSkill(db, B.ws, skill.latest.id, B.user);
+    }
     const k = await known(db, B.ws);
     for (const p of await listProcesses(db, B.ws)) {
       expect(p.state).toBe("off");
@@ -312,5 +324,87 @@ describe("privacidade", () => {
     const { live } = await getProcess(db, A.ws, id);
     expect(live!.content.handoff).not.toContain("Joaquina");
     expect(live!.content_hash).toMatch(/^anonimizado:/);
+  });
+});
+
+describe("agenda diária e semanal, eventos novos e entradas automáticas", () => {
+  const daily = { type: "schedule" as const, every: "daily" as const, time: "08:00" };
+
+  it("calcula a hora no fuso de São Paulo, inclusive na virada do dia em UTC", () => {
+    // 01:30 UTC ainda é 22:30 do dia anterior em São Paulo.
+    const o = occurrence({ every: "daily", time: "08:00" }, new Date("2026-11-10T01:30:00Z"));
+    expect(o).toMatchObject({ slot: "diario:2026-11-09", last: new Date("2026-11-09T11:00:00Z"), next: new Date("2026-11-10T11:00:00Z") });
+    // 2026-11-09 é uma segunda.
+    expect(occurrence({ every: "weekly", weekday: 1, time: "09:00" }, new Date("2026-11-12T15:00:00Z")))
+      .toMatchObject({ slot: "semanal:2026-11-09", next: new Date("2026-11-16T12:00:00Z") });
+  });
+
+  it("recusa agenda sem hora e semanal sem dia; o formulário preserva a agenda", async () => {
+    const k = await known(db, A.ws);
+    expect(() => validateSpec(spec({ trigger: { type: "schedule", every: "daily" } }), k)).toThrow(/hora/);
+    expect(() => validateSpec(spec({ trigger: { type: "schedule", every: "weekly", time: "08:00" } }), k)).toThrow(/dia da semana/);
+    const form = new FormData();
+    for (const [key, value] of [["trigger", "schedule"], ["every", "weekly"], ["time", "07:15"], ["weekday", "0"]]) form.set(key, value);
+    expect(processFromForm(form, spec())).toMatchObject({ trigger: { every: "weekly", time: "07:15", weekday: 0 } });
+  });
+
+  it("dispara só depois da hora, uma vez por dia, mesmo publicando de novo; pausa e interrupção seguram", async () => {
+    await pg.query("delete from processes where workspace_id = $1", [A.ws]);
+    const value = spec({ autonomy: "suggest", trigger: daily, maxOpenRuns: 5, steps: [s("a", "human")] });
+    const id = await publish(A, value);
+    // Ligado em 09/11 às 10h de São Paulo: a hora daquele dia já passou.
+    await pg.query("update processes set activated_at = '2026-11-09T13:00:00Z' where id = $1", [id]);
+    const tick = async (when: string) => { await scheduleProcesses(db, new Date(when)); return (await listRuns(db, A.ws, id)).length; };
+    expect(await tick("2026-11-09T14:00:00Z")).toBe(0);
+    expect(await tick("2026-11-10T10:59:00Z")).toBe(0);
+    expect(await tick("2026-11-10T11:01:00Z")).toBe(1);
+    expect(await tick("2026-11-10T11:02:00Z")).toBe(1);
+    await saveDraft(db, A.ws, id, { ...value, trigger: { ...daily, time: "09:00" } }, A.user);
+    await publishVersion(db, A.ws, (await getProcess(db, A.ws, id)).latest.id, A.user);
+    await pg.query("update processes set activated_at = '2026-11-09T13:00:00Z' where id = $1", [id]);
+    expect(await tick("2026-11-10T12:30:00Z")).toBe(1);
+    await setState(db, A.ws, id, "paused");
+    expect(await tick("2026-11-11T12:30:00Z")).toBe(1);
+    await setState(db, A.ws, id, "active");
+    await pg.query("insert into radar_settings (workspace_id, automations_paused) values ($1, true) on conflict (workspace_id) do update set automations_paused = true", [A.ws]);
+    expect(await tick("2026-11-11T12:31:00Z")).toBe(1);
+    await pg.query("update radar_settings set automations_paused = false where workspace_id = $1", [A.ws]);
+    expect(await tick("2026-11-11T12:32:00Z")).toBe(2);
+    await setState(db, A.ws, id, "off");
+  });
+
+  it("com parada de emergência total, o processo só faz registro interno", async () => {
+    const id = await publish(A, spec({ autonomy: "suggest", trigger: daily, steps: [s("a", "human")] }));
+    await pg.query("insert into emergency_stops (workspace_id, channels) values ($1, '{all}')", [A.ws]);
+    await pg.query("update processes set activated_at = '2026-11-01T00:00:00Z' where id = $1", [id]);
+    await scheduleProcesses(db, new Date("2026-11-12T12:00:00Z"));
+    await drain();
+    const [run] = await listRuns(db, A.ws, id);
+    // A etapa espera uma pessoa; nenhum envio foi criado.
+    expect(run.status).toBe("waiting");
+    expect(await rows("select 1 from outreach_messages where workspace_id = $1", [A.ws])).toHaveLength(0);
+    await pg.query("delete from emergency_stops where workspace_id = $1", [A.ws]);
+    await setState(db, A.ws, id, "off");
+  });
+
+  it("evento novo usa a data em que aconteceu e não repete o que veio antes de ligar", async () => {
+    const id = await publish(A, spec({ autonomy: "suggest", trigger: { type: "event", event: "pedido.ganho" }, maxOpenRuns: 5, steps: [s("a", "human")] }));
+    const stage = (await rows<{ id: string }>("insert into funnel_stages (workspace_id, name, position, kind) values ($1,'Fechada',9,'won') returning id", [A.ws]))[0].id;
+    const add = (won: string) => pg.query("insert into opportunities (workspace_id, stage_id, title, signal_reason, won_at) values ($1,$2,'P','teste',$3)", [A.ws, stage, won]);
+    await add("2020-01-01T00:00:00Z");
+    await add(new Date(Date.now() + 1000).toISOString());
+    await scheduleProcesses(db);
+    await scheduleProcesses(db);
+    const runs = await listRuns(db, A.ws, id);
+    expect(runs).toHaveLength(1);
+    await setState(db, A.ws, id, "off");
+  });
+
+  it("preenche a entrada da Skill com contagens reais e recusa marcador desconhecido", async () => {
+    const values = await resolveInputs(db, A.ws, { indicadores: "{{indicadores}}", etapas: "{{funil}}", livre: "texto" });
+    expect(values.livre).toBe("texto");
+    expect(values.indicadores).toMatch(/oportunidades em andamento/);
+    expect(values.etapas).toContainEqual(expect.stringMatching(/^Fechada: 2$/));
+    await expect(resolveInputs(db, A.ws, { x: "{{margem}}" })).rejects.toThrow(/desconhecida/);
   });
 });

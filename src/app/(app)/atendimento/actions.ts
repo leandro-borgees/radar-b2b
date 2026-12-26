@@ -99,13 +99,14 @@ export async function quoteDraft(f: FormData) {
   const { supabase, workspace } = await requireContext(COMMERCIAL);
   const id = text(f, "id");
   const path = `/atendimento/${id}`;
-  let quoteId: string;
+  let quoteId: string, stock = "";
   try {
     const result = await createQuoteDraft(supabase, workspace.id, {
       opportunityId: id, billedBy: text(f, "billed_by"), productIds: f.getAll("product").map(String),
       timezone: workspace.timezone, rules: workspace.commercial_rules,
     });
     quoteId = result.quoteId;
+    if (result.warnings?.length) stock = ` ATENÇÃO: ${result.warnings.join("; ")}.`;
     if (result.created) {
       await supabase.from("activities").insert({ workspace_id: workspace.id, opportunity_id: id, kind: "attendance", body: "Rascunho de cotação criado pelo atendimento, pendente de revisão." });
       try {
@@ -117,7 +118,7 @@ export async function quoteDraft(f: FormData) {
   } catch (e) {
     return fail(path, message(e));
   }
-  done(`/cotacoes/${quoteId}`, "Rascunho aberto. Revise preços, frete e prazo antes de publicar.");
+  done(`/cotacoes/${quoteId}`, `Rascunho aberto. Revise preços, frete e prazo antes de publicar.${stock}`);
 }
 
 export async function openLead(f: FormData) {

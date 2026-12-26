@@ -6,7 +6,8 @@ import { requireContext } from "@/lib/auth";
 import { COMMERCIAL } from "@/lib/roles";
 import { adminClient } from "@/lib/supabase/admin";
 import { APPROVAL_KIND } from "@/modules/processes/agent";
-import { AUTONOMY, delegability, EVENTS, OPERATORS, RUN_STATUS, STEP_TYPE, suggestions, TRIGGER_TYPE } from "@/modules/processes/contract";
+import { AUTONOMY, delegability, EVENTS, EVERY, OPERATORS, RUN_STATUS, STEP_TYPE, suggestions, TRIGGER_TYPE, WEEKDAYS } from "@/modules/processes/contract";
+import { COMPUTED } from "@/modules/processes/inputs";
 import { DELEGATION, RISK, TEXTS } from "@/modules/processes/form";
 import { actionOptions, getProcess, listRuns, processMetrics } from "@/modules/processes/service";
 import { listSkills } from "@/modules/skills/service";
@@ -159,6 +160,9 @@ export default async function Page({ params, searchParams }: { params: Promise<{
                 <Field label="Risco"><select className={inputCls} name="risk" defaultValue={spec.risk}>{options(RISK)}</select></Field>
                 <Field label="Autonomia"><select className={inputCls} name="autonomy" defaultValue={spec.autonomy}>{options(AUTONOMY)}</select></Field>
                 <Field label="Gatilho"><select className={inputCls} name="trigger" defaultValue={spec.trigger.type}>{options(TRIGGER_TYPE)}</select></Field>
+                <Field label="Agenda: repetição"><select className={inputCls} name="every" defaultValue={spec.trigger.every ?? ""}><option value="">Por intervalo de horas</option>{options(EVERY)}</select></Field>
+                <Field label="Agenda: hora (São Paulo)"><input className={inputCls} type="time" name="time" defaultValue={spec.trigger.time ?? ""} /></Field>
+                <Field label="Agenda semanal: dia"><select className={inputCls} name="weekday" defaultValue={spec.trigger.weekday ?? ""}><option value="">Nenhum</option>{WEEKDAYS.map((d, i) => <option key={d} value={i}>{d}</option>)}</select></Field>
                 <Field label="Agenda: a cada quantas horas"><input className={inputCls} type="number" min={1} max={720} name="everyHours" defaultValue={spec.trigger.everyHours ?? ""} /></Field>
                 <Field label="Evento"><select className={inputCls} name="event" defaultValue={spec.trigger.event ?? ""}><option value="">Nenhum</option>{options(EVENTS)}</select></Field>
                 <Field label="Execuções abertas ao mesmo tempo"><input className={inputCls} type="number" min={1} max={5} name="maxOpenRuns" defaultValue={spec.maxOpenRuns} /></Field>
@@ -169,6 +173,7 @@ export default async function Page({ params, searchParams }: { params: Promise<{
                 ))}
               </fieldset>
               <p className="text-sm text-stone-600">Etapas: deixe o identificador em branco para remover. Etapas sem dependência entre si rodam em paralelo.</p>
+              <p className="text-sm text-stone-600">Na entrada da Skill, o Radar preenche na hora de rodar: {Object.entries(COMPUTED).map(([k, v]) => `{{${k}}} = ${v}`).join("; ")}.</p>
               {rows.map((s, i) => (
                 <fieldset key={s?.key ?? `nova-${i}`} className="grid gap-2 rounded-md border border-stone-200 p-3 sm:grid-cols-3">
                   <legend className="text-sm font-medium">{s ? `Etapa ${i + 1}` : "Nova etapa"}</legend>

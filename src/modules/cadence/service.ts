@@ -73,6 +73,14 @@ export async function missingProof(db: SupabaseClient, ws: string, purpose: Purp
       .in("quote_id", quotes.map((q) => q.id)).in("status", ["published", "approved", "changes_requested"]).limit(1)) as unknown[]).length;
     return published ? null : "Não há proposta publicada nesta oportunidade.";
   }
+  if (purpose === "post_sale") {
+    const quotes = must(await db.from("quotes").select("id").eq("workspace_id", ws).eq("opportunity_id", ctx.opp.id)) as { id: string }[];
+    const versions = quotes.length ? must(await db.from("quote_versions").select("id").eq("workspace_id", ws)
+      .in("quote_id", quotes.map((q) => q.id))) as { id: string }[] : [];
+    const delivered = versions.length && (must(await db.from("production_orders").select("id").eq("workspace_id", ws)
+      .in("quote_version_id", versions.map((v) => v.id)).eq("status", "delivered").limit(1)) as unknown[]).length;
+    return delivered ? null : "Não há pedido entregue nesta oportunidade.";
+  }
   if (purpose === "repurchase") {
     const company = ctx.opp.company_id;
     if (company) {
@@ -304,7 +312,7 @@ export async function draftBlock(db: SupabaseClient, ws: string, m: Draft, sendi
   const no = (block: string) => ({ block, contact: null, purpose: null });
   const ctx = await loadContext(db, ws, m.opportunity_id, m.contact_id);
   if (m.contact_id && !ctx.contacts.some((c) => c.id === m.contact_id)) return no("Contato não pertence a esta oportunidade.");
-  if (ctx.stage.kind === "lost" || (ctx.stage.kind === "won" && m.context?.purpose !== "repurchase")) return no("Oportunidade já encerrada.");
+  if (ctx.stage.kind === "lost" || (ctx.stage.kind === "won" && !["repurchase", "post_sale"].includes(m.context?.purpose ?? ""))) return no("Oportunidade já encerrada.");
   const purpose = m.context?.purpose ?? "prospecting";
   if (m.enrollment_id) {
     const e = must(await db.from("cadence_enrollments").select("id,cadence_id,opportunity_id,contact_id,step,status,next_at,started_at")
@@ -324,7 +332,7 @@ export async function draftBlock(db: SupabaseClient, ws: string, m: Draft, sendi
     if (sending.provider && !sending.provider.allowsCold) {
       // O propósito vem da cadência escolhida: confere o fato, não o rótulo.
       const related = purpose === "inbound" ? ctx.inbound
-        : (purpose === "proposal" || purpose === "repurchase") && !(await missingProof(db, ws, purpose, ctx));
+        : (purpose === "proposal" || purpose === "repurchase" || purpose === "post_sale") && !(await missingProof(db, ws, purpose, ctx));
       if (!related) return no("O provedor proíbe e-mail sem relação prévia: use o seu próprio e-mail e registre como feito.");
     }
   }

@@ -196,6 +196,8 @@ export type CatalogProduct = {
   id: string; name: string; category_id: string | null; description: string | null; min_quantity: number;
   /** Prazo cadastrado em dias corridos; ausente = não informado. */
   lead_days?: number | null;
+  /** Migração 0043: embalagem e serviço entram em kits, mas nunca são sugeridos como brinde. */
+  kind?: "product" | "packaging" | "service";
   /** Faixas de preço de venda. Custo e margem nunca são carregados. */
   price_tiers: { min_quantity: number; unit_price_cents: number }[];
 };
@@ -221,7 +223,7 @@ export function recommend(catalog: CatalogProduct[], kits: Kit[], f: Fields, tex
   const said = words(`${f.product?.value ?? ""} ${f.occasion?.value ?? ""} ${text}`);
   const wanted = plain(f.product?.value ?? "");
   const exact = catalog.find((p) => wanted && plain(p.name) === wanted);
-  const scored = catalog.map((p) => ({
+  const scored = catalog.filter((p) => (p.kind ?? "product") === "product").map((p) => ({
     p, score: (p === exact ? 100 : 0) + (exact?.category_id && p.category_id === exact.category_id ? 5 : 0)
       + [...words(p.name)].filter((w) => said.has(w)).length * 3 + [...words(p.description ?? "")].filter((w) => said.has(w)).length,
   })).filter((x) => x.score >= 3).sort((a, b) => b.score - a.score || a.p.name.localeCompare(b.p.name)).map((x) => x.p);

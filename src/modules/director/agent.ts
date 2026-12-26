@@ -4,7 +4,7 @@ import { createTask } from "@/modules/agents/runtime";
 import type { AgentContext, AgentHandler } from "@/modules/agents/types";
 import { generateBriefing } from "./briefing";
 import { parseBriefing } from "./config";
-import { weeklyReview } from "./review";
+import { monthlyClose, weeklyReview } from "./review";
 
 const zone = (ctx: AgentContext) => parseBriefing(ctx.settings?.channels, ctx.workspace.timezone).timezone;
 /** O ciclo já roda por agenda própria ou já houve um nas últimas 24 h: não duplicar coleta nem custo de IA. */
@@ -43,6 +43,14 @@ export const agents: AgentHandler[] = [
       const review = await ctx.tool("plan.save", () => weeklyReview(ctx.db, ctx.workspaceId));
       if (!review) return { summary: "Revisão não gravada.", needsHuman: MISSING };
       return { summary: `Revisão da semana de ${review.from} pronta.`, output: { week: review.from } };
+    },
+  },
+  {
+    agent: "director", kind: "director.close", title: "Fechamento mensal do diretor",
+    async run(ctx) {
+      const close = await ctx.tool("plan.save", () => monthlyClose(ctx.db, ctx.workspaceId));
+      if (!close) return { summary: "Fechamento não gravado.", needsHuman: "aplicar a migração 0044 no banco para guardar o fechamento mensal." };
+      return { summary: `Fechamento de ${close.from.slice(0, 7)} pronto.`, output: { month: close.from.slice(0, 7) } };
     },
   },
 ];

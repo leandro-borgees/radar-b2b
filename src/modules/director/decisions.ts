@@ -6,8 +6,9 @@ import { zonedToIso } from "@/modules/crm/util";
 import { isOrder } from "@/modules/reports/metrics";
 import { loadOpportunities, loadSales } from "@/modules/reports/sales";
 import { listSkills, requestRun } from "@/modules/skills/service";
+import { COMMERCIAL } from "@/lib/roles";
 
-export type Action = "approve" | "return" | "reject" | "take_over" | "pause" | "resume";
+export type Action = "approve" | "return" | "reject" | "take_over" | "delegate" | "pause" | "resume";
 export const STATUS_LABEL: Record<string, string> = {
   suggested: "Sugerida", approved: "Aprovada", returned: "Devolvida", rejected: "Rejeitada", taken_over: "Assumida", paused: "Pausada",
 };
@@ -16,11 +17,15 @@ const RULES: Record<Action, { from: string[]; to: string }> = {
   return: { from: ["suggested", "approved", "taken_over"], to: "returned" },
   reject: { from: ["suggested", "approved", "returned", "paused"], to: "rejected" },
   take_over: { from: ["suggested", "approved", "returned"], to: "taken_over" },
+  // Delegar é assumir em nome de outra pessoa: a tarefa fica com ela.
+  delegate: { from: ["suggested", "approved", "returned", "taken_over"], to: "taken_over" },
   pause: { from: ["suggested", "approved", "returned"], to: "paused" },
   resume: { from: ["paused"], to: "suggested" },
 };
 /** Aviso sobre outra tela (aprovação, anúncio, conexão): aprovar aqui não resolveria o original. */
-export const canApprove = (key: string) => !/^(approval|ad|connection):/.test(key);
+export const canApprove = (key: string) => !/^(approval|ad|connection|feedback|quality):/.test(key);
+/** Feedback já tem tarefa e responsável na própria página: aqui sairia outra em dobro. */
+export const canAssign = (key: string) => !key.startsWith("feedback:");
 
 type Row = { id: string; key: string; title: string; next_action: string; status: string; round: number; opportunity_id: string | null;
   agent_task_id: string | null; crm_task_id: string | null; skill_task_id: string | null; reasons: { factor: string; reason: string }[] };
@@ -54,7 +59,7 @@ async function runSkill(db: SupabaseClient, ws: string, item: Row, userId: strin
       const settings = must(await db.from("radar_settings").select("icp").eq("workspace_id", ws).maybeSingle()) as { icp: string | null } | null;
       if (settings?.icp) {
         return (await requestRun(db, ws, live.get("analisar-oportunidade")!.id,
-          { oportunidade: `${item.title}. ${item.reasons.map((r) => r.reason).join(". ")}`, perfil_ideal: settings.icp }, { userId, dryRun: false })).id;
+          { oportunidade: `${item.title}. ${item.reasons.filter((r) => r.factor !== "margem").map((r) => r.reason).join(". ")}`, perfil_ideal: settings.icp }, { userId, dryRun: false })).id;
       }
     }
   } catch (e) {
@@ -64,14 +69,21 @@ async function runSkill(db: SupabaseClient, ws: string, item: Row, userId: strin
 }
 
 /** false = o item mudou de situação, é de outra operação ou a ação não vale. A troca condicional evita efeito em dobro. */
-export async function decideItem(db: SupabaseClient, ws: string, id: string, action: Action, userId: string, note: string) {
+export async function decideItem(db: SupabaseClient, ws: string, id: string, action: Action, userId: string, note: string, assignee?: string) {
   const rule = RULES[action];
   const reason = note.trim().slice(0, 500);
   if ((action === "return" || action === "reject") && !reason) return false;
   const item = must(await db.from("director_items")
     .select("id,key,title,next_action,status,round,opportunity_id,agent_task_id,crm_task_id,skill_task_id,reasons")
     .eq("workspace_id", ws).eq("id", id).maybeSingle()) as Row | null;
-  if (!item || !rule.from.includes(item.status) || (action === "approve" && !canApprove(item.key))) return false;
+  if (!item || !rule.from.includes(item.status) || (action === "approve" && !canApprove(item.key))
+    || ((action === "take_over" || action === "delegate") && !canAssign(item.key))) return false;
+  if (action === "delegate") {
+    if (!assignee) return false;
+    const member = must(await db.from("memberships").select("role").eq("workspace_id", ws).eq("user_id", assignee)
+      .is("revoked_at", null).maybeSingle()) as { role: (typeof COMMERCIAL)[number] } | null;
+    if (!member || !COMMERCIAL.includes(member.role)) return false;
+  }
   const won = must(await db.from("director_items").update({
     status: rule.to, note: reason || null, decided_by: userId, decided_at: new Date().toISOString(),
     ...(action === "return" ? { round: item.round + 1 } : {}),
@@ -103,9 +115,9 @@ export async function decideItem(db: SupabaseClient, ws: string, id: string, act
         else await openTask(null);
       }
     }
-    if (action === "take_over") {
+    if (action === "take_over" || action === "delegate") {
       for (const task of [item.agent_task_id, item.skill_task_id]) if (task) await cancelTask(db, ws, task);
-      await openTask(userId);
+      await openTask(action === "delegate" ? assignee! : userId);
     }
     // Rejeitar, pausar ou devolver tira da fila o que ainda está aberto.
     if (action === "reject" || action === "pause" || action === "return") {

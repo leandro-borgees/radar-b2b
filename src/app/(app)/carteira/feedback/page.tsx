@@ -5,7 +5,7 @@ import { date, today } from "@/lib/format";
 import { UNAVAILABLE } from "@/modules/marketing/brand";
 import { CATEGORIES, SENTIMENT, SOURCES, STATUS, URGENCY } from "@/modules/reputation/rules";
 import { loadInbox, patterns } from "@/modules/reputation/service";
-import { addAction, importAction } from "./actions";
+import { addAction, importAction, surveyAction } from "./actions";
 
 const ROLES = ["owner", "commercial_manager", "sales"] as const;
 
@@ -30,6 +30,10 @@ export default async function Inbox({ searchParams }: { searchParams: Promise<{ 
               Repetições em 90 dias (causa possível, a apurar): {alerts.map((a) => `${CATEGORIES[a.category]} (${a.count})`).join(", ")}.
             </p>
           )}
+          <form action={surveyAction} className="mb-4 flex flex-wrap items-center gap-2 text-sm">
+            <button className={ghostCls}>Preparar pesquisas pós-venda</button>
+            <span>Cria rascunhos para pedidos entregues. O envio é feito por uma pessoa em <Link className="underline" href="/cadencias">Cadências</Link>; registre a resposta aqui como &quot;{SOURCES.own_survey}&quot;.</span>
+          </form>
           <div className="grid gap-4 md:grid-cols-2">
             <Card title="Registrar">
               <form action={addAction} className="grid gap-3">

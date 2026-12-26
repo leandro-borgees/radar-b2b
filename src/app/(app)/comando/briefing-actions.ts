@@ -7,18 +7,18 @@ import { adminClient } from "@/lib/supabase/admin";
 import { generateBriefing } from "@/modules/director/briefing";
 import { briefingSchema, validZone } from "@/modules/director/config";
 import { decideItem } from "@/modules/director/decisions";
-import { weeklyReview } from "@/modules/director/review";
+import { monthlyClose, weeklyReview } from "@/modules/director/review";
 
 const MANAGERS = ["owner", "commercial_manager"] as const;
 const PATH = "/comando";
 const MISSING = "Não foi possível gravar. Confira se a migração 0032 foi aplicada.";
 
-async function generate(run: (ws: string) => Promise<unknown>, ok: string) {
+async function generate(run: (ws: string) => Promise<unknown>, ok: string, missing = MISSING) {
   const { workspace } = await requireContext([...MANAGERS]);
   let saved = false;
   try { saved = Boolean(await run(workspace.id)); }
   catch (e) { console.error(e); }
-  if (!saved) return fail(PATH, MISSING);
+  if (!saved) return fail(PATH, missing);
   revalidatePath(PATH);
   done(PATH, ok);
 }
@@ -31,15 +31,22 @@ export async function reviewNow() {
   await generate((ws) => weeklyReview(adminClient(), ws), "Revisão da semana passada gerada.");
 }
 
+export async function closeMonthNow() {
+  await generate((ws) => monthlyClose(adminClient(), ws), "Fechamento do mês anterior gerado.",
+    "Não foi possível gravar o fechamento. Confira se a migração 0044 foi aplicada.");
+}
+
 export async function decidePlanItem(form: FormData) {
   const { workspace, user } = await requireContext([...MANAGERS]);
-  const input = z.object({ id: z.uuid(), action: z.enum(["approve", "return", "reject", "take_over", "pause", "resume"]), note: z.string().max(500).default("") })
+  const input = z.object({ id: z.uuid(), action: z.enum(["approve", "return", "reject", "take_over", "delegate", "pause", "resume"]), note: z.string().max(500).default(""),
+    assignee: z.union([z.uuid(), z.literal("")]).optional() })
     .safeParse(Object.fromEntries(form));
   if (!input.success) return fail(PATH, "Pedido inválido.");
-  const { id, action, note } = input.data;
+  const { id, action, note, assignee } = input.data;
+  if (action === "delegate" && !assignee) return fail(PATH, "Escolha para quem delegar.");
   if ((action === "return" || action === "reject") && !note.trim()) return fail(PATH, "Escreva o motivo para devolver ou rejeitar.");
   let ok = false;
-  try { ok = await decideItem(adminClient(), workspace.id, id, action, user.id, note); }
+  try { ok = await decideItem(adminClient(), workspace.id, id, action, user.id, note, assignee || undefined); }
   catch (e) { console.error(e); }
   if (!ok) return fail(PATH, "Não foi possível: o item mudou de situação. Atualize a página.");
   revalidatePath(PATH);

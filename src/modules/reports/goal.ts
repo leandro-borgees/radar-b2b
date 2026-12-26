@@ -9,6 +9,7 @@ import { loadFacts } from "@/modules/learning/data";
 import { findBottlenecks, MIN_SAMPLE, reverseSimulate, wilson, type Fact } from "@/modules/learning/stats";
 import { isBusinessDay, type Calendar } from "@/modules/scoring/sla";
 import { addDays } from "@/modules/reactivation/queue";
+import { journeys, loadFunnelEvents, stageTimes, TRANSITIONS } from "./events";
 import { chunks, fetchAll } from "./fetch";
 import { localDay, stillWon, isOrder, type Opp } from "./metrics";
 import { loadOpportunities, loadSales, missingTable } from "./sales";
@@ -112,6 +113,16 @@ export async function goalStatus(db: SupabaseClient, workspaceId: string, now: D
     sample("Qualificado → proposta", facts.filter((f) => f.qualified), (f) => f.proposal),
     sample("Proposta → pedido", decided, (f) => f.won),
   ];
+  // Contato, resposta, cotação e negociação saem dos eventos registrados, nas mesmas janelas de entrada.
+  const events = await loadFunnelEvents(db, workspaceId, { from: yearAgo, to: today, timezone });
+  const paths = journeys(events).map((j) => ({ j, day: localDay(j.lead!, timezone) }));
+  for (const { stage, eligible, passed, needs } of TRANSITIONS) {
+    if (needs && !paths.some((p) => needs in p.j)) continue;
+    const base = paths.filter((p) => eligible(p.j));
+    const count = (list: typeof base): [number, number] => [list.filter((p) => passed(p.j)).length, list.length];
+    stages.push({ stage, recent: count(base.filter((p) => p.day >= recentFrom && p.day <= recentTo)),
+      baseline: count(base.filter((p) => p.day < recentFrom)) });
+  }
 
   const cancelled = opps.filter((o) => stillWon(o) && sales.get(o.id)?.cancelled && inMonth(o)).length;
   const withoutValue = orders.filter((o) => !sales.has(o.id)).length;
@@ -133,6 +144,7 @@ export async function goalStatus(db: SupabaseClient, workspaceId: string, now: D
     requiredPerDayCents: remaining ? Math.ceil(gapCents / remaining) : null,
     openProposals, rates, plan, scenarios,
     bottlenecks: findBottlenecks(stages), stageSamples: stages,
+    times: stageTimes(events, MIN_SAMPLE),
     dataQuality,
     orderList: orders.map((o) => ({ id: o.id, title: o.title, day: wonOn(o), netCents: sales.get(o.id)?.netCents ?? null })),
     excludedList: excluded.filter((o) => stillWon(o) && inMonth(o))
@@ -142,7 +154,7 @@ export async function goalStatus(db: SupabaseClient, workspaceId: string, now: D
 export type GoalStatus = Awaited<ReturnType<typeof goalStatus>>;
 
 /** Propostas publicadas ainda válidas de oportunidades sem desfecho; a versão mais recente de cada orçamento. */
-async function openPipeline(db: SupabaseClient, ws: string, today: string, excluded: Set<string>) {
+export async function openPipeline(db: SupabaseClient, ws: string, today: string, excluded: Set<string>) {
   const open = await fetchAll<{ quote_id: string; total_cents: number; version: number }>((a, b) => db.from("quote_versions")
     .select("quote_id,total_cents,version").eq("workspace_id", ws).eq("status", "published").gte("valid_until", today)
     .order("id").range(a, b));

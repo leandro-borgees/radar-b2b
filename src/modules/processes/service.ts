@@ -9,7 +9,8 @@ import { inputSchema } from "@/modules/skills/contract";
 import { listSkills } from "@/modules/skills/service";
 import { allowedActions, APPROVAL_KIND } from "./agent";
 import { PROCESS_CATALOG } from "./catalog";
-import { metrics, runStatus, specSchema, validateSpec, type Known, type ProcessSpec, type RunFacts } from "./contract";
+import { metrics, occurrence, runStatus, specSchema, validateSpec, type Known, type ProcessEvent, type ProcessSpec, type RunFacts } from "./contract";
+import { sampleInputs } from "./inputs";
 
 const must = <T>(r: { data: T; error: { message: string } | null }): T => {
   if (r.error) throw new Error(r.error.message);
@@ -39,7 +40,7 @@ export async function known(db: SupabaseClient, ws: string): Promise<Known> {
     skills.set(s.slug, {
       autonomy: content.autonomy,
       check: (input) => {
-        const r = inputSchema(content).safeParse(input);
+        const r = inputSchema(content).safeParse(sampleInputs(input as Record<string, string>));
         return r.success ? null : `entrada da Skill incompleta (${r.error.issues.slice(0, 2).map((i) => `${i.path.join(".") || "entrada"}: ${i.message}`).join("; ")}).`;
       },
     });
@@ -115,6 +116,10 @@ export async function publishVersion(db: SupabaseClient, ws: string, versionId: 
     if (live) await mark(live.id, { status: "published" });
     throw new Error(published.error.message);
   }
+  // Gatilho novo num processo ligado vale daqui em diante: não dispara sobre o que já tinha acontecido.
+  if (process.state !== "off" && live && stable(live.content.trigger) !== stable(v.content.trigger)) {
+    must(await db.from("processes").update({ activated_at: new Date().toISOString() }).eq("workspace_id", ws).eq("id", v.process_id));
+  }
   // Mudança material: o que foi aprovado para a versão anterior deixa de valer.
   await revokeApprovals(db, ws, v.process_id);
   must(await db.from("processes").update({ next_run_at: null }).eq("workspace_id", ws).eq("id", v.process_id));
@@ -136,17 +141,19 @@ async function revokeApprovals(db: SupabaseClient, ws: string, processId: string
 /** O que impede ligar. Agenda própria do agente rodando a mesma ação duplicaria o trabalho. */
 export async function activationProblem(db: SupabaseClient, ws: string, spec: ProcessSpec) {
   if (spec.autonomy === "off") return "A versão publicada está com autonomia desligada.";
-  if (spec.trigger.type !== "schedule") return null;
+  if (spec.trigger.type === "manual") return null;
   const configs = must(await db.from("agent_configs").select("agent,enabled,autonomy,schedule_hours").eq("workspace_id", ws)) as
     { agent: string; enabled: boolean; autonomy: string; schedule_hours: number | null }[];
-  for (const step of spec.steps.filter((s) => s.type === "agent")) {
-    const [agent, kind] = step.action.split(":");
+  const skills = spec.steps.some((s) => s.type === "skill") ? await listSkills(db, ws) : [];
+  for (const step of spec.steps.filter((s) => s.type === "agent" || s.type === "skill")) {
+    const [name, kind] = step.action.split(":");
+    const agent = step.type === "skill" ? skills.find((s) => s.slug === step.action)?.live?.content.agent : name;
     const first = HANDLERS.find((h) => h.agent === agent && h.standalone && h.kind !== "director.cycle");
     const cfg = configs.find((c) => c.agent === agent);
-    if (cfg?.enabled && cfg.schedule_hours && first?.kind === kind) {
+    if (spec.trigger.type === "schedule" && step.type === "agent" && cfg?.enabled && cfg.schedule_hours && first?.kind === kind) {
       return `O agente desta etapa ("${step.title}") já a executa pela própria agenda. Desligue a agenda do agente ou deixe o processo manual.`;
     }
-    if (!cfg?.enabled) return `Ligue o agente da etapa "${step.title}": na agenda, agente desligado não executa.`;
+    if (!cfg?.enabled) return `Ligue o agente da etapa "${step.title}": na agenda ou por evento, agente desligado não executa.`;
   }
   return null;
 }
@@ -311,7 +318,17 @@ export async function saveBaseline(db: SupabaseClient, ws: string, processId: st
   }).eq("workspace_id", ws).eq("id", processId));
 }
 
-const EVENT_TABLE = { "lead.novo": "opportunities", "sinal.novo": "signals" } as const;
+/** De onde sai cada evento. A coluna é a data em que ele aconteceu; vazia = não aconteceu. */
+const EVENT_SOURCE: Record<ProcessEvent, { table: string; column: string }> = {
+  "lead.novo": { table: "opportunities", column: "created_at" },
+  "sinal.novo": { table: "signals", column: "created_at" },
+  "lead.qualificado": { table: "opportunities", column: "qualified_at" },
+  "proposta.publicada": { table: "quote_versions", column: "published_at" },
+  "pedido.ganho": { table: "opportunities", column: "won_at" },
+  "reuniao.nova": { table: "meetings", column: "created_at" },
+};
+/** Os dois primeiros eventos guardam a chave antiga; os demais levam o nome (lead e pedido têm o mesmo id). */
+const eventSlot = (event: ProcessEvent, id: string) => (event === "lead.novo" || event === "sinal.novo" ? `evento:${id}` : `evento:${event}:${id}`);
 
 /** Gatilhos de agenda e de evento e retomada das aprovações decididas. Sem a migração 0034, não faz nada. */
 export async function scheduleProcesses(db: SupabaseClient, now = new Date()) {
@@ -331,7 +348,15 @@ export async function scheduleProcesses(db: SupabaseClient, now = new Date()) {
     try {
       const { live } = await getProcess(db, p.workspace_id, p.id);
       const trigger = live?.content.trigger;
-      if (trigger?.type === "schedule") {
+      if (trigger?.type === "schedule" && trigger.every) {
+        if (p.next_run_at && Date.parse(p.next_run_at) > now.getTime()) continue;
+        const due = occurrence({ every: trigger.every, time: trigger.time!, weekday: trigger.weekday }, now);
+        // Ligado depois da hora marcada: só começa na próxima.
+        if (p.activated_at && due.last.getTime() >= Date.parse(p.activated_at)) {
+          await startProcess(db, p.workspace_id, p.id, { trigger: "schedule", slot: due.slot });
+        }
+        must(await db.from("processes").update({ next_run_at: due.next.toISOString() }).eq("id", p.id));
+      } else if (trigger?.type === "schedule") {
         if (p.next_run_at && Date.parse(p.next_run_at) > now.getTime()) continue;
         const every = trigger.everyHours! * 3600_000;
         await startProcess(db, p.workspace_id, p.id, { trigger: "schedule", slot: `agenda:${Math.floor(now.getTime() / every)}` });
@@ -339,13 +364,17 @@ export async function scheduleProcesses(db: SupabaseClient, now = new Date()) {
       } else if (trigger?.type === "event" && p.activated_at) {
         // Do mais antigo para o mais novo, em páginas: com o teto de execuções cheio, nada se perde.
         for (let from = 0; from < 5000; from += 100) {
-          const events = must(await db.from(EVENT_TABLE[trigger.event!]).select("id").eq("workspace_id", p.workspace_id)
-            .gte("created_at", p.activated_at).order("created_at").order("id").range(from, from + 99)) as { id: string }[];
+          const event = trigger.event!, source = EVENT_SOURCE[event];
+          const found = await db.from(source.table).select("id").eq("workspace_id", p.workspace_id)
+            .gte(source.column, p.activated_at).order(source.column).order("id").range(from, from + 99);
+          if (found.error && missingTable(found.error.code)) break;
+          const events = must(found) as { id: string }[];
           if (!events.length) break;
+          const slots = events.map((e) => eventSlot(event, e.id));
           const seen = new Set((must(await db.from("process_runs").select("slot").eq("workspace_id", p.workspace_id)
-            .eq("process_id", p.id).in("slot", events.map((e) => `evento:${e.id}`))) as { slot: string }[]).map((r) => r.slot));
-          for (const e of events) {
-            if (!seen.has(`evento:${e.id}`)) await startProcess(db, p.workspace_id, p.id, { trigger: "event", slot: `evento:${e.id}` });
+            .eq("process_id", p.id).in("slot", slots)) as { slot: string }[]).map((r) => r.slot));
+          for (const slot of slots) {
+            if (!seen.has(slot)) await startProcess(db, p.workspace_id, p.id, { trigger: "event", slot });
           }
         }
       }

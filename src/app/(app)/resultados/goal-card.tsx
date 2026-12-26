@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { Badge, buttonCls, Card, Field, ghostCls, inputCls, Table } from "@/components/ui";
 import { brl, date } from "@/lib/format";
+import { MIN_SAMPLE } from "@/modules/learning/stats";
 import type { Assumption, GoalStatus } from "@/modules/reports/goal";
 import { EXCLUSION_REASON } from "@/modules/reports/sales";
 import { excludeOrder, includeOrder, saveGoal } from "./goal-actions";
@@ -50,8 +51,17 @@ export function GoalCard({ goal: g }: { goal: GoalStatus }) {
         : <p className="text-sm text-stone-600">Sem evidência suficiente para apontar gargalo.</p>}
       <p className="text-xs text-stone-600">
         Entradas de 15 a 104 dias atrás contra as anteriores. {g.stageSamples.map((s) =>
-          `${s.stage}: ${s.recent[0]}/${s.recent[1]} e ${s.baseline[0]}/${s.baseline[1]}`).join("; ")}.
+          `${s.stage}: ${s.recent[0]}/${s.recent[1]} e ${s.baseline[0]}/${s.baseline[1]}`
+          + (s.recent[1] < MIN_SAMPLE || s.baseline[1] < MIN_SAMPLE ? " (amostra insuficiente)" : "")).join("; ")}.
+        Contato e resposta só contam quando registrados.
       </p>
+
+      <h3 className="mt-4 text-sm font-medium">Tempo até cada etapa (entradas dos últimos 12 meses)</h3>
+      <ul className="text-sm">{g.times.map((t) => (
+        <li key={t.label}>{t.label}: {t.medianDays === null ? "sem registro" : `mediana de ${t.medianDays.toLocaleString("pt-BR")} dia(s), n=${t.n}`}
+          {t.insufficient && t.medianDays !== null && " (amostra insuficiente)"}
+          {t.inconsistent > 0 && `; ${t.inconsistent} com data anterior à entrada, fora da conta`}</li>
+      ))}</ul>
       {g.dataQuality.map((t) => <p key={t} className="mt-2 text-sm"><Badge tone="warn">dados</Badge> {t}</p>)}
 
       {editable && (

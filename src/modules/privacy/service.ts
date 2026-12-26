@@ -387,6 +387,8 @@ async function scrubMentions(db: SupabaseClient, ws: string, c: Contact, sharedP
   else if (!["42P01", "PGRST205"].includes(skills.error.code ?? "")) throw new Error(skills.error.message);
   await rewrite("agent_memory", "value");
   await rewrite("director_reports", "content");
+  // Cenários salvos (0045): o nome é digitado por pessoa.
+  if (await hasTable(db, "simulator_scenarios")) await rewrite("simulator_scenarios", "name");
   // Briefing e plano do diretor (0032). Sem as tabelas, não há o que apagar.
   const director = await db.from("director_items").select("id").limit(1);
   if (!director.error) {

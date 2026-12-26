@@ -109,6 +109,17 @@ export function kitOption(kit: Kit, products: CatalogProduct[], b: Briefing, lab
 
 export const isOption = (o: Option | Excluded): o is Option => "items" in o;
 
+/** Itens cuja soma passa do estoque INFORMADO. Estoque não informado não é falta; serviço não tem estoque. */
+export function stockWarnings(items: { product_id?: string | null; quantity: number }[], products: CatalogProduct[]): string[] {
+  const asked = new Map<string, number>();
+  for (const i of items) if (i.product_id) asked.set(i.product_id, (asked.get(i.product_id) ?? 0) + i.quantity);
+  return [...asked].flatMap(([id, quantity]) => {
+    const p = products.find((x) => x.id === id);
+    const stock = p && kindOf(p) !== "service" ? p.supply?.stock_quantity ?? null : null;
+    return stock !== null && quantity > stock ? [`${p!.name}: estoque insuficiente (${stock} un. informadas para ${quantity} no orçamento)`] : [];
+  });
+}
+
 /**
  * Alternativas reais por preço: a mais barata, a do meio e a mais cara entre os produtos viáveis da
  * mesma categoria (ou de todo o catálogo, sem produto escolhido). Com menos de três, mostra só as que há.

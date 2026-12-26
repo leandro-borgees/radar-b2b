@@ -112,6 +112,7 @@ const TABLES: Record<string, Spec & { as?: keyof Ctx; rows?: number }> = {
   landing_experiments: { ...spec([...C, "media"], [...M, "media"], (c, n) => ({ workspace_id: c.ws, page_id: c.landingPage, hypothesis: "hipótese de teste", version_a: c.landingVersion, version_b: c.landingVersionB, min_sample: 50, status: n === "seed" ? "running" : "stopped" })), as: "landingExperiment" },
   landing_events: spec([...C, "media"], NONE, (c, n) => ({ workspace_id: c.ws, page_id: c.landingPage, variant: "a", visitor: n, kind: "view" })),
   revenue_goals: spec([...M, "finance"], M, (c, n) => ({ workspace_id: c.ws, month: `${2000 + [...n].reduce((t, x) => t + x.charCodeAt(0), 0)}-01-01`, target_cents: 100 })),
+  simulator_scenarios: spec([...M, "finance"], M, (c, n) => ({ workspace_id: c.ws, name: `c-${n}`, kind: "goal", inputs: "{}" })),
   quote_product_links: spec([...C, "finance"], NONE, (c) => ({ workspace_id: c.ws, quote_id: c.quote, product_id: c.product })),
   revenue_exclusions: spec([...C, "media", "finance"], M, (c) => ({ workspace_id: c.ws, opportunity_id: c.opportunity, reason: "test" })),
 };

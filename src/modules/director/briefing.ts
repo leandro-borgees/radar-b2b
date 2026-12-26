@@ -12,7 +12,9 @@ import { chunks, fetchAll } from "@/modules/reports/fetch";
 import { missingTable } from "@/modules/reports/sales";
 import { parseBriefing } from "./config";
 import { scoreOpportunity, total, type Candidate } from "./score";
-import type { Review } from "./review";
+import type { MonthlyClose, Review } from "./review";
+import { patterns } from "@/modules/reputation/service";
+import { CATEGORIES, URGENCY, type Category } from "@/modules/reputation/rules";
 
 export type Freshness = { source: string; asOf: string | null; status: "ok" | "atrasado" | "sem dados" | "erro" | "indisponível"; note?: string };
 export type BriefingContent = {
@@ -33,6 +35,7 @@ export type BriefingContent = {
   /** Candidatas que não couberam na capacidade do dia. */
   omitted: number;
   review?: Review;
+  close?: MonthlyClose;
 };
 export type Stored = { period_start: string; content: BriefingContent; updated_at: string };
 
@@ -46,7 +49,9 @@ const must = <T>(r: { data: T; error: { message: string } | null }): T => {
   return r.data;
 };
 
-export async function loadBriefing(db: SupabaseClient, ws: string, kind: "daily" | "weekly" = "daily", period?: string) {
+export type BriefingKind = "daily" | "weekly" | "monthly";
+
+export async function loadBriefing(db: SupabaseClient, ws: string, kind: BriefingKind = "daily", period?: string) {
   let query = db.from("director_briefings").select("period_start,content,updated_at").eq("workspace_id", ws).eq("kind", kind);
   if (period) query = query.eq("period_start", period);
   const { data, error } = await query.order("period_start", { ascending: false }).limit(1);
@@ -57,30 +62,52 @@ export async function loadBriefing(db: SupabaseClient, ws: string, kind: "daily"
   return (data?.[0] ?? null) as Stored | null;
 }
 
-export async function saveBriefing(db: SupabaseClient, ws: string, kind: "daily" | "weekly", period: string, content: BriefingContent) {
+export async function saveBriefing(db: SupabaseClient, ws: string, kind: BriefingKind, period: string, content: BriefingContent) {
   const { error } = await db.from("director_briefings").upsert(
     { workspace_id: ws, kind, period_start: period, content, updated_at: content.generatedAt },
     { onConflict: "workspace_id,kind,period_start" });
-  if (error && !missingTable(error)) throw new Error(error.message);
+  // 23514: banco sem a migração 0044 ainda não aceita o fechamento mensal.
+  if (error && !missingTable(error) && !(kind === "monthly" && error.code === "23514")) throw new Error(error.message);
   return !error;
 }
 
-/** Valor líquido das propostas publicadas e ainda válidas, por oportunidade. */
+/**
+ * Valor das propostas publicadas e ainda válidas, por oportunidade, e a margem delas. A margem só existe quando
+ * todas têm custo registrado e sem pendência; senão é "não informada".
+ */
 async function openValue(db: SupabaseClient, ws: string, day: string, ids: string[]) {
-  const value = new Map<string, number>();
   const quotes: { id: string; opportunity_id: string }[] = [];
   for (const part of chunks(ids))
     quotes.push(...await fetchAll<{ id: string; opportunity_id: string }>((a, b) => db.from("quotes").select("id,opportunity_id")
       .eq("workspace_id", ws).in("opportunity_id", part).order("id").range(a, b)));
-  const latest = new Map<string, { version: number; cents: number }>();
+  const latest = new Map<string, { id: string; version: number; cents: number }>();
   for (const part of chunks(quotes.map((q) => q.id))) {
-    for (const v of await fetchAll<{ quote_id: string; version: number; total_cents: number }>((a, b) => db.from("quote_versions")
-      .select("quote_id,version,total_cents").eq("workspace_id", ws).eq("status", "published").gte("valid_until", day)
+    for (const v of await fetchAll<{ id: string; quote_id: string; version: number; total_cents: number }>((a, b) => db.from("quote_versions")
+      .select("id,quote_id,version,total_cents").eq("workspace_id", ws).eq("status", "published").gte("valid_until", day)
       .in("quote_id", part).order("id").range(a, b)))
-      if (v.version > (latest.get(v.quote_id)?.version ?? 0)) latest.set(v.quote_id, { version: v.version, cents: Number(v.total_cents) });
+      if (v.version > (latest.get(v.quote_id)?.version ?? 0)) latest.set(v.quote_id, { id: v.id, version: v.version, cents: Number(v.total_cents) });
   }
-  for (const q of quotes) if (latest.has(q.id)) value.set(q.opportunity_id, (value.get(q.opportunity_id) ?? 0) + latest.get(q.id)!.cents);
-  return value;
+  const costs = new Map<string, number>();
+  for (const part of chunks([...latest.values()].map((v) => v.id))) {
+    for (const c of await fetchAll<Record<string, unknown>>((a, b) => db.from("quote_version_costs").select("*")
+      .eq("workspace_id", ws).in("quote_version_id", part).order("quote_version_id").range(a, b))) {
+      const total = ["supply_cents", "engraving_cents", "other_direct_cents", "packaging_cents", "freight_cost_cents"]
+        .reduce((t, k) => t + Number(c[k] ?? 0), 0);
+      if (total > 0 && !(c.pending_costs as string[] | null)?.length) costs.set(String(c.quote_version_id), total);
+    }
+  }
+  const sums = new Map<string, { cents: number; cost: number | null }>();
+  for (const q of quotes) {
+    const v = latest.get(q.id);
+    if (!v) continue;
+    const prev = sums.get(q.opportunity_id) ?? { cents: 0, cost: 0 };
+    const cost = costs.get(v.id);
+    sums.set(q.opportunity_id, { cents: prev.cents + v.cents, cost: prev.cost === null || cost === undefined ? null : prev.cost + cost });
+  }
+  return new Map([...sums].map(([id, v]) => [id, {
+    cents: v.cents,
+    margin: v.cost === null || !v.cents ? null : { cents: v.cents - v.cost, bps: Math.round(((v.cents - v.cost) * 10_000) / v.cents) },
+  }]));
 }
 
 export async function buildBriefing(db: SupabaseClient, ws: string, now = new Date()) {
@@ -131,7 +158,8 @@ export async function buildBriefing(db: SupabaseClient, ws: string, now = new Da
     const items = (await loadCentral(db, space, now)).filter((i) => i.opp);
     const value = await openValue(db, ws, day, items.map((i) => i.opp!.id));
     for (const i of items) {
-      const c = scoreOpportunity(i, value.get(i.opp!.id) ?? 0, now);
+      const v = value.get(i.opp!.id);
+      const c = scoreOpportunity(i, v?.cents ?? 0, now, v?.margin ?? null);
       if (c) candidates.push(c);
     }
     return { asOf: read, status: "ok" };
@@ -224,9 +252,57 @@ export async function buildBriefing(db: SupabaseClient, ws: string, now = new Da
     return { asOf: read, status: "ok" };
   });
 
+  // Só categoria, urgência e canal: texto e autor não são copiados para o plano.
+  const absent = (e: { code?: string; message: string }) => {
+    if (!missingSeasonal(e)) throw new Error(e.message);
+    return { asOf: null, status: "sem dados" as const };
+  };
+  await section("Reputação", async () => {
+    const r = await db.from("feedback_items").select("id,category,urgency,due_at").eq("workspace_id", ws)
+      .in("status", ["new", "in_progress"]).in("sentiment", ["negative", "mixed"]).order("received_on", { ascending: false }).limit(100);
+    if (r.error) return absent(r.error);
+    const rows = r.data as { id: string; category: Category; urgency: keyof typeof URGENCY; due_at: string | null }[];
+    counts.negativeFeedback = rows.length;
+    if (rows.length) risks.push({ text: `${rows.length} feedback(s) negativo(s) ou misto(s) em aberto.`, href: "/carteira/feedback" });
+    for (const p of await patterns(db, ws, day))
+      risks.push({ text: `${p.count} relatos sobre "${CATEGORIES[p.category]}" em 90 dias (causa possível, a apurar).`, href: "/carteira/feedback" });
+    for (const f of rows) {
+      const late = !!f.due_at && new Date(f.due_at) < now;
+      candidates.push({
+        key: `feedback:${f.id}`, title: `Feedback negativo: ${CATEGORIES[f.category]} (urgência ${URGENCY[f.urgency].toLowerCase()})`,
+        href: `/carteira/feedback/${f.id}`, opportunityId: null, agentTaskId: null, dependency: null,
+        reasons: [{ factor: "reputação", points: { high: 45, medium: 30, low: 15 }[f.urgency], reason: "Reclamação em aberto (sentimento inferido por regras)" },
+          ...(late ? [{ factor: "urgência", points: 20, reason: "Prazo de resolução vencido" }] : [])],
+        nextAction: "Tratar e registrar a resolução",
+      });
+    }
+    return { asOf: read, status: "ok" };
+  });
+
+  await section("Fiscal de qualidade", async () => {
+    // Retida continua aparecendo até alguém revisar; o alerta vale por 7 dias.
+    const r = await db.from("quality_findings").select("id,channel").eq("workspace_id", ws).eq("status", "open").order("created_at").limit(200);
+    if (r.error) return absent(r.error);
+    const warned = await db.from("quality_findings").select("id").eq("workspace_id", ws).eq("status", "warned")
+      .gte("created_at", new Date(now.getTime() - 7 * 86_400_000).toISOString()).limit(200);
+    if (warned.error) return absent(warned.error);
+    const held = r.data as { id: string; channel: string }[];
+    counts.qualityHeld = held.length;
+    counts.qualityWarnings = warned.data.length;
+    if (held.length) risks.push({ text: `Fiscal de qualidade: ${held.length} mensagem(ns) retida(s) aguardando revisão.`, href: "/configuracoes/qualidade" });
+    if (warned.data.length) risks.push({ text: `Fiscal de qualidade: ${warned.data.length} mensagem(ns) com alerta nos últimos 7 dias.`, href: "/configuracoes/qualidade" });
+    for (const f of held) candidates.push({
+      key: `quality:${f.id}`, title: `Mensagem retida pelo fiscal de qualidade (${f.channel})`, href: "/configuracoes/qualidade",
+      opportunityId: null, agentTaskId: null, dependency: null,
+      reasons: [{ factor: "qualidade", points: 35, reason: "Mensagem parada até a revisão de uma pessoa" }], nextAction: "Revisar o achado",
+    });
+    return { asOf: read, status: "ok" };
+  });
+
   if (goal && (goal as NonNullable<BriefingContent["goal"]>).atRisk)
     risks.unshift({ text: "Pedidos fechados abaixo do esperado para o dia do mês.", href: "/resultados" });
-  limitations.push("Margem não entra na prioridade: considere-a ao conceder desconto.");
+  const noMargin = candidates.filter((c) => c.reasons.some((r) => r.factor === "margem" && r.reason.endsWith("não informada"))).length;
+  if (noMargin) limitations.push(`Margem não informada em ${noMargin} oportunidade(s) com proposta aberta: não pesa na prioridade delas.`);
 
   const rejected = await db.from("director_items").select("key").eq("workspace_id", ws).eq("status", "rejected")
     .gte("day", new Date(now.getTime() - REJECT_DAYS * 86_400_000).toISOString().slice(0, 10)).lt("day", day).limit(1000);

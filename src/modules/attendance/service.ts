@@ -8,7 +8,8 @@ import { createOpportunity, isProtected, upsertCompany, upsertContact } from "@/
 import { loadCatalog as loadCommercialCatalog } from "@/modules/kits/catalog";
 import { leadDays, tierPrice, tiersOf } from "@/modules/kits/rules";
 import { chunks, fetchAll } from "@/modules/reports/fetch";
-import { isOption, NO_EXTRAS, productOption, type Option } from "@/modules/sales/briefing";
+import { missingTable } from "@/modules/reports/sales";
+import { isOption, NO_EXTRAS, productOption, stockWarnings, type Option } from "@/modules/sales/briefing";
 import { addDays, forecastDays } from "@/modules/sales/pricing";
 import { loadEmailSettings } from "@/modules/cadence/settings";
 import { inboundSince, slaState, type SlaState } from "@/modules/scoring/sla";
@@ -90,9 +91,13 @@ export async function loadCatalog(db: SupabaseClient, ws: string, rules: Record<
     { product_id: string; price_tiers: unknown; supplier_lead_days: number | null; art_days: number | null; personalization_days: number | null }[];
   const kits = must(await db.from("kits").select("id,name,occasion,tier,items").eq("workspace_id", ws).eq("active", true).order("name").limit(200)) as Kit[];
   const byProduct = new Map(prices.map((p) => [p.product_id, p]));
+  const supplies = await db.from("product_supply").select("product_id,kind").eq("workspace_id", ws).limit(1000);
+  // Sem a migração 0043, tudo é produto.
+  if (supplies.error && !missingTable(supplies.error)) throw new Error(supplies.error.message);
+  const kinds = new Map(((supplies.data ?? []) as { product_id: string; kind: CatalogProduct["kind"] }[]).map((s) => [s.product_id, s.kind]));
   return { catalog: products.map((p) => {
     const c = byProduct.get(p.id);
-    return { ...p, price_tiers: tiersOf(c?.price_tiers), lead_days: c ? leadDays(c as never, rules) : null };
+    return { ...p, kind: kinds.get(p.id) ?? "product", price_tiers: tiersOf(c?.price_tiers), lead_days: c ? leadDays(c as never, rules) : null };
   }), kits };
 }
 
@@ -319,7 +324,7 @@ export function draftQuoteId(ws: string, opportunityId: string) {
  */
 export async function createQuoteDraft(db: SupabaseClient, ws: string, o: {
   opportunityId: string; billedBy: string; productIds: string[]; timezone: string; rules: Record<string, number>;
-}): Promise<{ quoteId: string; created: boolean }> {
+}): Promise<{ quoteId: string; created: boolean; warnings?: string[] }> {
   const opp = must(await db.from("opportunities").select("id,company_id").eq("workspace_id", ws).eq("id", o.opportunityId).maybeSingle()) as
     { id: string; company_id: string | null } | null;
   if (!opp) throw new Error("Oportunidade não encontrada.");
@@ -377,5 +382,11 @@ export async function createQuoteDraft(db: SupabaseClient, ws: string, o: {
       pending_costs: option.pending, fee_cents: option.feeCents, floor_bps: option.minMarginBps,
     }));
   }
-  return { quoteId: derived, created: true };
+  // O rascunho sai com o preço de faixa, mas a falta de estoque informado fica registrada e devolvida.
+  const warnings = stockWarnings(items, all);
+  if (warnings.length) {
+    must(await db.from("activities").insert({ workspace_id: ws, opportunity_id: opp.id, kind: "attendance",
+      body: `Atenção no rascunho de cotação: ${warnings.join("; ")}.` }));
+  }
+  return { quoteId: derived, created: true, warnings };
 }

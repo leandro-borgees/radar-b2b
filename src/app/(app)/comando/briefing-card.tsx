@@ -3,13 +3,15 @@ import Link from "next/link";
 import { MemoryContext } from "@/components/memory-context";
 import { Badge, buttonCls, Card, Empty, Field, ghostCls, inputCls } from "@/components/ui";
 import { brl, date, today } from "@/lib/format";
+import { COMMERCIAL, ROLE_LABEL, type Role } from "@/lib/roles";
+import { adminClient } from "@/lib/supabase/admin";
 import { memoryForOpportunities } from "@/modules/companies/memory-context";
 import { loadBriefing } from "@/modules/director/briefing";
 import { parseBriefing } from "@/modules/director/config";
-import { canApprove, outcomes, STATUS_LABEL, type Action } from "@/modules/director/decisions";
+import { canApprove, canAssign, outcomes, STATUS_LABEL, type Action } from "@/modules/director/decisions";
 import type { Reason } from "@/modules/director/score";
 import { missingTable } from "@/modules/reports/sales";
-import { decidePlanItem, generateNow, reviewNow, saveBriefingConfig } from "./briefing-actions";
+import { closeMonthNow, decidePlanItem, generateNow, reviewNow, saveBriefingConfig } from "./briefing-actions";
 
 type Item = { key: string; skill_task_id: string | null; id: string; day: string; title: string; href: string; score: number; reasons: Reason[]; next_action: string; dependency: string | null;
   status: string; note: string | null; opportunity_id: string | null; agent_task_id: string | null; crm_task_id: string | null };
@@ -17,6 +19,7 @@ const WEEKDAYS = ["Dom", "Seg", "Ter", "Qua", "Qui", "Sex", "Sáb"];
 const ACTIONS: [Action, string, string[]][] = [
   ["approve", "Aprovar", ["suggested", "returned"]],
   ["take_over", "Assumir", ["suggested", "approved", "returned"]],
+  ["delegate", "Delegar", ["suggested", "approved", "returned", "taken_over"]],
   ["pause", "Pausar", ["suggested", "approved", "returned"]],
   ["resume", "Retomar", ["paused"]],
   ["return", "Devolver", ["suggested", "approved", "taken_over"]],
@@ -27,7 +30,8 @@ const ACTIONS: [Action, string, string[]][] = [
 export async function BriefingCard({ db, workspaceId, channels, timeZone }:
   { db: SupabaseClient; workspaceId: string; channels: unknown; timeZone: string }) {
   const cfg = parseBriefing(channels, timeZone);
-  const [briefing, weekly] = await Promise.all([loadBriefing(db, workspaceId), loadBriefing(db, workspaceId, "weekly")]);
+  const [briefing, weekly, monthly] = await Promise.all([
+    loadBriefing(db, workspaceId), loadBriefing(db, workspaceId, "weekly"), loadBriefing(db, workspaceId, "monthly")]);
   let items: Item[] = [];
   if (briefing) {
     const r = await db.from("director_items")
@@ -40,6 +44,20 @@ export async function BriefingCard({ db, workspaceId, channels, timeZone }:
   // Lida na hora, fora do plano gravado; só as primeiras empresas, na ordem de prioridade.
   const memory = await memoryForOpportunities(db, workspaceId, items.flatMap((i) => i.opportunity_id ?? []), "director", today(timeZone));
   const c = briefing?.content;
+  const close = monthly?.content.close;
+  // Quem pode receber uma delegação.
+  const admin = adminClient();
+  const members = items.length ? (await admin.from("memberships").select("user_id,role").eq("workspace_id", workspaceId)
+    .is("revoked_at", null).in("role", COMMERCIAL)).data ?? [] : [];
+  const team = new Map(await Promise.all(members.map(async (m) => [m.user_id as string,
+    (await admin.auth.admin.getUserById(m.user_id)).data.user?.email ?? ROLE_LABEL[m.role as Role]] as const)));
+  const taskIds = items.flatMap((i) => (i.status === "taken_over" && i.crm_task_id) || []);
+  const assigned = new Map(taskIds.length ? ((await db.from("tasks").select("id,assignee_id").eq("workspace_id", workspaceId).in("id", taskIds)).data ?? [])
+    .map((t) => [t.id as string, t.assignee_id as string | null] as const) : []);
+  // Rascunho de mensagem pendente da oportunidade: editado onde sempre foi, em Cadências.
+  const oppIds = items.flatMap((i) => i.opportunity_id ?? []);
+  const drafts = new Set(oppIds.length ? ((await db.from("outreach_messages").select("opportunity_id").eq("workspace_id", workspaceId)
+    .eq("status", "draft").in("opportunity_id", oppIds)).data ?? []).map((m) => m.opportunity_id as string) : []);
   const review = weekly?.content.review;
 
   return (
@@ -64,19 +82,27 @@ export async function BriefingCard({ db, workspaceId, channels, timeZone }:
                 {items.map((i) => (
                   <li key={i.id} className="py-2">
                     <Link className="font-medium underline" href={i.href}>{i.title}</Link>{" "}
-                    <Badge>{STATUS_LABEL[i.status] ?? i.status}</Badge> {real.has(i.id) && <Badge tone="good">{real.get(i.id)}</Badge>}
+                    <Badge>{assigned.get(i.crm_task_id ?? "") ? `Com ${team.get(assigned.get(i.crm_task_id!)!) ?? "outra pessoa"}` : STATUS_LABEL[i.status] ?? i.status}</Badge> {real.has(i.id) && <Badge tone="good">{real.get(i.id)}</Badge>}
                     <p>Próxima ação: {i.next_action}</p>
                     {i.dependency && <p className="text-amber-900">{i.dependency}</p>}
                     <details>
                       <summary className="cursor-pointer text-stone-600">{i.score} pontos: por quê e decidir</summary>
                       <ul className="list-disc pl-5">{i.reasons.map((r) => <li key={r.reason}>+{r.points} {r.factor}: {r.reason}</li>)}</ul>
                       {i.note && <p>Observação: {i.note}</p>}
+                      {drafts.has(i.opportunity_id ?? "") && <p><Link className="underline" href={`/cadencias?opp=${i.opportunity_id}`}>Editar rascunho da mensagem</Link></p>}
                       <MemoryContext memory={memory.get(i.opportunity_id ?? "")} />
                       {i.skill_task_id && <p><Link className="underline" href={`/agentes/${i.skill_task_id}`}>Ver a sugestão da Skill</Link></p>}
                       <form action={decidePlanItem} className="mt-2 flex flex-wrap gap-2">
                         <input type="hidden" name="id" value={i.id} />
                         <input className={inputCls} name="note" maxLength={500} placeholder="Motivo (para devolver ou rejeitar)" aria-label="Motivo" />
-                        {ACTIONS.filter(([action, , from]) => from.includes(i.status) && (action !== "approve" || canApprove(i.key))).map(([action, label]) =>
+                        {canAssign(i.key) && (
+                          <select className={inputCls} name="assignee" defaultValue="" aria-label="Delegar para">
+                            <option value="">Delegar para…</option>
+                            {[...team].map(([id, label]) => <option key={id} value={id}>{label}</option>)}
+                          </select>
+                        )}
+                        {ACTIONS.filter(([action, , from]) => from.includes(i.status) && (action !== "approve" || canApprove(i.key))
+                          && ((action !== "take_over" && action !== "delegate") || canAssign(i.key))).map(([action, label]) =>
                           <button key={action} className={ghostCls} name="action" value={action}>{label}</button>)}
                       </form>
                     </details>
@@ -105,11 +131,32 @@ export async function BriefingCard({ db, workspaceId, channels, timeZone }:
             <p>Plano: {review.items.planned} ação(ões), {review.items.approved} aprovada(s) ou assumida(s), {review.items.rejected} rejeitada(s), {review.items.done} com efeito confirmado, {review.items.won} com pedido.</p>
             {!!review.byOrigin.length && <ul className="list-disc pl-5">{review.byOrigin.map((o) => <li key={o.label}>{o.label}: {brl(o.cents)} ({o.orders})</li>)}</ul>}
             {!!review.bottlenecks.length && <p>Gargalos: {review.bottlenecks.join(", ")}.</p>}
+            <p className="font-medium">Sugestões e experimentos</p>
+            {review.suggestions?.length ? <ul className="list-disc pl-5">{review.suggestions.map((s) => <li key={s.text}><Link className="underline" href={s.href}>{s.text}</Link></li>)}</ul>
+              : <p>Sem dados suficientes para sugerir.</p>}
+            {!!review.experiments?.length && <ul className="list-disc pl-5">{review.experiments.map((e) =>
+              <li key={e.name}><Link className="underline" href="/resultados/experimentos">Em andamento: {e.name}</Link> (hipótese: {e.hypothesis}). {e.measure ?? "sem dados suficientes"}</li>)}</ul>}
+          </details>
+        )}
+        {close && (
+          <details>
+            <summary className="cursor-pointer font-medium">Fechamento de {close.from.slice(5, 7)}/{close.from.slice(0, 4)}</summary>
+            <p>
+              Realizado: {brl(close.actualCents)} em {close.orders} pedido(s). Meta: {close.targetCents === null ? "não informada" : brl(close.targetCents)}.
+              Previsão base guardada: {close.forecastCents === null ? "não informada" : `${brl(close.forecastCents)} em ${date(close.forecastFrom!)}`}.
+            </p>
+            <p>
+              Margem dos pedidos com custo registrado: {close.marginCents === null ? "não informada" : brl(close.marginCents)}
+              {close.withoutCost > 0 && ` (${close.withoutCost} pedido(s) sem custo)`}. Cancelados: {close.cancelledOrders}; excluídos: {close.excludedOrders}.
+            </p>
+            {!!close.byOrigin.length && <ul className="list-disc pl-5">{close.byOrigin.map((o) => <li key={o.label}>{o.label}: {brl(o.cents)} ({o.orders})</li>)}</ul>}
+            {close.limitations.map((l) => <p key={l} className="text-stone-600">{l}</p>)}
           </details>
         )}
         <div className="flex flex-wrap gap-2">
           <form action={generateNow}><button className={buttonCls}>Gerar briefing agora</button></form>
           <form action={reviewNow}><button className={ghostCls}>Revisar semana passada</button></form>
+          <form action={closeMonthNow}><button className={ghostCls}>Fechar mês anterior</button></form>
         </div>
         <details>
           <summary className="cursor-pointer text-stone-600">Agenda: {cfg.enabled ? `${cfg.time} (${cfg.timezone}), ${cfg.days.map((d) => WEEKDAYS[d]).join(", ")}` : "desligada"}</summary>

@@ -1,4 +1,4 @@
-/** Prioridade explicável: soma de fatores com motivo. Não há probabilidade nem margem calculada aqui. */
+/** Prioridade explicável: soma de fatores com motivo. Não há probabilidade aqui; a margem só entra com custo registrado. */
 import type { Item } from "@/modules/crm/queue";
 
 export type Reason = { factor: string; points: number; reason: string };
@@ -11,7 +11,8 @@ const DAY = 86_400_000;
 const brl = (cents: number) => (cents / 100).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
 
 /** Oportunidade da central comercial. Sem motivo para hoje, devolve null. */
-export function scoreOpportunity(item: Item, valueCents: number, now: Date): Candidate | null {
+export function scoreOpportunity(item: Item, valueCents: number, now: Date,
+  margin: { cents: number; bps: number } | null = null): Candidate | null {
   const o = item.opp!;
   const reasons: Reason[] = [];
   const add = (factor: string, points: number, reason: string) => reasons.push({ factor, points, reason });
@@ -27,6 +28,12 @@ export function scoreOpportunity(item: Item, valueCents: number, now: Date): Can
   if (item.alerts.includes("prazo")) add("prazo", 20, "Entrega desejada dentro do prazo mínimo de produção");
   if (valueCents > 0) add("impacto", 10 + Math.min(20, Math.floor(valueCents / 100_000)), `Proposta em aberto de ${brl(valueCents)}`);
   if (!reasons.length) return null;
+  // Fator à parte: tem custo e não pode seguir para telas ou Skills abertas a vendas.
+  if (valueCents > 0) {
+    if (margin) add("margem", Math.min(15, Math.max(0, Math.floor(margin.cents / 50_000))),
+      `Margem da proposta em aberto: ${brl(margin.cents)} (${(margin.bps / 100).toLocaleString("pt-BR")}%)`);
+    else add("margem", 0, "Margem: não informada");
+  }
   if (o.score_class === "A" || o.score_class === "B") add("evidência", o.score_class === "A" ? 10 : 5, `Classe ${o.score_class} pelas regras de pontuação`);
   if (o.manual_priority) add("prioridade manual", 15, "Marcada como prioridade pela equipe");
   return {

@@ -4,6 +4,8 @@ import { done, fail } from "@/lib/flash";
 import { today } from "@/lib/format";
 import { adminClient } from "@/lib/supabase/admin";
 import * as fb from "@/modules/reputation/service";
+import { prepareSurveys } from "@/modules/reputation/survey";
+import { syncRetention } from "@/modules/retention/service";
 
 // Dado pessoal: só a equipe comercial. A gravação é do servidor, então o papel é conferido aqui.
 const ROLES = ["owner", "commercial_manager", "sales"] as const;
@@ -14,6 +16,20 @@ const page = (f: FormData) => `${LIST}/${encodeURIComponent(text(f, "id"))}`;
 const authorized = (f: FormData) => {
   if (f.get("authorized") !== "on") fail(LIST, "Confirme que a origem é sua e que há autorização para registrar.");
 };
+
+export async function surveyAction() {
+  const { workspace } = await requireContext(ROLES);
+  const db = adminClient(), day = today(workspace.timezone);
+  let r: Awaited<ReturnType<typeof prepareSurveys>> | null = null;
+  try {
+    const space = await db.from("workspaces").select("commercial_rules").eq("id", workspace.id).single();
+    if (space.error) throw new Error(space.error.message);
+    await syncRetention(db, workspace.id, { today: day, timezone: workspace.timezone, commercialRules: space.data.commercial_rules });
+    r = await prepareSurveys(db, workspace.id, day);
+  } catch (e) { console.error(e); }
+  if (!r) fail(LIST, "Não foi possível preparar as pesquisas.");
+  done(LIST, `${r!.prepared} pesquisa(s) em rascunho: revise e envie em Cadências. ${r!.withoutChannel} sem contato ou canal permitido. Nada foi enviado.`);
+}
 
 export async function addAction(form: FormData) {
   const { user, workspace } = await requireContext(ROLES);

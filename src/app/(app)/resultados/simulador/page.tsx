@@ -1,9 +1,12 @@
 import Link from "next/link";
-import { Badge, buttonCls, Card, Field, ghostCls, inputCls, PageHeader, Table } from "@/components/ui";
+import { Badge, buttonCls, Card, Field, Flash, ghostCls, inputCls, PageHeader, Table } from "@/components/ui";
 import { requireContext } from "@/lib/auth";
-import { brl, today } from "@/lib/format";
+import { brl, date, today } from "@/lib/format";
 import { loadFacts } from "@/modules/learning/data";
 import { historyRates, scenario, SCENARIO_LABEL, sensitivity, type Scenario } from "@/modules/learning/stats";
+import { goalStatus } from "@/modules/reports/goal";
+import { cleanInputs, GOAL_FIELDS, goalPlan, listScenarios, SCENARIO_KINDS, type Inputs } from "@/modules/reports/scenarios";
+import { remove, save } from "./actions";
 
 export default async function Page({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const params = await searchParams;
@@ -29,6 +32,35 @@ export default async function Page({ searchParams }: { searchParams: Promise<Rec
     ["Lucro líquido (após aquisição e despesas)", reais, "profit"],
   ];
   const missing = history ? (Object.keys(history) as (keyof typeof history)[]).filter((k) => !history[k]) : [];
+
+  // Meta restante: campos vazios vêm da meta do mês; o que não tem base fica em branco.
+  const goal = await goalStatus(supabase, workspace.id);
+  const reaisText = (c: number) => (c / 100).toFixed(2).replace(".", ",");
+  const percentText = (bps: number) => String(bps / 100).replace(".", ",");
+  const fromGoal: Inputs = {
+    falta: reaisText(goal.gapCents), dias: String(goal.businessDays.remaining),
+    ...(goal.rates.ticket.value ? { ticket: reaisText(goal.rates.ticket.value) } : {}),
+    ...(goal.rates.leadToProposal.value ? { lead: percentText(goal.rates.leadToProposal.value) } : {}),
+    ...(goal.rates.proposalToOrder.value ? { pedido: percentText(goal.rates.proposalToOrder.value) } : {}),
+  };
+  // Cenário salvo reabre como foi gravado, sem completar com a meta de hoje.
+  const reopened = params.salvo === "1";
+  const meta: Inputs = { ...(reopened ? {} : fromGoal), ...cleanInputs("goal", params) };
+  const historyField = { ticket: goal.rates.ticket, lead: goal.rates.leadToProposal, pedido: goal.rates.proposalToOrder };
+  const usesHistory = !reopened && Object.entries(historyField).some(([k, rate]) => rate.source === "history" && meta[k] === fromGoal[k]);
+  const plan = goalPlan(meta);
+  const saved = await listScenarios(supabase, workspace.id);
+  const weekly = cleanInputs("weekly", { ...current, ...Object.fromEntries(Object.entries(changed).map(([k, v]) => [`novo_${k}`, v])) });
+  const keep = (values: Inputs, kind: string, fromHistory: boolean) => saved && (
+    <form action={save} className="mt-3 flex flex-wrap items-end gap-2">
+      <input type="hidden" name="kind" value={kind} />
+      <input type="hidden" name="fromHistory" value={fromHistory ? "1" : "0"} />
+      {Object.entries(values).map(([k, v]) => <input key={k} type="hidden" name={k} value={v} />)}
+      <Field label="Nome do cenário"><input name="name" required minLength={2} maxLength={80} className={inputCls} /></Field>
+      <button className={ghostCls}>Salvar cenário</button>
+    </form>
+  );
+  const text = (v: unknown) => (typeof v === "string" ? v : undefined);
   return (
     <>
       <PageHeader title="Simulador comercial" hint="Offline: atual contra proposto. Não é meta, previsão nem promessa, e não gasta nada.">
@@ -39,9 +71,11 @@ export default async function Page({ searchParams }: { searchParams: Promise<Rec
           <Link className={ghostCls} href="/resultados">Voltar</Link>
         </div>
       </PageHeader>
+      <Flash params={{ ok: text(params.ok), erro: text(params.erro) }} />
       <p className="mb-3 text-sm">
         {history ? <><Badge tone="warn">histórico de 12 meses</Badge> {Object.entries(history).map(([k, h]) => h && `${SCENARIO_LABEL[k as keyof Scenario]}: ${n(h.value)}% (n=${h.n})`).filter(Boolean).join("; ")}
           {missing.length > 0 && ` Amostra insuficiente em: ${missing.map((k) => SCENARIO_LABEL[k]).join(", ")} (segue a premissa digitada).`} Os demais campos são premissas.</>
+          : params.salvo === "1" ? <><Badge tone="warn">cenário salvo</Badge> Premissas como foram gravadas; a origem está na lista de cenários.</>
           : <><Badge tone="warn">dados sintéticos</Badge> Premissas de exemplo ou digitadas; não são resultados da operação.</>}
       </p>
       <form className="mb-4 space-y-3">
@@ -66,7 +100,39 @@ export default async function Page({ searchParams }: { searchParams: Promise<Rec
           A faixa move qualificação, proposta e fechamento juntas: pelo intervalo de 95% do histórico quando há amostra, senão em 20% para cada lado.
           Contribuição não é lucro; impostos e outras despesas devem entrar em &quot;Despesas fixas&quot;.
         </p>
+        {keep(weekly, "weekly", useHistory)}
       </Card>
+      <div className="mt-4">
+        <Card title="Meta restante">
+          <form className="flex flex-wrap items-end gap-2">
+            {(Object.keys(GOAL_FIELDS) as (keyof typeof GOAL_FIELDS)[]).map((k) => (
+              <Field key={k} label={GOAL_FIELDS[k]}><input name={k} inputMode="decimal" defaultValue={meta[k]} className={inputCls} /></Field>
+            ))}
+            <button className={buttonCls}>Calcular</button>
+          </form>
+          <p className="mt-2 text-sm">
+            {"error" in plan ? plan.error : `${plan.orders} pedidos, ${plan.proposals} propostas e ${plan.leads} leads`
+              + (plan.leadsPerDay === null ? "." : `: ${plan.leadsPerDay} leads e ${plan.proposalsPerDay} propostas por dia útil.`)}
+          </p>
+          <p className="text-xs text-stone-600">Arredondado para cima em cada etapa. Campo sem amostra no histórico fica vazio: digite uma hipótese.</p>
+          {keep(meta, "goal", usesHistory)}
+        </Card>
+      </div>
+      {saved === null ? <p className="mt-4 text-sm"><Badge tone="warn">dados</Badge> Para salvar cenários, aplique a migração 0045.</p> : (
+        <div className="mt-4">
+          <Card title="Cenários salvos">
+            {!saved.length ? <p className="text-sm text-stone-600">Nenhum cenário salvo.</p> : (
+              <ul className="space-y-2 text-sm">{saved.map((s) => (
+                <li key={s.id} className="flex flex-wrap items-center gap-2">
+                  <Link className="underline" href={`/resultados/simulador?${new URLSearchParams({ ...s.inputs, salvo: "1" })}`}>{s.name}</Link>
+                  <span className="text-stone-600">{SCENARIO_KINDS[s.kind]}{s.from_history && " · parte das premissas veio do histórico"} · salvo em {date(s.created_at)}</span>
+                  <form action={remove}><input type="hidden" name="id" value={s.id} /><button className={ghostCls} aria-label={`Excluir ${s.name}`}>Excluir</button></form>
+                </li>
+              ))}</ul>
+            )}
+          </Card>
+        </div>
+      )}
     </>
   );
 }

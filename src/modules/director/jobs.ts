@@ -6,7 +6,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { createTask } from "@/modules/agents/runtime";
 import type { ModuleJobs } from "@/lib/jobs";
 import { parseSettings } from "@/modules/cadence/settings";
-import { previousWeek } from "./review";
+import { previousMonth, previousWeek } from "./review";
 import { dueDay, parseBriefing } from "./config";
 
 const ATTEMPTS = 3, WAIT_MINUTES = 10;
@@ -15,7 +15,7 @@ const must = <T>(r: { data: T; error: { message: string } | null }): T => {
   return r.data;
 };
 
-async function once(db: SupabaseClient, ws: string, kind: "director.briefing" | "director.review", title: string, period: string,
+async function once(db: SupabaseClient, ws: string, kind: "director.briefing" | "director.review" | "director.close", title: string, period: string,
   input: Record<string, unknown>, now: Date) {
   const key = `${kind}:${period}`;
   const found = must(await db.from("agent_tasks").select("status,finished_at").eq("workspace_id", ws).eq("kind", kind)
@@ -44,6 +44,7 @@ export async function scheduleDirector(db: SupabaseClient, now = new Date()) {
       await once(db, ws, "director.briefing", "Briefing do diretor", day, { day }, now);
       // Revisão da semana anterior no primeiro dia em que der (pausa na segunda não a perde). Uma por semana.
       await once(db, ws, "director.review", "Revisão semanal do diretor", previousWeek(day).from, {}, now);
+      await once(db, ws, "director.close", "Fechamento mensal do diretor", previousMonth(day).from, {}, now);
     } catch (e) {
       console.error(JSON.stringify({ level: "error", director: ws, message: e instanceof Error ? e.message : String(e) }));
     }

@@ -12,6 +12,7 @@ import { createTask } from "@/modules/agents/runtime";
 import type { AgentContext, AgentHandler, AgentResult } from "@/modules/agents/types";
 import { agents as skillHandlers } from "@/modules/skills/agent";
 import { ancestors, topological, type ProcessSpec, type Step } from "./contract";
+import { resolveInputs } from "./inputs";
 
 export const APPROVAL_KIND = "process.step";
 /** Executores que dependem do ciclo do diretor ou criam outros ciclos não entram em processos. */
@@ -214,7 +215,8 @@ export function processHandlers(base: AgentHandler[]): AgentHandler[] {
         const hold = await held(ctx, input);
         if (hold) return hold;
         await assertApproved(ctx, input);
-        return skillHandlers.find((h) => h.agent === a.key)!.run(ctx, input);
+        const values = await resolveInputs(ctx.db, ctx.workspaceId, (input.input ?? {}) as Record<string, string>);
+        return skillHandlers.find((h) => h.agent === a.key)!.run(ctx, { ...input, input: values });
       },
     })),
     ...allowedActions(base).map((h): AgentHandler => ({

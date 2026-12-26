@@ -4,7 +4,39 @@ import { z } from "zod";
 export const AUTONOMY = { off: "Desligado", suggest: "Sugestão", approval: "Com aprovação", auto_limited: "Automático limitado" } as const;
 export type ProcessAutonomy = keyof typeof AUTONOMY;
 export const STEP_TYPE = { agent: "Agente", skill: "Skill", approval: "Aprovação", gate: "Condição", human: "Tarefa de pessoa" } as const;
-export const EVENTS = { "lead.novo": "Lead novo no funil", "sinal.novo": "Sinal novo detectado" } as const;
+export const EVENTS = {
+  "lead.novo": "Lead novo no funil", "sinal.novo": "Sinal novo detectado", "lead.qualificado": "Lead qualificado",
+  "proposta.publicada": "Proposta publicada", "pedido.ganho": "Pedido ganho", "reuniao.nova": "Reunião registrada",
+} as const;
+export type ProcessEvent = keyof typeof EVENTS;
+export const EVERY = { daily: "Todo dia", weekly: "Toda semana" } as const;
+export const WEEKDAYS = ["Domingo", "Segunda", "Terça", "Quarta", "Quinta", "Sexta", "Sábado"] as const;
+export const TIMEZONE = "America/Sao_Paulo";
+
+const localParts = (date: Date) => Object.fromEntries(new Intl.DateTimeFormat("en-CA", {
+  timeZone: TIMEZONE, year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23",
+}).formatToParts(date).map((p) => [p.type, p.value]));
+/** Instante de um dia e hora no fuso da agenda. */
+function instant(day: string, time: string) {
+  const guess = Date.parse(`${day}T${time}:00Z`);
+  const p = localParts(new Date(guess));
+  return new Date(2 * guess - Date.parse(`${p.year}-${p.month}-${p.day}T${p.hour}:${p.minute}:00Z`));
+}
+const shift = (day: string, days: number) => new Date(Date.parse(`${day}T00:00:00Z`) + days * 86_400_000).toISOString().slice(0, 10);
+
+/**
+ * Agenda diária ou semanal: a última hora marcada até agora, a próxima e a chave do disparo. A chave é o
+ * dia local, então mudar a hora ou publicar de novo não roda duas vezes no mesmo dia.
+ */
+export function occurrence(t: { every: keyof typeof EVERY; time: string; weekday?: number }, now: Date) {
+  const p = localParts(now);
+  const onDay = (day: string) => t.every === "daily" || new Date(`${day}T00:00:00Z`).getUTCDay() === t.weekday;
+  let day = `${p.year}-${p.month}-${p.day}`;
+  while (!onDay(day) || instant(day, t.time) > now) day = shift(day, -1);
+  let next = shift(day, 1);
+  while (!onDay(next)) next = shift(next, 1);
+  return { last: instant(day, t.time), next: instant(next, t.time), slot: `${t.every === "daily" ? "diario" : "semanal"}:${day}` };
+}
 export const TRIGGER_TYPE = { manual: "Pedido manual", schedule: "Agenda", event: "Evento" } as const;
 export const OPERATORS = { gt0: "tem resultado (maior que zero)", eq0: "não tem resultado (zero ou vazio)" } as const;
 
@@ -42,7 +74,10 @@ export const specSchema = z.object({
   trigger: z.object({
     type: z.enum(["manual", "schedule", "event"]),
     everyHours: z.number().int().min(1).max(720).optional(),
-    event: z.enum(["lead.novo", "sinal.novo"]).optional(),
+    every: z.enum(["daily", "weekly"]).optional(),
+    time: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, "hora no formato HH:MM").optional(),
+    weekday: z.number().int().min(0).max(6).optional(),
+    event: z.enum(Object.keys(EVENTS) as [ProcessEvent, ...ProcessEvent[]]).optional(),
   }),
   maxOpenRuns: z.number().int().min(1).max(5).default(1),
   delegation: delegationSchema,
@@ -110,7 +145,12 @@ export function validateSpec(value: unknown, known: Known): ProcessSpec {
   topological(spec.steps);
   const max = delegability(spec.delegation, spec.risk);
   if (RANK[spec.autonomy] > RANK[max.max]) throw new Error(`Autonomia acima do permitido (${AUTONOMY[max.max]}). ${max.reason}`);
-  if (spec.trigger.type === "schedule" && !spec.trigger.everyHours) throw new Error("Informe de quantas em quantas horas o processo roda.");
+  if (spec.trigger.type === "schedule") {
+    const t = spec.trigger;
+    if (!t.every && !t.everyHours) throw new Error("Informe a agenda: todo dia ou toda semana com hora, ou de quantas em quantas horas.");
+    if (t.every && !t.time) throw new Error("Informe a hora da agenda (horário de São Paulo).");
+    if (t.every === "weekly" && t.weekday === undefined) throw new Error("Informe o dia da semana da agenda.");
+  }
   if (spec.trigger.type === "event" && !spec.trigger.event) throw new Error("Escolha o evento que dispara o processo.");
   // Condição falsa pula tudo o que vem depois dela: juntar com outro ramo deixaria a junção sem rodar.
   for (const gate of spec.steps.filter((s) => s.type === "gate")) {

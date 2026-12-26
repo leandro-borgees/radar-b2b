@@ -14,7 +14,7 @@ import { activeSkill } from "@/modules/skills/active";
 import { PROPOSAL_SKILL, proposalSkillKey } from "@/modules/sales/proposal-skill";
 import { loadCatalog } from "@/modules/kits/catalog";
 import { kindOf } from "@/modules/kits/rules";
-import { approvalReasons } from "@/modules/sales/briefing";
+import { approvalReasons, stockWarnings } from "@/modules/sales/briefing";
 import { COST_FIELDS, fingerprint, maxDiscountCents, priceQuote, publicItems, type Costs } from "@/modules/sales/pricing";
 import { marginFloor } from "@/modules/sales/quoting";
 import { addEntry, approveMargin, createOrder, createProposalLink, newVersion, publishVersion, revokeLink, saveDraft, suggestProposalText } from "../actions";
@@ -55,7 +55,9 @@ export default async function Quote({ params, searchParams }: { params: Promise<
   const items = publicItems(current.items);
   // Antes de confirmar o insumo, quem publica vê o que está cadastrado para cada produto vinculado.
   const linked = new Set((current.items as { product_id?: string }[]).map((i) => i.product_id));
-  const stockLines = draft ? (await loadCatalog(supabase, workspace.id)).filter((p) => linked.has(p.id) && kindOf(p) !== "service")
+  const catalog = draft ? await loadCatalog(supabase, workspace.id) : [];
+  const shortages = stockWarnings(current.items as { product_id?: string; quantity: number }[], catalog);
+  const stockLines = draft ? catalog.filter((p) => linked.has(p.id) && kindOf(p) !== "service")
     .map((p) => `${p.name}: estoque ${p.supply?.stock_quantity ?? "não informado"} · tamanho ${p.supply?.size_label ?? "não informado"}`) : [];
   const rows = draft ? items.length + 3 : items.length;
   const floor = await marginFloor(supabase, workspace.id, items, workspace.commercial_rules.min_margin_bps, costs?.min_margin_bps, id);
@@ -90,6 +92,13 @@ export default async function Quote({ params, searchParams }: { params: Promise<
       </PageHeader>
       <Flash params={await searchParams} />
       <Trail db={supabase} ws={workspace.id} role={role} opportunityId={quote.opportunity_id} here={`/cotacoes/${quote.id}`} />
+      {shortages.length > 0 && (
+        <div role="alert" className="mb-4 rounded-md border border-amber-300 bg-amber-50 p-3 text-sm">
+          <Badge tone="warn">estoque insuficiente</Badge> O rascunho tem preço, mas o estoque informado não cobre o pedido.
+          Confirme com o fornecedor ou ajuste a quantidade antes de publicar.
+          <ul className="mt-1 list-disc pl-5">{shortages.map((s) => <li key={s}>{s}</li>)}</ul>
+        </div>
+      )}
       <div className="grid grid-cols-1 gap-4">
         {memory && <Card title="Memória da empresa"><MemoryContext memory={memory} /></Card>}
         <Card title={draft ? "Rascunho" : "Versão vigente"}>

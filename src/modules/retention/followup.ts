@@ -58,6 +58,9 @@ export async function closeTasks(db: SupabaseClient, ws: string) {
     if (!action.data || action.data.status === "open") continue;
     if (action.data.kind === "repurchase" && action.data.company_id) await stopReactivation(db, ws, action.data.company_id as string);
     check((await db.from("tasks").update({ done_at: new Date().toISOString() }).eq("workspace_id", ws).eq("id", t.id)).error);
+    // Pesquisa ainda não enviada deixa de fazer sentido.
+    check((await db.from("outreach_messages").update({ status: "discarded" }).eq("workspace_id", ws)
+      .eq("idempotency_key", t.dedupe_key).eq("status", "draft")).error);
     closed++;
   }
   return closed;
