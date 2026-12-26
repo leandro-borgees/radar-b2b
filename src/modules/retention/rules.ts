@@ -111,26 +111,57 @@ export function repurchases(purchases: Purchase[], today: string): Suggestion[] 
 export type Lost = { opportunityId: string; companyId: string | null; title: string; reason: string; lostOn: string;
   desiredDelivery: string | null; newSignal: { id: string; description: string } | null };
 
-/** Recuperação por motivo de perda. Devolve null quando o certo é não voltar a abordar. */
+/** O que fazer com cada motivo de perda. A ordem importa: vale a primeira que casar. */
+export const RECOVERY = {
+  protected: { match: /protegida/, how: "Não abordar (carteira protegida)" },
+  silent: { match: /sem retorno|sem resposta|sem interesse/, how: "Só voltar com sinal novo" },
+  budget: { match: /orcamento|verba/, how: "Retorno sobre orçamento em 90 dias, se autorizado" },
+  price: { match: /preco|caro|valor/, how: "Alternativa viável em 7 dias" },
+  timing: { match: /prazo|cancelado|adiado/, how: "Próxima edição ou nova data" },
+  competitor: { match: /outro fornecedor|fornecedor atual|concorrente/, how: "Complemento em 60 dias" },
+  unavailable: { match: /indisponi|estoque|fora do nosso escopo/, how: "Alternativa de produto em 14 dias" },
+} as const;
+export type RecoveryKey = keyof typeof RECOVERY | "other";
+export const recoveryKey = (reason: string): RecoveryKey =>
+  (Object.keys(RECOVERY) as (keyof typeof RECOVERY)[]).find((k) => RECOVERY[k].match.test(fold(reason))) ?? "other";
+
+/** Recuperação por motivo de perda. Devolve null quando o certo é não voltar a abordar (ou uma pessoa decidir). */
 export function recovery(l: Lost): Suggestion | null {
-  const reason = fold(l.reason);
   const make = (dueOn: string, how: string, message: string, extra = ""): Suggestion => ({
     kind: "recovery", companyId: l.companyId, opportunityId: l.opportunityId, dueOn, message,
     title: `${how}: ${l.title}`.slice(0, 200), dedupeKey: `recovery:${l.opportunityId}${extra}`,
     basis: `Perdida em ${br(l.lostOn)} por "${l.reason}"` });
-  if (/protegida/.test(reason)) return null;
-  if (/sem retorno|sem resposta|sem interesse/.test(reason)) {
-    return l.newSignal ? make(l.lostOn, "Reavaliar por sinal novo", `Novo sinal: ${l.newSignal.description}. Avalie antes de abordar.`, `:${l.newSignal.id}`) : null;
+  switch (recoveryKey(l.reason)) {
+    case "silent":
+      return l.newSignal ? make(l.lostOn, "Reavaliar por sinal novo", `Novo sinal: ${l.newSignal.description}. Avalie antes de abordar.`, `:${l.newSignal.id}`) : null;
+    case "budget":
+      return make(addDays(l.lostOn, 90), "Retorno sobre orçamento", "Somente se o cliente autorizou o retorno: o orçamento para isso já foi liberado?");
+    case "price":
+      return make(addDays(l.lostOn, 7), "Oferecer alternativa viável", "Olá! Montei uma alternativa que pode caber melhor no seu orçamento. Posso enviar?");
+    case "timing":
+      return make(l.desiredDelivery ? addDays(l.desiredDelivery, 320) : addDays(l.lostOn, 90), "Retomar na próxima edição",
+        "Olá! Quer planejar com antecedência a próxima edição?");
+    case "competitor":
+      return make(addDays(l.lostOn, 60), "Oferecer complemento", "Olá! Podemos complementar o que você já tem com outro item. Faz sentido?");
+    case "unavailable":
+      return make(addDays(l.lostOn, 14), "Oferecer alternativa de produto", "Olá! Temos uma opção alternativa para o que você precisava. Posso mostrar?");
+    default:
+      return null;
   }
-  if (/orcamento|verba/.test(reason)) return make(addDays(l.lostOn, 90), "Retorno sobre orçamento", "Somente se o cliente autorizou o retorno: o orçamento para isso já foi liberado?");
-  if (/preco|caro|valor/.test(reason)) return make(addDays(l.lostOn, 7), "Oferecer alternativa viável", "Olá! Montei uma alternativa que pode caber melhor no seu orçamento. Posso enviar?");
-  if (/prazo|cancelado|adiado/.test(reason)) {
-    const edition = l.desiredDelivery ? addDays(l.desiredDelivery, 320) : addDays(l.lostOn, 90);
-    return make(edition, "Retomar na próxima edição", "Olá! Quer planejar com antecedência a próxima edição?");
+}
+
+/** Revisão das perdidas: quantas por motivo, qual o caminho e quais pedem decisão de uma pessoa. */
+export function lossReview(lost: Lost[]) {
+  const groups = new Map<string, { reason: string; how: string; count: number; withSignal: number; manual: boolean }>();
+  for (const l of lost) {
+    const key = recoveryKey(l.reason);
+    const g = groups.get(l.reason) ?? groups.set(l.reason, {
+      reason: l.reason, how: key === "other" ? "Revisar: motivo sem caminho definido" : RECOVERY[key].how, count: 0, withSignal: 0, manual: key === "other",
+    }).get(l.reason)!;
+    g.count++;
+    if (l.newSignal) g.withSignal++;
   }
-  if (/outro fornecedor|fornecedor atual|concorrente/.test(reason)) return make(addDays(l.lostOn, 60), "Oferecer complemento", "Olá! Podemos complementar o que você já tem com outro item. Faz sentido?");
-  if (/indisponi|estoque|fora do nosso escopo/.test(reason)) return make(addDays(l.lostOn, 14), "Oferecer alternativa de produto", "Olá! Temos uma opção alternativa para o que você precisava. Posso mostrar?");
-  return null;
+  return [...groups.values()].sort((a, b) => b.count - a.count);
 }
 
 export type Segment = "recurring" | "at_risk" | "new" | "single" | "inactive";

@@ -21,12 +21,25 @@ export function parseTerms(input: string): string[] {
   return [...seen.values()].slice(0, 50);
 }
 
+/**
+ * "kit" e "agenda" aparecem em muita compra sem relação com brindes (kit de reagente, agenda 2030,
+ * agenda de eventos): sozinhos só valem com um destes contextos. Os demais termos não mudam.
+ */
+const CONTEXT: Record<string, RegExp> = {
+  kit: new RegExp("(?<![a-z])kits?\\s+((de|do|para)\\s+)?(brindes?|promocion|personaliz|boas[- ]vindas|onboarding|escolar|estudante|aluno|" +
+    "servidor|colaborador|funcionario|participante|congressista|evento|natal|ecologic|sustentave|institucion)|" +
+    "(brindes?|personalizad|promocion)[^.;]{0,40}(?<![a-z])kits?(?![a-z])"),
+  agenda: new RegExp("(?<![a-z])agendas?\\s+(personaliz|anual|anuais|escolar|executiva|diaria|permanente|de bolso|com logo|20(?!30)\\d\\d)|" +
+    "(confeccao|fornecimento|aquisicao|impressao|compra)\\s+de\\s+([a-z]+,\\s*){0,4}agendas?(?![a-z])|^agendas?\\s*([,:;(-]|$)"),
+};
+
 /** Primeiro termo presente como palavra inteira (singular ou plural). */
 export function matchTerm(text: string, terms: string[]): string | null {
   const t = fold(text);
   return terms.find((term) => {
     let base = fold(term).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
     if (base.length > 3 && base.endsWith("s")) base = base.slice(0, -1);
+    if (CONTEXT[base]) return CONTEXT[base].test(t);
     return new RegExp(`(?<![a-z0-9])${base}(s|es)?(?![a-z0-9])`).test(t);
   }) ?? null;
 }

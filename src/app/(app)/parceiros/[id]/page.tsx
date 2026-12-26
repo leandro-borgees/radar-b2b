@@ -5,8 +5,8 @@ import { requireContext } from "@/lib/auth";
 import { date } from "@/lib/format";
 import { COMMERCIAL } from "@/lib/roles";
 import { commercialMembers } from "@/modules/crm/server";
-import { history, KINDS, POTENTIALS, STATUSES } from "@/modules/partnerships/rules";
-import { addReferral, approveCommission, savePartner } from "../actions";
+import { history, KINDS, POTENTIALS, REVIEW_PREFIX, STATUSES } from "@/modules/partnerships/rules";
+import { addReferral, approveCommission, confirmSource, savePartner } from "../actions";
 
 export default async function Parceiro({ params, searchParams }: {
   params: Promise<{ id: string }>; searchParams: Promise<{ ok?: string; erro?: string }>;
@@ -40,6 +40,13 @@ export default async function Parceiro({ params, searchParams }: {
       <PageHeader title={p.name} hint={KINDS[p.kind as keyof typeof KINDS]}><Link className={ghostCls} href="/parceiros">Voltar</Link></PageHeader>
       <Flash params={sp} />
       {Boolean(won.data?.length) && <p className="mb-4 rounded-md bg-amber-50 p-3 text-sm">Esta empresa já comprou como cliente: avalie conflito antes de propor comissão.</p>}
+      {p.evidence?.startsWith(REVIEW_PREFIX) && (
+        <div className="mb-4 flex flex-wrap items-center gap-3 rounded-md bg-amber-50 p-3 text-sm">
+          <span>Encontrado por pesquisa: confira a fonte antes de qualquer contato.</span>
+          {p.evidence_url && <a className="underline" href={p.evidence_url} target="_blank" rel="noreferrer">Abrir fonte</a>}
+          <form action={confirmSource}>{hidden}<button className={ghostCls}>Conferi a fonte</button></form>
+        </div>
+      )}
       <div className="grid gap-4">
         <Card title="Relacionamento">
           <form action={savePartner} className="grid gap-3 sm:grid-cols-2">{hidden}

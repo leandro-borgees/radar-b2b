@@ -5,7 +5,6 @@ import { requireContext } from "@/lib/auth";
 import { brl, date } from "@/lib/format";
 import { COMMERCIAL } from "@/lib/roles";
 import { adminClient } from "@/lib/supabase/admin";
-import { startSequenceFn } from "@/modules/reactivation/automation";
 import { baseDraft, buildQueue, REASON_LABEL } from "@/modules/reactivation/queue";
 import { describeItem, loadOrders } from "@/modules/reactivation/service";
 import { duplicate, startAutomation } from "../actions";
@@ -52,9 +51,8 @@ export default async function Page({ params, searchParams }:
           {info.automation && (
             <form action={startAutomation} className="mt-3">
               <input type="hidden" name="company" value={id} />
-              <button className={buttonCls} disabled={!startSequenceFn}>Iniciar sequência de reativação</button>
-              <p className="text-xs text-stone-600">{startSequenceFn
-                ? "Usa o modelo aprovado da automação, não o rascunho acima." : "Automação ainda não integrada."}</p>
+              <button className={buttonCls}>Iniciar sequência de reativação</button>
+              <p className="text-xs text-stone-600">Usa o modelo aprovado da automação, não o rascunho acima.</p>
             </form>
           )}
         </Card>

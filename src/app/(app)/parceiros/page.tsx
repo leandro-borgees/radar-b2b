@@ -2,7 +2,8 @@ import Link from "next/link";
 import { Badge, buttonCls, Card, Empty, Field, Flash, ghostCls, inputCls, PageHeader, Pagination, Table } from "@/components/ui";
 import { requireContext } from "@/lib/auth";
 import { COMMERCIAL } from "@/lib/roles";
-import { KINDS, POTENTIALS, STATUSES } from "@/modules/partnerships/rules";
+import { KINDS, ORIGINS, originStats, POTENTIALS, REVIEW_PREFIX, STATUSES } from "@/modules/partnerships/rules";
+import { fetchAll } from "@/modules/reports/fetch";
 import { suggestPartners } from "@/modules/partnerships/service";
 import { likeTerm, PAGE_SIZE, pageOf } from "@/modules/sales/db";
 import { createPartner, register } from "./actions";
@@ -13,7 +14,7 @@ export default async function Parceiros({ searchParams }: { searchParams: Promis
   const { supabase, workspace } = await requireContext(COMMERCIAL);
   const sp = await searchParams;
   const page = pageOf(sp.p);
-  let query = supabase.from("partnerships").select("id,name,kind,area,potential,recurring,status,next_action")
+  let query = supabase.from("partnerships").select("id,name,kind,area,potential,recurring,status,next_action,evidence")
     .eq("workspace_id", workspace.id).order("name").order("id");
   if (sp.tipo && sp.tipo in KINDS) query = query.eq("kind", sp.tipo);
   if (sp.situacao && sp.situacao in STATUSES) query = query.eq("status", sp.situacao);
@@ -24,6 +25,17 @@ export default async function Parceiros({ searchParams }: { searchParams: Promis
   ]);
   if (error) throw new Error(error.message);
   const list = (data ?? []).slice(0, PAGE_SIZE);
+
+  const [partners, referrals, wonOpps] = await Promise.all([
+    fetchAll<{ id: string; status: string; recurring: boolean | null; history: unknown }>((a, b) => supabase.from("partnerships")
+      .select("id,status,recurring,history").eq("workspace_id", workspace.id).order("id").range(a, b)),
+    fetchAll<{ partnership_id: string; opportunity_id: string }>((a, b) => supabase.from("partnership_referrals")
+      .select("partnership_id,opportunity_id").eq("workspace_id", workspace.id).order("id").range(a, b)),
+    fetchAll<{ id: string }>((a, b) => supabase.from("opportunities").select("id")
+      .eq("workspace_id", workspace.id).not("won_at", "is", null).order("id").range(a, b)),
+  ]);
+  const won = new Set(wonOpps.map((o) => o.id));
+  const origins = originStats(partners, referrals.map((r) => ({ partnership_id: r.partnership_id, won: won.has(r.opportunity_id) })));
 
   return (
     <>
@@ -43,6 +55,16 @@ export default async function Parceiros({ searchParams }: { searchParams: Promis
                 </li>
               ))}</ul>
             )}
+          </Card>
+        </div>
+      )}
+      {origins.length > 0 && (
+        <div className="mb-4">
+          <Card title="Resultado por origem">
+            <Table head={["Origem", "Parceiros", "Ativos", "Recorrentes", "Indicações", "Ganhas"]}>
+              {origins.map((o) => <tr key={o.origin}><td>{ORIGINS[o.origin]}</td><td>{o.total}</td><td>{o.active}</td>
+                <td>{o.recurring}</td><td>{o.referrals}</td><td>{o.won}</td></tr>)}
+            </Table>
           </Card>
         </div>
       )}
@@ -71,7 +93,8 @@ export default async function Parceiros({ searchParams }: { searchParams: Promis
           {list.map((p) => (
             <tr key={p.id}>
               <td><Link className="font-medium underline" href={`/parceiros/${p.id}`}>{p.name}</Link>
-                <span className="block text-xs text-stone-500">{KINDS[p.kind as keyof typeof KINDS]}{p.area ? ` · ${p.area}` : ""}</span></td>
+                <span className="block text-xs text-stone-500">{KINDS[p.kind as keyof typeof KINDS]}{p.area ? ` · ${p.area}` : ""}</span>
+                {p.evidence?.startsWith(REVIEW_PREFIX) && <Badge tone="warn">A conferir</Badge>}</td>
               <td>{POTENTIALS[p.potential as keyof typeof POTENTIALS]} {p.recurring && <Badge tone="good">Recorrente</Badge>}</td>
               <td>{STATUSES[p.status as keyof typeof STATUSES]}</td>
               <td>{p.next_action ?? "não informado"}</td>

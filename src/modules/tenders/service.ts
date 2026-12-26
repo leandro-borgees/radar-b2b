@@ -26,6 +26,29 @@ export async function loadTerms(db: SupabaseClient, workspaceId: string): Promis
   return Array.isArray(value) && value.length ? value.map(String) : DEFAULT_TERMS;
 }
 
+/** Último dia de contratos e atas já varrido por inteiro (compartilhado entre a agenda e o agente). */
+export const EXTRAS_DONE_KEY = "extras_done_to";
+const MAX_CATCH_UP = 7;
+
+/** Janela até `yesterday`, retomando os dias que ficaram sem varredura (no máximo uma semana). */
+export async function extrasWindow(db: SupabaseClient, workspaceId: string, yesterday: string) {
+  const { data, error } = await db.from("agent_memory").select("value").eq("workspace_id", workspaceId)
+    .eq("agent", "tenders").eq("key", EXTRAS_DONE_KEY).maybeSingle();
+  if (error) throw new Error(error.message);
+  const shift = (day: string, n: number) => new Date(Date.parse(day) + n * 86_400_000).toISOString().slice(0, 10);
+  const done = typeof data?.value === "string" ? data.value : null;
+  if (!done || done >= yesterday) return { from: yesterday, to: yesterday };
+  const next = shift(done, 1), floor = shift(yesterday, 1 - MAX_CATCH_UP);
+  return { from: next > floor ? next : floor, to: yesterday };
+}
+
+export async function markExtrasDone(db: SupabaseClient, workspaceId: string, to: string) {
+  const { error } = await db.from("agent_memory").upsert(
+    { workspace_id: workspaceId, agent: "tenders", key: EXTRAS_DONE_KEY, value: to, source: "varredura do PNCP", updated_at: new Date().toISOString() },
+    { onConflict: "workspace_id,agent,key" });
+  if (error) throw new Error(error.message);
+}
+
 /** Quem está sendo acompanhado recebe alerta. */
 const followed = (t: Tender) => Boolean(t.opportunity_id) || t.status === "analyzing" || t.status === "pursuing";
 

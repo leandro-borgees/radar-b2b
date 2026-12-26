@@ -5,7 +5,7 @@ import { enqueue, type ModuleJobs } from "@/lib/jobs";
 import { MODALITIES, type Cursor } from "@/modules/signals/pncp";
 import { extraStart, scanExtras, type ExtraCursor } from "./extras";
 import { scanTenders, START } from "./pncp";
-import { alertClosing, followedAgencies, loadTerms, refreshTender, saveTenders } from "./service";
+import { alertClosing, extrasWindow, followedAgencies, loadTerms, markExtrasDone, refreshTender, saveTenders } from "./service";
 
 export const TENDERS_KIND = "tenders.pncp";
 const MAX_STEPS = 200;
@@ -38,14 +38,15 @@ export const jobs: ModuleJobs = {
       if (!(await enabledWorkspaces(db)).includes(ws)) return;
       const day = String(job.payload.day), step = Number(job.payload.step);
       const agencies = await followedAgencies(db, ws);
-      // Contratos e atas: o dia anterior, já completo. PCA muda pouco: olha o último ano, só uma vez por semana (segunda).
-      let cursor = (job.payload.cursor as ExtraCursor | undefined) ?? extraStart({ from: shift(day, -1), to: shift(day, -1) });
+      // Contratos e atas: até o dia anterior, incluindo dias perdidos. PCA muda pouco: olha o último ano, só às segundas.
+      let cursor = (job.payload.cursor as ExtraCursor | undefined) ?? extraStart(await extrasWindow(db, ws, shift(day, -1)));
       if (cursor.source === 2) {
         if (new Date(day).getUTCDay() !== 1) return;
         cursor = { ...cursor, from: shift(day, -365), to: day };
       }
       const scan = await scanExtras(cursor, { today: day, terms: await loadTerms(db, ws), agencies });
       await saveTenders(db, ws, scan.found);
+      if (cursor.source < 2 && (!scan.next || scan.next.source === 2) && !scan.limited) await markExtrasDone(db, ws, cursor.to);
       if (!scan.next) return;
       if (step + 1 >= MAX_STEPS) throw new Error("PNCP: varredura interrompida pelo limite de passos.");
       await enqueue(db, {

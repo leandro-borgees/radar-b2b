@@ -4,7 +4,7 @@ import { done, fail } from "@/lib/flash";
 import { COMMERCIAL } from "@/lib/roles";
 import { commercialMembers } from "@/modules/crm/server";
 import { isProtected } from "@/modules/crm/service";
-import { appendHistory, classify, KINDS, manualKey, POTENTIALS, STATUSES, type CompanyLike } from "@/modules/partnerships/rules";
+import { appendHistory, classify, KINDS, manualKey, POTENTIALS, REVIEW_PREFIX, STATUSES, type CompanyLike } from "@/modules/partnerships/rules";
 import { registerSuggestion } from "@/modules/partnerships/service";
 import { must, text } from "@/modules/sales/db";
 
@@ -68,6 +68,17 @@ export async function savePartner(form: FormData) {
     ...patch, ...(changed ? { history: appendHistory(old!.history, user.email ?? "operador", changed) } : {}),
   }).eq("workspace_id", workspace.id).eq("id", id).select("id"), back);
   done(back, "Parceiro salvo.");
+}
+
+export async function confirmSource(form: FormData) {
+  const { supabase, workspace, user } = await requireContext(COMMERCIAL);
+  const back = path(form), id = text(form, "id");
+  const { data: old } = await supabase.from("partnerships").select("evidence,history").eq("workspace_id", workspace.id).eq("id", id).maybeSingle();
+  if (!old?.evidence?.startsWith(REVIEW_PREFIX)) fail(back, "Nada a conferir.");
+  await must(supabase.from("partnerships").update({
+    evidence: old!.evidence!.slice(REVIEW_PREFIX.length), history: appendHistory(old!.history, user.email ?? "operador", "Fonte conferida."),
+  }).eq("workspace_id", workspace.id).eq("id", id).select("id"), back);
+  done(back, "Fonte marcada como conferida.");
 }
 
 export async function approveCommission(form: FormData) {

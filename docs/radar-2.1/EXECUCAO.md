@@ -20,6 +20,6 @@ Nenhuma é aplicada sem pedido do dono (26/12/2026). Pendente: `0021_research_ru
 | 2 | Enriquecimento, score, fila; cadências e e-mail (7, 8) | código e teste local (db0fa3a); sem envio real |
 | 3 | Atendimento, cotação, catálogo (9) | parcial (7fb771d): sem webchat e sem envio de proposta |
 | 4 | Ads e estúdio (10, 11) | em andamento |
-| 5 | Parcerias, PNCP, retenção, aprendizado (12, 13) | pendente |
+| 5 | Parcerias, PNCP, retenção, aprendizado (12, 13) | seção 12: código e teste local, sem busca real nem envio; seção 13 pendente; concorrência sem mudança |
 | 6 | Escala, segurança, LGPD, UX (4, 14) | em andamento |
 | 7 | Integração, homologação, ativação (15–17) | pendente |

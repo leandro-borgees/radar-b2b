@@ -5,9 +5,9 @@ import { brl, date, today } from "@/lib/format";
 import { COMMERCIAL } from "@/lib/roles";
 import { PAGE_SIZE, pageNumber, searchTerm } from "@/modules/crm/util";
 import { fetchAll, chunks } from "@/modules/reports/fetch";
-import { KIND_LABEL, recurringRevenue, reminders, rfm, SATISFACTION, seasonality, SEGMENT_LABEL, STATUS_LABEL,
+import { KIND_LABEL, lossReview, recurringRevenue, reminders, rfm, SATISFACTION, seasonality, SEGMENT_LABEL, STATUS_LABEL,
   type Kind, type Status } from "@/modules/retention/rules";
-import { loadPurchases } from "@/modules/retention/service";
+import { loadLost, loadPurchases } from "@/modules/retention/service";
 import { refresh, saveReminders, setStatus } from "./actions";
 
 type Action = { id: string; company_id: string | null; kind: Kind; due_on: string; title: string; message: string | null;
@@ -38,6 +38,8 @@ export default async function Page({ searchParams }: { searchParams: Promise<Que
   const recorded = await fetchAll<{ revenue_cents: number | null }>((a, b) => supabase.from("retention_actions")
     .select("revenue_cents").eq("workspace_id", workspace.id).eq("status", "done").not("revenue_cents", "is", null).order("id").range(a, b));
   const actionRevenue = recorded.reduce((t, r) => t + Number(r.revenue_cents ?? 0), 0);
+
+  const losses = lossReview(await loadLost(supabase, workspace.id, workspace.timezone));
 
   const names = new Map<string, string>();
   const ids = [...new Set([...rows.map((r) => r.company_id), ...portfolio.slice(0, 50).map((r) => r.companyId), ...doubts.slice(0, 20).map((d) => d.imported.companyId)].filter((x): x is string => !!x))];
@@ -159,6 +161,14 @@ export default async function Page({ searchParams }: { searchParams: Promise<Que
                   <td>{money(c.marginCents)}{c.missingMargin > 0 && c.marginCents !== null ? " (parcial)" : ""}</td>
                 </tr>
               ))}
+            </Table>
+          )}
+        </Card>
+        <Card title="Perdidas por motivo">
+          {!losses.length ? <Empty>Nenhuma oportunidade perdida registrada.</Empty> : (
+            <Table head={["Motivo", "Perdidas", "Com sinal novo", "Caminho"]}>
+              {losses.slice(0, 20).map((l) => <tr key={l.reason}><td>{l.reason}</td><td>{l.count}</td><td>{l.withSignal}</td>
+                <td>{l.manual ? <Badge tone="warn">{l.how}</Badge> : l.how}</td></tr>)}
             </Table>
           )}
         </Card>

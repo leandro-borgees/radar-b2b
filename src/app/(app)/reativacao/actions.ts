@@ -6,7 +6,7 @@ import { adminClient } from "@/lib/supabase/admin";
 import { hasCommitment } from "@/modules/ai/mask";
 import { assist } from "@/modules/ai/service";
 import { TASKS, type Product, type TaskName } from "@/modules/ai/tasks";
-import { reactivationKey, startSequenceFn } from "@/modules/reactivation/automation";
+import { startReactivation } from "@/modules/reactivation/automation";
 import { buildQueue } from "@/modules/reactivation/queue";
 import { describeItem, duplicateQuote, loadOrders } from "@/modules/reactivation/service";
 
@@ -50,13 +50,10 @@ export async function startAutomation(form: FormData) {
   const admin = adminClient();
   const info = await describeItem(supabase, admin, workspace.id, item);
   if (!info.automation || !info.contact) fail(path, info.why ?? "Automação não permitida.");
-  if (!startSequenceFn) fail(path, "Automação de reativação ainda não integrada.");
   let problem = "";
   try {
-    await startSequenceFn!(admin, workspace.id, {
-      contactId: info.contact!.id, automationKind: "reactivation",
-      dedupeKey: reactivationKey(info.contact!.id, item.last.external_key),
-    });
+    const r = await startReactivation(admin, workspace.id, info.contact!.id, item.last.external_key);
+    if (!r.started) problem = r.reason;
   } catch (e) { problem = message(e); }
   if (problem) fail(path, problem);
   done(path, "Sequência de reativação solicitada.");

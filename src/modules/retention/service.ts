@@ -96,7 +96,7 @@ export async function loadPurchases(db: SupabaseClient, ws: string, tz: string) 
   };
 }
 
-async function loadLost(db: SupabaseClient, ws: string, tz: string): Promise<Lost[]> {
+export async function loadLost(db: SupabaseClient, ws: string, tz: string): Promise<Lost[]> {
   const opps = (await fetchAll<Row>((a, b) => db.from("opportunities")
     .select("id,company_id,title,loss_reason,desired_delivery,created_at").eq("workspace_id", ws)
     .not("loss_reason", "is", null).order("id").range(a, b))).filter((o) => o.loss_reason);

@@ -39,7 +39,7 @@ export const AGENTS: AgentDef[] = [
     tools: [read("companies.read", "Ler empresas"), read("web.search", "Pesquisar na web"), draft("partnerships.save", "Registrar parceiros"), write("tasks.write", "Criar tarefas")] },
   { key: "retention", label: "Retenção", tier: "economy",
     objective: "Identificar recompra, recuperação e indicações.",
-    tools: [read("orders.read", "Ler pedidos"), draft("retention.save", "Sugerir ações"), write("tasks.write", "Criar tarefas")] },
+    tools: [read("orders.read", "Ler pedidos"), draft("retention.save", "Sugerir ações"), write("tasks.write", "Criar tarefas"), external("cadence.enroll", "Inscrever na reativação autorizada")] },
   { key: "tenders", label: "Compras públicas", tier: "standard",
     objective: "Pesquisar e resumir editais, requisitos e viabilidade.",
     tools: [read("pncp.read", "Consultar o PNCP"), draft("tenders.save", "Registrar editais"), write("tasks.write", "Criar tarefas")] },

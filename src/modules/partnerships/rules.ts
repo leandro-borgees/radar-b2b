@@ -17,9 +17,16 @@ export type CompanyLike = {
 };
 
 // Prefixos da CNAE 2.3 (subclasse só com dígitos). Vale a primeira regra que casar.
-const BY_CNAE: [string, Kind][] = [
-  ["7319001", "stands"], ["7311", "advertising"], ["82300", "events"], ["5620102", "buffet"], ["78", "hr"],
-  ["3299003", "signage"], ["3299004", "signage"], ["1813", "print"],
+// Descrições conferidas em 26/12/2026 na API oficial do IBGE: https://servicodados.ibge.gov.br/api/v2/cnae/
+export const BY_CNAE: [string, Kind, string][] = [
+  ["7319001", "stands", "Criação de estandes para feiras e exposições"],
+  ["7311", "advertising", "Agências de publicidade"],
+  ["82300", "events", "Organização de eventos, exceto culturais e esportivos"],
+  ["5620102", "buffet", "Alimentação para eventos e recepções (bufê)"],
+  ["78", "hr", "Seleção, agenciamento e locação de mão de obra"],
+  ["3299003", "signage", "Letras, letreiros e placas, exceto luminosos"],
+  ["3299004", "signage", "Painéis e letreiros luminosos"],
+  ["1813", "print", "Impressão de materiais para outros usos"],
 ];
 const BY_WORD: [RegExp, Kind][] = [
   [/endomarketing/, "endomarketing"], [/\bestandes?\b|\bstands?\b/, "stands"], [/congressos?\b/, "congress"],
@@ -36,8 +43,31 @@ export function classify(c: CompanyLike): { kind: Kind; evidence: string } | nul
   const byCnae = cnae ? BY_CNAE.find(([prefix]) => cnae.startsWith(prefix)) : undefined;
   const word = specific ?? (byCnae ? undefined : BY_WORD.find(([re]) => re.test(text)));
   if (word) return { kind: word[1], evidence: `Cadastro da empresa contém "${word[0].exec(text)![0]}" no nome ou segmento` };
-  if (byCnae) return { kind: byCnae[1], evidence: `CNAE ${c.cnae}${c.segment ? ` (${c.segment})` : ""} no cadastro da empresa` };
+  if (byCnae) return { kind: byCnae[1], evidence: `CNAE ${c.cnae} (IBGE: ${byCnae[2]}) no cadastro da empresa` };
   return null;
+}
+
+/** Marca de achado da pesquisa que ninguém conferiu ainda. */
+export const REVIEW_PREFIX = "A conferir na fonte. ";
+export const WEB_ORIGIN = "Origem: pesquisa web";
+
+export const ORIGINS = { web: "Pesquisa web", base: "Base de empresas", manual: "Cadastro manual" } as const;
+export type Origin = keyof typeof ORIGINS;
+export function originOf(value: unknown): Origin {
+  const first = history(value)[0]?.text ?? "";
+  return first.startsWith(WEB_ORIGIN) ? "web" : first.startsWith("Registrado como prospecto") ? "base" : "manual";
+}
+
+type StatRow = { id: string; status: string; recurring: boolean | null; history: unknown };
+/** Medição por canal de origem: quantos, ativos, recorrentes, indicações e indicações ganhas. */
+export function originStats(partners: StatRow[], referrals: { partnership_id: string; won: boolean }[]) {
+  return (Object.keys(ORIGINS) as Origin[]).map((origin) => {
+    const mine = partners.filter((p) => originOf(p.history) === origin);
+    const ids = new Set(mine.map((p) => p.id));
+    const sent = referrals.filter((r) => ids.has(r.partnership_id));
+    return { origin, total: mine.length, active: mine.filter((p) => p.status === "active").length,
+      recurring: mine.filter((p) => p.recurring).length, referrals: sent.length, won: sent.filter((r) => r.won).length };
+  }).filter((r) => r.total);
 }
 
 export const companyKey = (companyId: string) => `company:${companyId}`;
