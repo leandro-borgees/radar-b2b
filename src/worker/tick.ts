@@ -16,6 +16,7 @@ import { jobs as contacts } from "@/modules/contacts/jobs";
 import { jobs as maintenance } from "@/modules/maintenance/jobs";
 import { sendAlerts } from "@/modules/alerts/send";
 import { beat, heartbeatGap, raiseAlerts } from "@/modules/health/service";
+import { EmergencyHold, parkJob } from "@/modules/maintenance/emergency";
 import { holdIfPaused } from "@/modules/maintenance/pause";
 import { jobs as radar } from "@/modules/radar/jobs";
 import { jobs as reactivation } from "@/modules/reactivation/jobs";
@@ -38,6 +39,8 @@ async function run(job: Job, hardDeadline: number) {
       .eq("status", "running").eq("attempts", job.attempts);
     console.log(JSON.stringify({ level: "info", job: job.id, kind: job.kind, status: "done" }));
   } catch (e) {
+    // Emergência ativada no meio da execução: retém sem gastar tentativa.
+    if (e instanceof EmergencyHold) return void await parkJob(db, job);
     const message = e instanceof Error ? e.message : String(e);
     const final = job.attempts >= job.max_attempts;
     await db.from("jobs").update({

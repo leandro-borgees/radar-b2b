@@ -1,6 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { flag } from "@/lib/env";
 import { resolveConnection, type AccountOrigin } from "./account";
+import { assertNotStopped } from "@/modules/maintenance/emergency";
 import { getConnection, googleAuth, metaToken } from "./connections";
 import { googleIngest, metaEvent, withinWindow, type Event, type Provider } from "./conversion-payloads";
 import { json, ProviderError, type Fetch } from "./http";
@@ -62,6 +63,7 @@ export async function sendConversion(db: SupabaseClient, workspaceId: string, id
       const actionId = conn.config[row.kind === "sale_won" ? "saleActionId" : "qualifiedActionId"];
       if (!actionId) throw new Error("Configure o ID da ação de conversão na conexão.");
       const auth = await googleAuth(db, conn, f);
+      await assertNotStopped(db, workspaceId, "ads");
       const res = await json<{ requestId?: string }>(f, `${DATA_MANAGER}/events:ingest`, {
         method: "POST",
         headers: { authorization: `Bearer ${auth.accessToken}`, "content-type": "application/json" },
@@ -80,6 +82,8 @@ export async function sendConversion(db: SupabaseClient, workspaceId: string, id
       if (!dataset) throw new Error("Configure o ID do conjunto de dados (dataset) na conexão.");
       const event = metaEvent(row, conn.config.wabaId);
       const token = await metaToken(db, conn);
+      // Antes da marca: retido aqui continua reenviável, sem virar "incerto".
+      await assertNotStopped(db, workspaceId, "ads");
       // Marca condicional: dois workers nunca enviam o mesmo evento.
       const mark = await db.from("conversion_events").update({ payload: { ...row.payload, attemptedAt: new Date().toISOString() } })
         .eq("workspace_id", workspaceId).eq("id", row.id).is("payload->>attemptedAt", null).select("id");

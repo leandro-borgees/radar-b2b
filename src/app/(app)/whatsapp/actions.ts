@@ -9,6 +9,7 @@ import { phoneE164 } from "@/lib/format";
 import { enqueue } from "@/lib/jobs";
 import { COMMERCIAL, type Role } from "@/lib/roles";
 import { adminClient } from "@/lib/supabase/admin";
+import { emergencyReason } from "@/modules/maintenance/emergency";
 import { noteResponse } from "@/modules/attendance/response";
 import { upsertContact } from "@/modules/crm/service";
 import { TEMPLATE_COLS, must, type Template } from "@/modules/whatsapp/context";
@@ -76,6 +77,8 @@ export async function sendReply(f: FormData) {
       const token = flag("ALLOW_LIVE_SEND") && connection?.status === "connected" ? await getToken(admin, connection.id) : null;
       let id = `sim:${randomUUID()}`;
       if (token && connection) {
+        const stopped = await emergencyReason(admin, ws, "whatsapp");
+        if (stopped) throw new Error(stopped);
         const data = new FormData();
         data.set("messaging_product", "whatsapp");
         data.set("type", file.type);
@@ -280,7 +283,9 @@ export async function checkConnection() {
 }
 
 export async function subscribeWebhook() {
-  const { admin, connection } = await ownerConnection();
+  const { admin, ws, connection } = await ownerConnection();
+  const stopped = await emergencyReason(admin, ws, "integrations");
+  if (stopped) fail(CONN, stopped);
   const token = await getToken(admin, connection.id);
   if (!token) fail(CONN, "Sem token salvo.");
   try {

@@ -17,6 +17,8 @@ export type SearchDeps = Pick<AiDeps, "provider" | "model" | "limit" | "used" | 
   claude?: SearchClient; maxSearches?: number;
   /** Vaga diária/mensal reservada antes da primeira chamada paga. O servidor sempre informa. */
   quota?: Quota;
+  /** Pausa de emergência: motivo para não fazer a chamada paga agora. */
+  stopped?: () => Promise<string | null>;
 };
 
 /** `quotes` são trechos citados pela própria pesquisa; `publishedOn` é a data que ela informa para a página. */
@@ -77,6 +79,11 @@ export function anthropicWebSearch(deps: SearchDeps): WebSearchProvider | null {
             if (reservation) await deps.settle!(reservation, tokens, { input, output, extraMicros: searches * SEARCH_FEE_MICROS });
             else if (tokens) await deps.record(purpose, tokens);
           };
+          const stopped = await deps.stopped?.();
+          if (stopped) {
+            await charge(0);
+            return end({ error: stopped });
+          }
           let res: Anthropic.Beta.BetaMessage;
           try {
             res = await claude.beta.messages.stream({

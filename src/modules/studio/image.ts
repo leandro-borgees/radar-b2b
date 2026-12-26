@@ -11,6 +11,7 @@ import { EXT, MB, sniff, storagePath } from "@/modules/sales/files";
 import { reserveMedia } from "./media-quota";
 import { FORMATS, verify, describeFindings, type Facts, type Format } from "./rules";
 import { loadBrief, loadFacts } from "./service";
+import { assertNotStopped, emergencyReason } from "@/modules/maintenance/emergency";
 
 type Env = Record<string, string | undefined>;
 const CUSTOM_SIZES: Record<Format, string> = { "1:1": "1024x1024", "4:5": "1024x1280", "9:16": "1008x1792", "16:9": "1792x1008" };
@@ -125,11 +126,17 @@ export async function runImageJob(db: SupabaseClient, job: Job, deps: ImageDeps)
   const cfg = imageConfig(deps.env);
   if (!cfg.ready) return giveUp(`Configuração pendente: ${cfg.missing.join(", ")}.`);
   if (cfg.dailyLimit === 0) return giveUp("Geração de imagens desligada (limite diário zero).");
+  await assertNotStopped(db, ws, "media");
   const slot = await reserveMedia(db, ws, "image", { daily: cfg.dailyLimit, monthly: cfg.monthlyLimit });
   if ("error" in slot) return giveUp(slot.error);
   if (!await consumeApproval(db, ws, approvalId, approvalInput(c))) {
     await slot.release();
     return giveUp("Sem aprovação válida (pendente, recusada ou vencida).");
+  }
+  const stopped = await emergencyReason(db, ws, "media");
+  if (stopped) {
+    await slot.release();
+    return giveUp(`${stopped} Peça nova aprovação.`);
   }
 
   try {

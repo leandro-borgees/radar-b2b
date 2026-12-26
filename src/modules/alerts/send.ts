@@ -2,6 +2,7 @@
  * E-mail transacional aos destinatários que a operação configurou (nunca a clientes).
  * Um e-mail agrupado por destinatário; cada categoria tem dedupe (mesmos itens, 24 h) e intervalo mínimo,
  * reservados antes do envio. Envio real exige ALLOW_LIVE_SEND (liveProvider); sem ele nada é reservado.
+ * Exceção explícita à pausa de emergência: estes avisos ao próprio dono continuam saindo.
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { sha256 } from "@/lib/crypto";

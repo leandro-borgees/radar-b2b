@@ -2,6 +2,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { isProtected } from "@/modules/crm/service";
 import type { Job, ModuleJobs } from "@/lib/jobs";
 import { noteResponse } from "@/modules/attendance/response";
+import { EMERGENCY, EmergencyHold } from "@/modules/maintenance/emergency";
 import { pausedWorkspaces } from "@/modules/maintenance/pause";
 import { TEMPLATE_COLS, checkEligibility, must, type Template } from "./context";
 import { findOrCreateConversation } from "./conversations";
@@ -69,6 +70,7 @@ export async function sequenceStep(job: Job, db: SupabaseClient) {
   });
   const sent = await dispatch(db, ws, queued.id);
   if (sent.status === "failed") throw new Error(sent.status_detail ?? "Falha no envio");
+  if (sent.status_detail === EMERGENCY) throw new EmergencyHold("whatsapp");
   if (sent.status === "blocked") return later();
   if (sent.status === "queued") return stop("Envio com resultado desconhecido");
   if (sent.status === "accepted") await replayStatuses(db, ws, sent.id);
@@ -88,6 +90,7 @@ async function scheduledSend(job: Job, db: SupabaseClient) {
     // O prazo conta a saída real da resposta agendada, não a hora em que ela foi escrita.
     if (own.data?.idempotency_key?.startsWith("manual:")) await noteResponse(db, job.workspace_id!, own.data.conversation_id);
   }
+  if (sent.status_detail === EMERGENCY) throw new EmergencyHold("whatsapp");
   if (sent.status === "failed") throw new Error(sent.status_detail ?? "Falha no envio");
 }
 

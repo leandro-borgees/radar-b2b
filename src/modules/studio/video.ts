@@ -11,6 +11,7 @@ import { checkUrl } from "@/modules/radar/net";
 import { reserveMedia } from "./media-quota";
 import { describeFindings, verify, type Facts } from "./rules";
 import { loadBrief, loadFacts } from "./service";
+import { assertNotStopped, emergencyReason } from "@/modules/maintenance/emergency";
 
 type Env = Record<string, string | undefined>;
 export const VIDEO_BUCKET = "private-files";
@@ -261,6 +262,7 @@ export async function runVideoJob(db: SupabaseClient, job: Job, deps: VideoDeps)
   if (storage) return giveUp(storage);
   const brief = await loadBrief(db, ws, c.briefId);
   if (!brief) return giveUp("Briefing removido.");
+  await assertNotStopped(db, ws, "media");
   const slot = await reserveMedia(db, ws, "video", { daily: cfg.dailyLimit, monthly: cfg.monthlyLimit }, now);
   if ("error" in slot) return giveUp(slot.error);
   if (!await consumeApproval(db, ws, approvalId, videoApproval(c))) {
@@ -278,6 +280,13 @@ export async function runVideoJob(db: SupabaseClient, job: Job, deps: VideoDeps)
   if (inserted.error) await slot.release();
   if (inserted.error) return giveUp(`Nada foi enviado ao provedor: ${inserted.error.message}. Peça nova aprovação.`);
   const asset = inserted.data as Row;
+
+  const stopped = await emergencyReason(db, ws, "media");
+  if (stopped) {
+    await slot.release();
+    await save(asset, { ...video, state: "failed", message: stopped });
+    return giveUp(`${stopped} Peça nova aprovação.`);
+  }
 
   let taskId: string;
   try {

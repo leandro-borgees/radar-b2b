@@ -9,6 +9,7 @@ import { appUrl, flag } from "@/lib/env";
 import { today } from "@/lib/format";
 import { release, reserve, reserveSlot } from "@/lib/reserve";
 import { fetchAll } from "@/modules/reports/fetch";
+import { emergencyReason } from "@/modules/maintenance/emergency";
 import { suppress } from "@/modules/contacts/suppression";
 import { zonedToIso, isoToZoned } from "@/modules/crm/util";
 import { isBusinessDay, type Calendar } from "@/modules/scoring/sla";
@@ -98,6 +99,8 @@ export async function sendDraft(db: SupabaseClient, ws: string, messageId: strin
   // Voltar para "manual" revoga também o que o automático já tinha na fila.
   if (o.auto && s.mode !== "auto") return no("Envio automático desligado.");
   if (paused?.automations_paused) return later("Automações pausadas.");
+  const emergency = await emergencyReason(db, ws, "email");
+  if (emergency) return later(emergency);
   if (!s.fromEmail || !s.footer.trim()) return no("Configure o remetente e a identificação do rodapé.");
 
   const m = must(await db.from("outreach_messages").select("id,enrollment_id,opportunity_id,contact_id,channel,status,subject,body,context,idempotency_key")
@@ -141,6 +144,15 @@ export async function sendDraft(db: SupabaseClient, ws: string, messageId: strin
   if (!claimed.length) {
     await free();
     return no("Rascunho já tratado.");
+  }
+
+  // Última conferência, logo antes da chamada: devolve o rascunho intacto e libera as vagas.
+  const stopped = await emergencyReason(db, ws, "email");
+  if (stopped) {
+    must(await db.from("outreach_messages").update({ status: "draft", occurred_at: null, result: null, context: m.context })
+      .eq("workspace_id", ws).eq("id", m.id).eq("status", "failed"));
+    await free();
+    return later(stopped);
   }
 
   const link = `${appUrl()}/api/public/unsubscribe?t=${unsubscribeToken(ws, contact.id, m.id)}`;

@@ -2,6 +2,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { flag } from "@/lib/env";
 import { getConnection, googleAuth, metaToken } from "./connections";
 import { publishBlockers, type CampaignRow } from "./gate";
+import { guardedFetch } from "@/modules/maintenance/emergency";
 import { campaignOperations, mutate } from "./google";
 import { publishInstagram, type Progress } from "./meta";
 import { googleSpecSchema, instagramSpecSchema, specHash } from "./spec";
@@ -50,18 +51,20 @@ export async function publishCampaign(db: SupabaseClient, admin: SupabaseClient,
   try {
     let externalId: string;
     let effective: Record<string, unknown>;
+    // Confere a pausa de emergência antes de cada escrita no provedor.
+    const remote = guardedFetch(admin, workspaceId);
     if (c.channel === "google_search") {
       const auth = await googleAuth(admin, conn);
       const ops = campaignOperations(conn.external_account_id, c.name, Number(c.daily_budget_cents), googleSpecSchema.parse(c.spec));
-      await mutate(fetch, auth, conn.external_account_id, ops, true);
-      const res = await mutate(fetch, auth, conn.external_account_id, ops, false);
+      await mutate(remote, auth, conn.external_account_id, ops, true);
+      const res = await mutate(remote, auth, conn.external_account_id, ops, false);
       const names = (res.mutateOperationResponses ?? []).map((r) => Object.values(r)[0]?.resourceName ?? "");
       externalId = names.find((n) => n.includes("/campaigns/"))?.split("/").pop() ?? "";
       if (!externalId) throw new Error("Google não retornou o ID da campanha. Confira o gerenciador antes de tentar de novo.");
       effective = { resourceNames: names };
     } else {
       const token = await metaToken(admin, conn);
-      partial = await publishInstagram(fetch, token, {
+      partial = await publishInstagram(remote, token, {
         accountId: conn.external_account_id, pageId: conn.config.pageId ?? "",
         instagramUserId: conn.config.instagramUserId ?? "", name: c.name,
         dailyBudgetCents: Number(c.daily_budget_cents), spec: instagramSpecSchema.parse(c.spec),

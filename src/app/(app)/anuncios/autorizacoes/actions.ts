@@ -5,6 +5,7 @@ import { toCents } from "@/lib/format";
 import { adminClient } from "@/lib/supabase/admin";
 import { ACTIONS, executeAdChange, monthCapEntry, requestAdChange, type Action, type Change } from "@/modules/ads/executor";
 import { zonedToIso } from "@/modules/crm/util";
+import { emergencyReason, guardedFetch } from "@/modules/maintenance/emergency";
 
 const PAGE = "/anuncios/autorizacoes";
 const field = (f: FormData, k: string) => String(f.get(k) ?? "").trim();
@@ -71,11 +72,14 @@ export async function executeChange(f: FormData) {
     .eq("id", field(f, "approval")).eq("action_kind", "ads.change").maybeSingle();
   if (!data) fail(PAGE, "Pedido não encontrado.");
   const c = data!.content as Change;
+  // Antes de executar, para não consumir a aprovação; o fetch confere de novo antes de cada escrita.
+  const stopped = await emergencyReason(admin, workspace.id, "ads");
+  if (stopped) fail(PAGE, stopped);
   let problem = "", notice = "";
   try {
     const r = await executeAdChange(admin, workspace.id, data!.id, {
       authorizationId: c.authorizationId, campaignId: c.campaignId, action: c.action, newDailyBudgetCents: c.newDailyBudgetCents,
-    }, { timeZone: workspace.timezone });
+    }, { timeZone: workspace.timezone, fetch: guardedFetch(admin, workspace.id) });
     notice = r.notice ?? "";
     if (r.status === "blocked") problem = `Nada foi enviado à plataforma. ${r.blockers.join(" ")}`;
     else if (r.status === "failed") problem = `A plataforma não aplicou a mudança. ${r.blockers.join(" ")}`;

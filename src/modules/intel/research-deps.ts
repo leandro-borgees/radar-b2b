@@ -8,12 +8,14 @@ import { pickModel } from "@/modules/ai/provider";
 import { aiDeps } from "@/modules/ai/service";
 import { searchQuota } from "./quota";
 import { MAX_SEARCHES, type SearchDeps } from "./web-search";
+import { emergencyReason } from "@/modules/maintenance/emergency";
 
 export function searchDeps(workspaceId: string, opts: { agent: string; limit?: number | null }): SearchDeps {
   const ai = pickModel(process.env, "standard");
   const max = Number(process.env.RESEARCH_MAX_SEARCHES);
   return {
     ...aiDeps(workspaceId, { tier: "standard", ...opts }),
+    stopped: () => emergencyReason(adminClient(), workspaceId, "research"),
     // O teto diário da operação vale para toda pesquisa na web, do agente ou pedida na tela.
     reserve: dailyReserve((limit) => aiDeps(workspaceId, { tier: "standard", ...opts, limit }).reserve!,
       opts.limit ?? null, () => dailyCap(adminClient(), workspaceId, today())),

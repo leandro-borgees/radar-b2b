@@ -6,9 +6,13 @@ import { COMMERCIAL } from "@/lib/roles";
 import { agentDef } from "@/modules/agents/registry";
 import type { Budget, Priority, WeekPlan } from "@/modules/agents/plan";
 import { dailyLimit } from "@/modules/agents/budget";
+import { adminClient } from "@/lib/supabase/admin";
+import { emergencyState } from "@/modules/maintenance/emergency";
+import { heldCount } from "@/modules/maintenance/resume";
 import { fetchAll } from "@/modules/reports/fetch";
 import { PAUSE_NOTE, TASK_STATUS, TASK_TONE, usd, type TaskStatus } from "../agentes/labels";
 import { completeTask, generatePlan, revokeAll, setPause } from "./actions";
+import { EmergencyCard } from "./emergency-card";
 import { APPROVAL_COLUMNS, ApprovalItem, type Approval } from "./approval";
 import { CycleCard, type CycleRun, type CycleTask } from "./cycle-card";
 import { WeekCard } from "./week-card";
@@ -60,6 +64,8 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ o
   const perDay = owner ? await dailyLimit(supabase, workspace.id) : null;
 
   const paused = Boolean(settings.data?.automations_paused);
+  const emergency = await emergencyState(supabase, workspace.id);
+  const held = owner && emergency.available ? await heldCount(adminClient(), workspace.id) : 0;
   const pending = (approvals?.data ?? []) as Approval[];
   const report = (plan?.data ?? null) as Plan | null;
   const priorities = report?.content.priorities ?? [];
@@ -84,6 +90,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ o
     <>
       <PageHeader title="Central de comando" hint="O que a IA fez, o que precisa de você e o que mais importa agora">
         <div className="flex flex-wrap gap-2">
+          {owner && <a className={ghostCls} href="#emergencia">Pausa de emergência</a>}
           <Link className={ghostCls} href="/assistente">Radar IA</Link>
           <Link className={ghostCls} href="/agentes">Agentes</Link>
           {manager && <Link className={ghostCls} href="/configuracoes/radar">Configurar o Radar</Link>}
@@ -91,6 +98,12 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ o
       </PageHeader>
       <Flash params={params} />
       {paused && <p role="status" className="mb-4 rounded-md bg-amber-50 p-3 text-sm text-amber-900">Automações interrompidas. Agentes e trabalhos automáticos esperam a liberação; ações manuais continuam.</p>}
+
+      {emergency.channels.length > 0 && (
+        <p role="alert" className="mb-4 rounded-md bg-red-50 p-3 text-sm font-medium text-red-900">
+          Pausa de emergência ligada: nada sai nos canais bloqueados, nem o que for pedido à mão.
+        </p>
+      )}
 
       <div className="mb-4">
         <CycleCard root={root} nodes={nodes} runs={(cycleRuns?.data ?? []) as CycleRun[]} paused={paused} manager={manager}
@@ -180,6 +193,8 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ o
             </div>
           )}
         </Card>
+
+        {owner && <EmergencyCard state={emergency} held={held} />}
 
         <Card title="Controle das automações">
           {manager ? (

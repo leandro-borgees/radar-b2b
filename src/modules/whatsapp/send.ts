@@ -2,6 +2,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { isWhatsApp } from "./conversations";
 import { flag } from "@/lib/env";
 import { release, reserveSlot } from "@/lib/reserve";
+import { UNREADABLE, emergencyReason } from "@/modules/maintenance/emergency";
 import { TEMPLATE_COLS, checkEligibility, dailyLimit, must, type Template } from "./context";
 import { MetaError, getConnection, getToken, graph } from "./meta";
 
@@ -65,6 +66,8 @@ export async function dispatch(admin: SupabaseClient, workspaceId: string, messa
     return load();
   };
   const block = (reason: string) => finish({ status: "blocked", status_detail: reason });
+  // Sem conseguir ler a pausa nada sai, mas é falha (o job repete), não bloqueio que o encerraria.
+  const halt = (reason: string) => (reason === UNREADABLE ? finish({ status: "failed", status_detail: reason }) : block(reason));
 
   let request: { token: string; phoneNumberId: string; payload: Record<string, unknown> };
   try {
@@ -74,6 +77,8 @@ export async function dispatch(admin: SupabaseClient, workspaceId: string, messa
     if (String(conversation.phone).startsWith("web:")) return await block("Conversa do webchat: responda pela tela do webchat.");
     if (!isWhatsApp(conversation.phone)) return await block("Conversa de e-mail: responda pela sua caixa de e-mail.");
     if (String(conversation.phone).startsWith("bsuid:")) return await block("Usuário sem telefone visível: responda pelo aplicativo.");
+    const stopped = await emergencyReason(admin, workspaceId, "whatsapp");
+    if (stopped) return await halt(stopped);
     const spec = msg.media?.send ?? {};
     const template = msg.template_id
       ? (must(await admin.from("message_templates").select(TEMPLATE_COLS)
@@ -123,6 +128,12 @@ export async function dispatch(admin: SupabaseClient, workspaceId: string, messa
     throw e;
   }
   if (!slot) return block("Limite diário de envios atingido.");
+  // Última conferência, logo antes da chamada: a emergência pode ter sido ligada depois do início.
+  const stopped = await emergencyReason(admin, workspaceId, "whatsapp");
+  if (stopped) {
+    await release(admin, "wa_day", slot);
+    return halt(stopped);
+  }
 
   let providerId: string;
   try {

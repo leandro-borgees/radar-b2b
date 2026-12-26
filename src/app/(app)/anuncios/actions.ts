@@ -11,6 +11,7 @@ import { importFromApi, storeMetrics } from "@/modules/ads/import";
 import { parseMetricsCsv } from "@/modules/ads/metrics";
 import { publishCampaign } from "@/modules/ads/publish";
 import { specHash, validateCampaign, type Channel } from "@/modules/ads/spec";
+import { emergencyReason } from "@/modules/maintenance/emergency";
 
 const OWNER: Role[] = ["owner"];
 const EDITORS: Role[] = ["owner", "media"];
@@ -105,6 +106,8 @@ export async function publish(f: FormData) {
   const c = await load(ctx, field(f, "id"));
   const back = `/anuncios/${c.id}`;
   let result = { ok: false, message: "" };
+  const stopped = await emergencyReason(adminClient(), ctx.workspace.id, "ads");
+  if (stopped) fail(back, stopped);
   try {
     result = await publishCampaign(ctx.supabase, adminClient(), ctx.workspace.id, c.id);
   } catch (e) {

@@ -24,18 +24,21 @@ const CM: Role[] = [...C, "media"];
 const NONE: Role[] = [];
 
 type Ctx = Record<"ws" | "company" | "contact" | "stage" | "opportunity" | "connection" | "campaign" | "product"
-  | "competitor" | "cadence" | "enrollment" | "task" | "run" | "source" | "partnership" | "experiment" | "user", string>;
+  | "competitor" | "cadence" | "enrollment" | "task" | "run" | "source" | "partnership" | "experiment" | "authorization" | "user", string>;
 type Spec = {
   read: Role[]; insert: Role[]; update: Role[]; delete: Role[];
   /** Linha válida; `n` diferencia as colunas únicas. */
   row: (c: Ctx, n: string) => Record<string, unknown>;
 };
+/** Colunas sem chave estrangeira: valor estável por `n`, para não contarem como referência. */
+const fixedId = (n: string) => `00000000-0000-4000-8000-${Buffer.from(n).toString("hex").slice(-12).padStart(12, "0")}`;
 const spec = (read: Role[], write: Role[], row: Spec["row"], over: Partial<Spec> = {}): Spec =>
   ({ read, insert: write, update: write, delete: write, row, ...over });
 
 /** A ordem importa: pais antes dos filhos (a chave em Ctx é preenchida com o id da linha semeada). */
 const TABLES: Record<string, Spec & { as?: keyof Ctx }> = {
   radar_settings: spec([...C, "media", "finance"], M, (c) => ({ workspace_id: c.ws }), { delete: NONE }),
+  emergency_stops: spec([...C, "media", "production", "finance"], O, (c) => ({ workspace_id: c.ws }), { delete: NONE }),
   agent_configs: spec(C, O, (c, n) => ({ workspace_id: c.ws, agent: `a_${n}`.replace(/[^a-z_]/g, "_").slice(0, 30) }), { delete: NONE }),
   agent_tasks: { ...spec(C, NONE, (c, n) => ({ workspace_id: c.ws, agent: "research", kind: "k", title: `Tarefa ${n}` })), as: "task" },
   agent_runs: { ...spec(C, NONE, (c) => ({ workspace_id: c.ws, task_id: c.task, agent: "research", config_version: 1 })), as: "run" },
@@ -62,7 +65,8 @@ const TABLES: Record<string, Spec & { as?: keyof Ctx }> = {
   channel_configs: spec([...CM, "finance"], [...M, "media"], (c, n) => ({ workspace_id: c.ws, channel: `c_${n}`.replace(/[^a-z_]/g, "_").slice(0, 30) })),
   touchpoints: spec(CM, NONE, (c, n) => ({ workspace_id: c.ws, opportunity_id: c.opportunity, channel: "email", dedupe_key: n })),
   ad_search_terms: spec([...M, "media", "finance"], OM, (c, n) => ({ workspace_id: c.ws, campaign_external_id: "1", term: n, day: "2026-01-01", source: "file" })),
-  ad_authorizations: spec([...M, "media"], O, (c) => ({ workspace_id: c.ws, connection_id: c.connection, campaign_id: c.campaign, actions: "{pause}", max_daily_budget_cents: 100, expires_at: "2099-01-01" }), { delete: NONE }),
+  ad_authorizations: { ...spec([...M, "media"], O, (c) => ({ workspace_id: c.ws, connection_id: c.connection, campaign_id: c.campaign, actions: "{pause}", max_daily_budget_cents: 100, expires_at: "2099-01-01" }), { delete: NONE }), as: "authorization" },
+  ad_budget_reservations: spec([...M, "media"], NONE, (c, n) => ({ workspace_id: c.ws, connection_id: c.connection, campaign_id: c.campaign, authorization_id: c.authorization, approval_id: fixedId(n), action: "pause", external_id: "1", status: "applied" })),
   ad_recommendations: spec([...M, "media"], OM, (c, n) => ({ workspace_id: c.ws, campaign_id: c.campaign, kind: "k", title: "t", window_days: 7, sample_size: 1, dedupe_key: n })),
   creative_briefs: spec(CM, CM, (c, n) => ({ workspace_id: c.ws, name: `Briefing ${n}`, objective: "o", audience: "a", channel: "email", product_id: c.product, campaign_id: c.campaign })),
   creative_assets: spec(CM, CM, (c) => ({ workspace_id: c.ws, kind: "ad_text", body: "texto", source: "rules" })),
@@ -86,6 +90,7 @@ const RPCS = {
   consume_approval: "service",
   claim_agent_task: "service",
   reserve_ai_tokens: "service",
+  settle_uncertain_ad_change: "service",
 } as const;
 
 let pg: PGlite, A: Ctx, B: Ctx, ownerB: string;
@@ -282,6 +287,7 @@ describe("RPCs", () => {
     consume_approval: ["select consume_approval($1, $2, 'h') as r", [c.ws, approval]],
     claim_agent_task: ["select claim_agent_task($1, true) as r", [c.task]],
     reserve_ai_tokens: ["select reserve_ai_tokens($1, 'teste', 1, 1000) as r", [c.ws]],
+    settle_uncertain_ad_change: ["select settle_uncertain_ad_change($1, gen_random_uuid(), 'applied', 1, 'paused') as r", [c.ws]],
   } satisfies Record<keyof typeof RPCS, [string, unknown[]]>)[name] as [string, unknown[]];
   const approvalOf = (c: Ctx) => one("select id from approvals where workspace_id = $1", [c.ws]);
   const result = async (actor: Actor | { id: string }, q: [string, unknown[]]) => as(actor, async () => {
