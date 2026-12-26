@@ -25,7 +25,7 @@ export default async function Report() {
         {role !== "media" && <Link className={ghostCls} href="/carteira/feedback">Voltar</Link>}
       </PageHeader>
       {!report ? <p role="alert" className="text-sm">{UNAVAILABLE}</p> : !report.total ? <Empty>Nenhum feedback no período.</Empty> : (
-        <div className="grid gap-4">
+        <div className="grid grid-cols-1 gap-4">
           <Card title="Por produto">
             <Table head={["Produto", "Relatos", "Nota média", "Positivo / negativo / misto", "Assuntos"]}>
               {report.products.map((p) => (
