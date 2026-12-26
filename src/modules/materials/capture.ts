@@ -41,12 +41,16 @@ export async function publicMaterial(db: SupabaseClient, ws: { id: string; timez
   return m && (!m.expires_on || String(new Date(m.expires_on).toISOString()).slice(0, 10) >= today(ws.timezone, now)) ? m : null;
 }
 
-/** Soma uma visita à página de captura (agregado por dia, sem identificar ninguém). */
-export async function countVisit(db: SupabaseClient, ws: string, slug: string, now = new Date()) {
+/**
+ * Soma uma visita à página de captura (agregado por dia, sem identificar ninguém). Robô óbvio é contado à parte
+ * (0061): visitas é a estimativa de pessoas, não uma identificação.
+ */
+export async function countVisit(db: SupabaseClient, ws: string, slug: string, now = new Date(), robot = false) {
   const space = must(await db.from("workspaces").select("id,timezone").eq("id", ws).single()) as { id: string; timezone: string };
   const material = await publicMaterial(db, space, slug, now);
   if (!material) return;
-  const r = await db.rpc("count_material_visit", { p_ws: ws, p_material: material.id, p_slug: material.slug, p_day: today(space.timezone, now) });
+  const visit = { p_ws: ws, p_material: material.id, p_slug: material.slug, p_day: today(space.timezone, now) };
+  const r = await db.rpc("count_material_visit", robot ? { ...visit, p_robot: true } : visit);
   // Sem a migração 0046 a função não existe: a medição só não acontece.
   if (r.error && r.error.code !== "PGRST202" && !/function .*count_material_visit.* does not exist/i.test(r.error.message)) throw new Error(r.error.message);
 }
@@ -138,7 +142,8 @@ export async function submitCapture(db: SupabaseClient, fields: Record<string, s
 }
 
 /** Confere validade, revogação e versão no momento do download. */
-export async function deliver(db: SupabaseClient, token: string, now = new Date()) {
+/** `robot`: o arquivo é entregue, mas não conta como entrega a uma pessoa (verificadores de link). */
+export async function deliver(db: SupabaseClient, token: string, now = new Date(), robot = false) {
   if (!/^[A-Za-z0-9_-]{32}$/.test(token)) return null;
   const row = must(await db.from("material_downloads").select("id,workspace_id,material_id,token_expires_at,delivered_at")
     .eq("token_hash", sha256(token)).maybeSingle()) as
@@ -148,7 +153,7 @@ export async function deliver(db: SupabaseClient, token: string, now = new Date(
   const own = must(await db.from("materials").select("slug").eq("workspace_id", ws.id).eq("id", row.material_id).single()) as { slug: string };
   const material = await publicMaterial(db, ws, own.slug, now);
   if (material?.id !== row.material_id) return null;
-  if (!row.delivered_at) {
+  if (!row.delivered_at && !robot) {
     must(await db.from("material_downloads").update({ delivered_at: now.toISOString() }).eq("workspace_id", ws.id).eq("id", row.id));
   }
   return { ...material, workspaceId: ws.id };

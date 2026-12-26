@@ -99,11 +99,11 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ o
         ))}
       </ul>
       {numbers && (
-        <Card title="Resultados (capturas sem testes; visitas contam toda abertura da página)">
+        <Card title="Resultados (capturas sem testes; visitas são a estimativa de pessoas; robôs óbvios ficam à parte e a identificação não é perfeita)">
           {!numbers.bySlug.length ? <p className="text-sm">Nenhuma captura ainda.</p> : (
             <ul className="space-y-1 text-sm">
               {numbers.bySlug.map((r) => (
-                <li key={r.slug}>{r.slug}: {r.visits === null ? "visitas não medidas" : `${r.visits} visita(s)`}, {r.captures} captura(s) de {r.contacts} contato(s), {r.delivered} entrega(s), {r.optIns} autorização(ões) de ofertas, {r.leads} lead(s) novo(s), {r.quotes} orçamento(s){manager && `, ${r.orders} pedido(s), ${brl(r.revenueCents)}`}</li>
+                <li key={r.slug}>{r.slug}: {r.visits === null ? "visitas não medidas" : `${r.visits} visita(s) estimada(s) de pessoas${r.robots === null ? "" : ` (${r.rawVisits} brutas, ${r.robots} de robô)`}`}, {r.captures} captura(s) de {r.contacts} contato(s), {r.uniqueDelivered} contato(s) com entrega ({r.delivered} arquivo(s)), {r.optIns} autorização(ões) de ofertas, {r.leads} lead(s) novo(s), {r.quotes} orçamento(s){manager && `, ${r.orders} pedido(s), ${brl(r.revenueCents)}`}</li>
               ))}
             </ul>
           )}

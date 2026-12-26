@@ -256,7 +256,7 @@ export async function anonymizeSubject(
   const scrub = (v: unknown) => (typeof v === "string" && local ? v.replace(local, ANONYMOUS) : v);
   for (const o of d.opportunities) {
     await patch("opportunities", [o.id], {
-      title: scrub(o.title), signal_reason: scrub(o.signal_reason), next_action: scrub(o.next_action), viability_note: scrub(o.viability_note),
+      title: scrub(o.title), signal_reason: scrub(o.signal_reason), next_action: scrub(o.next_action), viability_note: scrub(o.viability_note), ...(o.delivery_destination ? { delivery_destination: null } : {}),
     });
   }
   // O texto das atividades de etapa é o nome da etapa e conta nos indicadores.

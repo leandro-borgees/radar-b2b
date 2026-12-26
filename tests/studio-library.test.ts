@@ -1,7 +1,7 @@
 import type { PGlite } from "@electric-sql/pglite";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { beforeAll, describe, expect, it } from "vitest";
-import { publishViaApi } from "@/modules/marketing/social-adapter";
+import { socialStatus } from "@/modules/marketing/social-adapter";
 import { adMetricsOf, approvers, loadLibrary, type Filters } from "@/modules/studio/library";
 import { freshDb, seedWorkspace } from "./db-harness";
 import { pgClient } from "./pg-client";
@@ -48,6 +48,6 @@ describe("biblioteca do estúdio", () => {
 
 describe("rede social", () => {
   it("não finge publicar", async () => {
-    expect(await publishViaApi("instagram")).toMatchObject({ ok: false, reason: "not_configured" });
+    expect(socialStatus("instagram")).toMatchObject({ configured: false });
   });
 });

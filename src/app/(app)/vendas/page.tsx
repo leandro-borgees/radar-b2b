@@ -1,3 +1,4 @@
+import { canonicalStage } from "@/modules/crm/stages";
 import Link from "next/link";
 import { Badge, buttonCls, Empty, Flash, ghostCls, inputCls, PageHeader, Pagination } from "@/components/ui";
 import { requireContext } from "@/lib/auth";
@@ -113,7 +114,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<Rec
               confirmedSignal: signal ? { kind: signal.kind, evidence: signal.description } : null,
               segment: r.companies?.segment, department: c?.department,
             });
-            const stage = stages.find((s) => s.id === r.stage_id)?.name ?? "";
+            const found = stages.find((s) => s.id === r.stage_id);
             const owner = members.find((m) => m.userId === r.owner_id)?.email;
             return (
               <li key={r.id} className="rounded-lg border border-stone-200 bg-white p-3 text-sm">
@@ -129,7 +130,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<Rec
                 {c ? (
                   <div className="mt-2">
                     <ContactLinks contact={c} suppressions={suppressions} text={approach.text} opportunityId={r.id} back={back} discard
-                      purpose={inbound ? "inbound" : NEGOTIATION_STAGES.includes(stage) ? "proposal" : "prospecting"} />
+                      purpose={inbound ? "inbound" : found && NEGOTIATION_STAGES.includes(canonicalStage(found)) ? "proposal" : "prospecting"} />
                   </div>
                 ) : <p className="mt-2 text-stone-600">Sem contato. {r.companies?.domain && <a className="underline" href={`https://${r.companies.domain}`} target="_blank" rel="noreferrer">Abrir o site</a>}</p>}
                 <div className="mt-2 flex flex-wrap items-center gap-3">

@@ -23,6 +23,7 @@ export const CHANNEL_CATALOG: ChannelDef[] = [
   ch("seo", "SEO (busca orgânica)", "UTM utm_source=google e utm_medium=organic", "/marketing/canais", "https://search.google.com/search-console"),
   ch("google_business_profile", "Perfil da Empresa no Google", "UTM utm_source=google_business no link do perfil", "/marketing/canais", "https://business.google.com"),
   ch("instagram_organic", "Instagram orgânico", "UTM utm_source=instagram sem mídia paga", "/marketing/canais", "https://www.instagram.com"),
+  ch("facebook_organic", "Facebook orgânico", "UTM utm_source=facebook sem mídia paga", "/marketing/canais", "https://www.facebook.com"),
   ch("content", "Conteúdo", "UTM utm_medium=content ou blog", "/estudio"),
   ch("site", "Site e formulários", "Formulário de cotação do site", "/site"),
   ch("email", "E-mail", "Cadastro manual ou UTM utm_medium=email", "/funil"),
@@ -80,6 +81,7 @@ export function classify(origin: Partial<Origin> | null | undefined): string | n
   if (["google_business", "googlebusiness", "gbp", "gmb"].includes(source)) return "google_business_profile";
   if (medium === "organic" && ["google", "bing"].includes(source)) return "seo";
   if (["instagram", "ig"].includes(source) && !paid) return "instagram_organic";
+  if (source === "facebook" && !paid) return "facebook_organic";
   if (source === "linkedin") return "linkedin";
   if (medium === "content" || medium === "blog") return "content";
   if (medium === "email") return "email";

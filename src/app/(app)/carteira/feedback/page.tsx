@@ -20,7 +20,7 @@ export default async function Inbox({ searchParams }: { searchParams: Promise<{ 
   const consent = <label className="flex items-center gap-2 text-sm"><input type="checkbox" name="authorized" required /> A origem é minha e tenho autorização para registrar</label>;
   return (
     <>
-      <PageHeader title="Reputação e feedback" hint="Registro manual ou CSV de fontes próprias. Não há coleta automática nem publicação pelo Radar.">
+      <PageHeader title="Reputação e feedback" hint="Registro manual, CSV de fontes próprias ou avaliações do Perfil da Empresa conectado. Resposta só sai com autorização.">
         <Link className={ghostCls} href="/carteira/feedback/relatorio">Relatório</Link>
         <Link className={ghostCls} href="/carteira">Voltar</Link>
       </PageHeader>

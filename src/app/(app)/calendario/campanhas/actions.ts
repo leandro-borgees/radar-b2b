@@ -7,7 +7,7 @@ import type { Role } from "@/lib/roles";
 import { appUrl } from "@/lib/env";
 import { adminClient } from "@/lib/supabase/admin";
 import { confirmRemoved, linkCampaign, pauseLinkedAds, prepareDrafts, withdrawalText } from "@/modules/seasonal/links";
-import { approvePlan, cancelPlan, createLandingDraft, createPlan, loadPlans, missingTable, setStepDone, UNAVAILABLE } from "@/modules/seasonal/service";
+import { assignStep, approvePlan, cancelPlan, createLandingDraft, createPlan, loadPlans, missingTable, setStepDone, UNAVAILABLE } from "@/modules/seasonal/service";
 
 const MANAGERS: Role[] = ["owner", "commercial_manager"];
 const PATH = "/calendario/campanhas";
@@ -104,5 +104,12 @@ export async function step(form: FormData) {
   await act(["owner", "commercial_manager", "sales"], async ({ workspace, user }) => {
     await setStepDone(adminClient(), workspace.id, id(form, "step"), user.id, form.get("done") === "1");
     return "Passo atualizado.";
+  });
+}
+
+export async function owner(form: FormData) {
+  await act(MANAGERS, async ({ workspace }) => {
+    await assignStep(adminClient(), workspace.id, id(form, "step"), String(form.get("owner") ?? "") || null);
+    return "Responsável atualizado.";
   });
 }

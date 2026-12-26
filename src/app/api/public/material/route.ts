@@ -3,6 +3,7 @@ import { deliver, submitCapture } from "@/modules/materials/capture";
 import { materialPdf } from "@/modules/materials/assets";
 import { renderHtml } from "@/modules/materials/pdf";
 import { guard, reply, textFields } from "@/modules/site/public-request";
+import { isObviousRobot } from "@/modules/site/robots-ua";
 
 export async function POST(request: Request) {
   const db = adminClient();
@@ -18,7 +19,7 @@ export async function POST(request: Request) {
 export async function GET(request: Request) {
   const query = new URL(request.url).searchParams;
   const db = adminClient();
-  const material = await deliver(db, query.get("t") ?? "");
+  const material = await deliver(db, query.get("t") ?? "", new Date(), isObviousRobot(request.headers.get("user-agent")));
   if (!material) return new Response("Link expirado ou material atualizado. Peça um novo na página do material.", {
     status: 410, headers: { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-store" },
   });

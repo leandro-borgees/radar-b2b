@@ -1,7 +1,7 @@
 import { buttonCls, Card, Empty, Field, Flash, ghostCls, inputCls, PageHeader } from "@/components/ui";
 import { requireContext } from "@/lib/auth";
 import { ensureStages } from "@/modules/crm/service";
-import { LOCKED_STAGE } from "@/modules/crm/util";
+import { stageByKey } from "@/modules/crm/stages";
 import { Back } from "../back";
 import { stageAction } from "./actions";
 
@@ -14,9 +14,10 @@ const Kinds = ({ value }: { value?: string }) => (
 export default async function Page({ searchParams }: { searchParams: Promise<{ ok?: string; erro?: string }> }) {
   const { supabase, workspace } = await requireContext(["owner", "commercial_manager"]);
   const stages = await ensureStages(supabase, workspace.id);
+  const qualified = stageByKey(stages, "qualified");
   return (
     <>
-      <PageHeader title="Etapas do funil" hint={`"${LOCKED_STAGE}" é fixa (medição de conversões)`}><Back /></PageHeader>
+      <PageHeader title="Etapas do funil" hint={qualified && `"${qualified.name}" mede conversões: não pode ser removida nem mudar de tipo`}><Back /></PageHeader>
       <Flash params={await searchParams} />
       {!stages.length && <Empty>Nenhuma etapa. Comece por uma etapa em andamento.</Empty>}
       <ol className="space-y-2">
@@ -24,7 +25,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ o
           <li key={s.id}><Card>
             <form action={stageAction} className="grid gap-2 sm:grid-cols-[1fr_12rem_auto] sm:items-end">
               <input type="hidden" name="id" value={s.id} />
-              <Field label={`Etapa ${i + 1}`}><input className={inputCls} name="name" defaultValue={s.name} readOnly={s.name === LOCKED_STAGE} required /></Field>
+              <Field label={`Etapa ${i + 1}`}><input className={inputCls} name="name" defaultValue={s.name} readOnly={s.id === qualified?.id && !s.key} required /></Field>
               <Field label="Tipo"><Kinds value={s.kind} /></Field>
               <div className="flex flex-wrap gap-1">
                 <button className={buttonCls} name="op" value="save">Salvar</button>

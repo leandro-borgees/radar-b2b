@@ -7,9 +7,11 @@ import { access } from "@/modules/reports/data";
 import { KINDS, kindOf, STATUS, type Refs } from "@/modules/studio/rules";
 import { loadAsset, pieceMetrics } from "@/modules/studio/service";
 import { changeStatus, saveVersion } from "../actions";
-import { cancelScheduleAction, publishedAction, scheduleAction } from "../agencia-actions";
+import { apiApproveAction, apiCheckAction, apiNotPublishedAction, apiRevokeAction, cancelScheduleAction, publishedAction, scheduleAction } from "../agencia-actions";
+import { DELIVERY_STATE } from "@/modules/marketing/deliveries";
+import { socialConnection } from "@/modules/marketing/meta-social";
 import { loadPublications, PUBLISH_CHANNELS, publicationLabel, results } from "@/modules/marketing/publications";
-import { socialStatus } from "@/modules/marketing/social-adapter";
+import { isApiChannel, socialStatus } from "@/modules/marketing/social-adapter";
 
 const ROLES = ["owner", "commercial_manager", "media", "sales"] as const;
 const money = (cents: number) => (cents / 100).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
@@ -28,6 +30,15 @@ export default async function AssetPage({ params, searchParams }: { params: Prom
   const metrics = await pieceMetrics(supabase, workspace.id, id);
   // O RLS já decidiu que o usuário vê a peça; o servidor só então assina a URL.
   const image = a.storage_path ? (await adminClient().storage.from("private-files").createSignedUrl(a.storage_path, 300)).data?.signedUrl : null;
+  const social = publications.rows.some((p) => p.status === "scheduled" && isApiChannel(p.channel))
+    ? await socialConnection(adminClient(), workspace.id) : null;
+  // Só peças aprovadas do mesmo briefing completam a publicação (texto da imagem, imagem do texto).
+  const siblings = social && a.brief_id ? ((await supabase.from("creative_assets").select("id,kind,version,is_simulation,body,storage_path")
+    .eq("workspace_id", workspace.id).eq("brief_id", a.brief_id).in("status", ["approved", "exported"]).order("version", { ascending: false }).limit(50)).data ?? []) : [];
+  const textChoices = siblings.filter((x) => !["image", "video", "mockup"].includes(x.kind) && x.body);
+  const imageChoices = siblings.filter((x) => x.kind === "image" && x.storage_path);
+  // Publicar por API é decisão de proprietário ou gestor.
+  const canPublish = role === "owner" || role === "commercial_manager";
   const editable = a.brief_id && !["image", "video", "mockup"].includes(a.kind);
   const approver = role !== "sales";
   const move = (to: string, label: string, cls = ghostCls) => (
@@ -89,8 +100,8 @@ export default async function AssetPage({ params, searchParams }: { params: Prom
       </div>
       {publications.available && (publications.rows.length > 0 || a.status === "approved" || a.status === "exported") && (
         <div className="mt-4">
-          <Card title="Agendamento e publicação manual">
-            <p className="mb-2 text-sm text-stone-600"><Badge tone="warn">Publicação automática: não configurado</Badge> No horário, exporte, publique na sua conta e registre o endereço.</p>
+          <Card title="Agendamento e publicação">
+            <p className="mb-2 text-sm text-stone-600">Sem autorização de envio por API, exporte no horário, publique na sua conta e registre o endereço.</p>
             {publications.rows.map((p) => {
               const r = outcome?.get(p.id);
               const fields = <><input type="hidden" name="id" value={p.id} /><input type="hidden" name="asset_id" value={id} /></>;
@@ -98,7 +109,33 @@ export default async function AssetPage({ params, searchParams }: { params: Prom
                 <div key={p.id} className="mb-3 grid gap-2 border-b pb-3 text-sm">
                   <p>{PUBLISH_CHANNELS[p.channel]?.label ?? p.channel} · {new Date(p.scheduled_at).toLocaleString("pt-BR", { timeZone: workspace.timezone })} · <Badge>{publicationLabel(p)}</Badge></p>
                   {p.tracked_url && <p className="break-all">Link com UTM: {p.tracked_url}</p>}
-                  {p.status === "scheduled" && <p className="text-stone-600">{socialStatus(p.channel).message}</p>}
+                  {p.status === "scheduled" && <p className="text-stone-600">{socialStatus(p.channel, social).message}</p>}
+                  {p.api && (
+                    <div className="grid gap-2">
+                      <p><Badge tone={p.api.state === "published" ? "good" : p.api.state === "failed" || p.api.state === "uncertain" ? "bad" : "warn"}>{DELIVERY_STATE[p.api.state]}</Badge>{p.api.error ? ` ${p.api.error}` : ""}</p>
+                      {canPublish && (p.api.state === "approved" || p.api.state === "uncertain") && (
+                        <div className="flex flex-wrap gap-2">
+                          {(p.api.state === "approved" ? [[apiRevokeAction, "Retirar autorização"]] as const : [[apiCheckAction, "Conferir na Meta"], [apiNotPublishedAction, "Conferi: não foi publicado"]] as const).map(([action, label]) => (
+                            <form key={label} action={action}>{fields}<input type="hidden" name="delivery_id" value={p.api!.id} /><button className={ghostCls}>{label}</button></form>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  )}
+                  {p.status === "scheduled" && canPublish && socialStatus(p.channel, social).configured && !["approved", "sending", "uncertain"].includes(p.api?.state ?? "") && (
+                    <form action={apiApproveAction} className="grid gap-2">{fields}
+                      {a.kind === "image" ? (
+                        <select aria-label="Texto da publicação" name="text_asset_id" required className={inputCls}><option value="">Escolha o texto aprovado</option>
+                          {textChoices.map((x) => <option key={x.id} value={x.id}>Versão {x.version}: {x.body!.slice(0, 60)}</option>)}</select>
+                      ) : (
+                        <select aria-label="Imagem da publicação" name="image_asset_id" required={p.channel === "instagram"} className={inputCls}><option value="">Sem imagem</option>
+                          {imageChoices.map((x) => <option key={x.id} value={x.id}>Imagem versão {x.version}{x.is_simulation ? " (ilustração)" : ""}</option>)}</select>
+                      )}
+                      <label className="flex items-center gap-2"><input type="checkbox" name="rights" required /> Conferi conta, texto e imagem, e há direito de uso</label>
+                      <label className="flex items-center gap-2"><input type="checkbox" name="illustration" /> Se a imagem for ilustração, não será apresentada como foto do produto</label>
+                      <div><button className={buttonCls}>Autorizar envio por API para {p.channel === "instagram" ? social?.config.igUsername : social?.config.pageName}</button></div>
+                    </form>
+                  )}
                   <p>{!outcome ? "Seu papel não vê o funil: resultados não são exibidos." : r
                     ? `Pelo link: ${r.leads} pedido(s) no site, ${r.opportunities} oportunidade(s), ${r.orders} pedido(s) válido(s)${can.finance ? `, ${money(r.revenueCents)}` : ""}.`
                     : "Sem link rastreável: resultado sem dados."}</p>
@@ -108,7 +145,7 @@ export default async function AssetPage({ params, searchParams }: { params: Prom
                       <form action={cancelScheduleAction} className="flex flex-wrap gap-2">{fields}<input aria-label="Motivo do cancelamento" name="reason" placeholder="Motivo" className={inputCls} /><button className={ghostCls}>Cancelar</button></form>
                     </div>
                   )}
-                  {p.published_url && <a className="underline" href={p.published_url} rel="noreferrer noopener" target="_blank">Ver publicação informada</a>}
+                  {p.published_url && <a className="underline" href={p.published_url} rel="noreferrer noopener" target="_blank">{p.api?.state === "published" ? "Ver publicação" : "Ver publicação informada"}</a>}
                 </div>
               );
             })}

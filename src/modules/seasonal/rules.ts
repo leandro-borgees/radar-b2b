@@ -1,4 +1,5 @@
 /** Janelas de antecedência e prazos do roteiro. Puro. */
+import { today as localDay } from "@/lib/format";
 import { addDays } from "@/modules/radar/deadline";
 
 /** Dias antes da data em que cada janela começa. */
@@ -28,3 +29,16 @@ export const stepDue = (key: string, target: string, windows: Windows) => {
   const when = WHEN[key] ?? "campaign";
   return addDays(target, -(typeof when === "number" ? when : windows[when]));
 };
+
+export type StepState = "cancelado" | "suspenso" | "feito no prazo" | "feito com atraso" | "atrasado" | "aguardando etapa anterior" | "em andamento";
+
+/** Estado e SLA de um passo, derivados do registro: o prazo (due_on) é o SLA. `steps` na ordem do roteiro. */
+export function stepState(step: { position: number; due_on: string; done_at: string | null },
+  steps: { position: number; done_at: string | null }[], planStatus: string, today: string, timezone = "America/Sao_Paulo"): StepState {
+  // Dia no fuso da operação: feito às 22h do último dia ainda está no prazo.
+  if (step.done_at) return localDay(timezone, new Date(step.done_at)) <= step.due_on ? "feito no prazo" : "feito com atraso";
+  if (planStatus === "cancelled") return "cancelado";
+  if (planStatus === "on_hold") return "suspenso";
+  if (step.due_on < today) return "atrasado";
+  return steps.some((s) => s.position < step.position && !s.done_at) ? "aguardando etapa anterior" : "em andamento";
+}

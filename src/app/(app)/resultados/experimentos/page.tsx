@@ -1,8 +1,9 @@
 import Link from "next/link";
 import { Badge, buttonCls, Card, Empty, Field, Flash, ghostCls, inputCls, PageHeader, Pagination, Table } from "@/components/ui";
 import { requireContext } from "@/lib/auth";
+import { date } from "@/lib/format";
 import { PAGE_SIZE, pageNumber } from "@/modules/crm/util";
-import { configOf, DEFAULT_CONFIG, EXPERIMENT_COLS, measureExperiment, METRIC_LABEL, type Experiment } from "@/modules/learning/experiments";
+import { approvalOf, isApproved, rollbackOf, configOf, DEFAULT_CONFIG, EXPERIMENT_COLS, measureExperiment, METRIC_LABEL, type Experiment } from "@/modules/learning/experiments";
 import { createExperiment, runExperiment } from "../actions";
 import { pct } from "../view";
 
@@ -21,7 +22,7 @@ function rules(e: Experiment) {
 
 export default async function Page({ searchParams }: { searchParams: Promise<{ p?: string; ok?: string; erro?: string }> }) {
   const params = await searchParams;
-  const { supabase, workspace } = await requireContext(["owner", "commercial_manager"]);
+  const { supabase, workspace, role } = await requireContext(["owner", "commercial_manager"]);
   const page = pageNumber(params.p);
   const { data, error } = await supabase.from("experiments").select(EXPERIMENT_COLS).eq("workspace_id", workspace.id)
     .order("created_at", { ascending: false }).range((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
@@ -76,8 +77,20 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ p
                 <p className="mt-2 text-sm">{results[i].verdict}{e.status === "running" && " (parcial: não decida antes de concluir)"}</p>
               </>
             ) : <p className="text-sm">Variantes: {e.variants.join(" | ")}</p>}
+            {e.status === "draft" && <p className="text-sm">{isApproved(e) ? `Aprovado em ${date(approvalOf(e)!.at, workspace.timezone)}.` : "Aguardando aprovação do proprietário para iniciar."}</p>}
+            {rollbackOf(e) && <p className="text-sm">Revertido em {date(rollbackOf(e)!.at, workspace.timezone)}: usar a variante de controle &quot;{rollbackOf(e)!.control}&quot;. Motivo: {rollbackOf(e)!.reason}</p>}
             <div className="mt-2 flex flex-wrap gap-2">
-              {STEPS[e.status].map(([step, text]) => (
+              {role === "owner" && e.status === "draft" && !isApproved(e) && (
+                <form action={runExperiment}><input type="hidden" name="id" value={e.id} /><input type="hidden" name="step" value="approve" /><button className={buttonCls}>Aprovar</button></form>
+              )}
+              {role === "owner" && e.status !== "draft" && !rollbackOf(e) && (
+                <form action={runExperiment} className="flex flex-wrap gap-2">
+                  <input type="hidden" name="id" value={e.id} /><input type="hidden" name="step" value="rollback" />
+                  <input name="reason" required minLength={5} maxLength={500} aria-label="Motivo da reversão" placeholder="Motivo da reversão" className={inputCls} />
+                  <button className={ghostCls}>Reverter para o controle</button>
+                </form>
+              )}
+              {STEPS[e.status].filter(([step]) => step !== "start" || isApproved(e)).map(([step, text]) => (
                 <form key={step} action={runExperiment}>
                   <input type="hidden" name="id" value={e.id} /><input type="hidden" name="step" value={step} />
                   <button className={ghostCls}>{text}</button>

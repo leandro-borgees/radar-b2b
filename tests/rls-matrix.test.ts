@@ -24,7 +24,7 @@ const CM: Role[] = [...C, "media"];
 const NONE: Role[] = [];
 
 type Ctx = Record<"ws" | "company" | "contact" | "stage" | "opportunity" | "connection" | "campaign" | "product"
-  | "competitor" | "cadence" | "enrollment" | "task" | "run" | "source" | "partnership" | "experiment" | "authorization" | "skill" | "skillVersion" | "process" | "processVersion" | "plan" | "material" | "landingPage" | "landingVersion" | "landingVersionB" | "landingExperiment" | "asset" | "feedback" | "resource" | "quote" | "user" | "productB", string>;
+  | "competitor" | "cadence" | "enrollment" | "task" | "run" | "source" | "partnership" | "experiment" | "authorization" | "skill" | "skillVersion" | "process" | "processVersion" | "plan" | "material" | "landingPage" | "landingVersion" | "landingVersionB" | "landingExperiment" | "asset" | "feedback" | "reply" | "resource" | "quote" | "user" | "productB", string>;
 type Spec = {
   read: Role[]; insert: Role[]; update: Role[]; delete: Role[];
   /** Linha válida; `n` diferencia as colunas únicas. */
@@ -105,7 +105,9 @@ const TABLES: Record<string, Spec & { as?: keyof Ctx; rows?: number }> = {
   editorial_items: spec(CM, NONE, (c) => ({ workspace_id: c.ws, day: "2027-01-01", theme: "tema", objective: "awareness", channel: "email" })),
   piece_publications: spec(CM, NONE, (c, n) => ({ workspace_id: c.ws, asset_id: c.asset, channel: `c-${n}`, scheduled_at: "2027-01-01", code: n })),
   feedback_items: { ...spec(C, NONE, (c, n) => ({ workspace_id: c.ws, source: "email", entry: "manual", dedupe_key: n, received_on: "2026-01-01", body: "b", category: "other", sentiment: "neutral", urgency: "low", confidence: "low" })), as: "feedback" },
-  feedback_replies: spec(C, NONE, (c) => ({ workspace_id: c.ws, feedback_id: c.feedback, body: "b" })),
+  feedback_replies: { ...spec(C, NONE, (c) => ({ workspace_id: c.ws, feedback_id: c.feedback, body: "b" })), as: "reply" },
+  // "failed" fica fora do índice de entrega viva.
+  social_deliveries: spec(C, NONE, (c) => ({ workspace_id: c.ws, reply_id: c.reply, connection_id: c.connection, target_id: "t", payload_hash: "h", state: "failed", approved_by: c.user, expires_at: "2027-01-01" })),
   feedback_testimonials: spec(C, NONE, (c) => ({ workspace_id: c.ws, feedback_id: c.feedback, quote: "b", consent_note: "c" })),
   director_reports: spec(M, NONE, (c) => ({ workspace_id: c.ws, kind: "daily", period_start: "2026-01-01", content: "{}" })),
   director_briefings: spec(M, NONE, (c) => ({ workspace_id: c.ws, kind: "daily", period_start: "2026-01-01", content: "{}" })),

@@ -2,6 +2,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { isWhatsApp } from "./conversations";
 import { hasSuppression } from "@/modules/contacts/suppression";
 import { isProtected } from "@/modules/crm/service";
+import { canonicalStage } from "@/modules/crm/stages";
 import { DEFAULT_DAILY_LIMIT, NEGOTIATION_STAGES, evaluate, type Block, type Permission } from "./eligibility";
 
 export function must<T>(r: { data: T; error: { message: string } | null }): T {
@@ -42,8 +43,8 @@ export async function checkEligibility(admin: SupabaseClient, workspaceId: strin
   const marketing = o.marketing || o.template?.category === "marketing";
   let negotiating = false;
   if (marketing) {
-    const stages = (must(await admin.from("funnel_stages").select("id, name").eq("workspace_id", workspaceId)) ?? []) as { id: string; name: string }[];
-    const ids = stages.filter((s) => NEGOTIATION_STAGES.includes(s.name)).map((s) => s.id);
+    const stages = (must(await admin.from("funnel_stages").select("*").eq("workspace_id", workspaceId)) ?? []) as { id: string; name: string; key?: string | null }[];
+    const ids = stages.filter((s) => NEGOTIATION_STAGES.includes(canonicalStage(s))).map((s) => s.id);
     const column = contact.company_id ? "company_id" : "contact_id";
     const open = must(await admin.from("opportunities").select("id").eq("workspace_id", workspaceId)
       .eq(column, contact.company_id ?? o.contactId).in("stage_id", ids).limit(1));

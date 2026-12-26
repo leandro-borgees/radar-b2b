@@ -11,7 +11,7 @@ import { FACT_KINDS } from "@/modules/meetings/extract";
 import { BASIS, followUp, getMeeting, ORIGIN } from "@/modules/meetings/service";
 import { estimateTranscription, transcriptionConfig } from "@/modules/meetings/transcribe";
 import { flatten } from "@/modules/meetings/transcript";
-import { apply, deleteMeeting, draftQuote, finalize, prepare, requestTranscription, revokeMeeting, runExtraction, saveTranscript } from "../actions";
+import { apply, deleteMeeting, draftQuote, finalize, prepare, relink, requestTranscription, revokeMeeting, runExtraction, saveTranscript } from "../actions";
 import { STATUS } from "../status";
 
 export default async function Page({ params, searchParams }: {
@@ -22,9 +22,11 @@ export default async function Page({ params, searchParams }: {
   // Leitura sob RLS; o que muda passa pelas ações.
   const m = await getMeeting(supabase, workspace.id, id);
   if (!m) notFound();
-  const [opp, products] = await Promise.all([
+  const [opp, products, companies, opportunities] = await Promise.all([
     m.opportunity_id ? supabase.from("opportunities").select("title,desired_delivery,next_action").eq("workspace_id", workspace.id).eq("id", m.opportunity_id).maybeSingle() : null,
     supabase.from("products").select("id,name").eq("workspace_id", workspace.id).eq("available", true).order("name").limit(500),
+    supabase.from("companies").select("id,name").eq("workspace_id", workspace.id).order("name").limit(500),
+    supabase.from("opportunities").select("id,title").eq("workspace_id", workspace.id).order("created_at", { ascending: false }).limit(500),
   ]);
   // RLS: a agenda só é visível a proprietário e gerente; sem o vínculo (ou sem a 0049) nada aparece.
   const eventId = (m as { connector_item_id?: string | null }).connector_item_id;
@@ -49,6 +51,20 @@ export default async function Page({ params, searchParams }: {
         {m.consent_note ? ` Registro: ${m.consent_note}.` : ""}
         {event ? ` Evento da agenda: ${event.title}, ${date((event.data as { start?: string }).start?.length === 10 ? (event.data as { start: string }).start : event.occurred_at, workspace.timezone)}${event.removed_at ? " (cancelado ou sem acesso)" : ""}.` : ""}</p>
       {m.error && <p role="alert" className="mb-3 rounded-md bg-red-50 p-3 text-sm text-red-900">{m.error}</p>}
+
+      {open && !m.quote_id && (
+        <details className="mb-4 text-sm"><summary className="cursor-pointer underline">Trocar empresa ou oportunidade</summary>
+          <form action={relink} key={`${m.company_id}-${m.opportunity_id}`} className="mt-2 grid gap-2 sm:grid-cols-2">{hidden}
+            <label>Empresa<select className={inputCls} name="company_id" defaultValue="">
+              <option value="">A da oportunidade (ou manter a atual)</option><option value="none">Sem empresa</option>
+              {companies.data?.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select></label>
+            <label>Oportunidade<select className={inputCls} name="opportunity_id" defaultValue={m.opportunity_id ?? ""}>
+              <option value="">Sem oportunidade</option>{opportunities.data?.map((o) => <option key={o.id} value={o.id}>{o.title}</option>)}</select></label>
+            <label className="flex items-center gap-2 sm:col-span-2"><input type="checkbox" className="size-6" name="confirm" required />Confirmo a troca do vínculo desta reunião</label>
+            <button className={ghostCls}>Trocar vínculo</button>
+          </form>
+        </details>
+      )}
 
       {open && m.source === "audio" && !m.segments.length && (
         <div className="mb-4"><Card title="Áudio">

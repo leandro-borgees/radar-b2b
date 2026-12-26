@@ -11,6 +11,7 @@ import { asData } from "@/modules/ai/mask";
 import { aiDeps } from "@/modules/ai/service";
 import { activeSkill } from "@/modules/skills/active";
 import { FIELDS, hasInternalTerms, qualify, type Ai, type Key } from "@/modules/attendance/rules";
+import { appliedText, applyCorrection } from "@/modules/attendance/corrections";
 import { createQuoteDraft, loadCatalog, loadKnowledge, loadSaved, openFromConversation, openFromRequest, qualifyLead } from "@/modules/attendance/service";
 import { advanceStage } from "@/modules/crm/service";
 
@@ -61,6 +62,7 @@ export async function saveFields(f: FormData) {
   const { supabase, workspace } = await requireContext(COMMERCIAL);
   const id = text(f, "id");
   const path = `/atendimento/${id}`;
+  let applied = "";
   try {
     const operator: Partial<Record<Key, string>> = { ...(await loadSaved(supabase, workspace.id, id))?.data.operator };
     for (const [k] of FIELDS) {
@@ -71,6 +73,10 @@ export async function saveFields(f: FormData) {
     }
     if (operator.quantity && !/^[1-9]\d{0,8}$/.test(operator.quantity)) throw new Error("Quantidade: use só números.");
     if (operator.budget && !(Number(operator.budget) > 0)) throw new Error("Orçamento: informe o valor em reais, só números.");
+    // Só o que mudou nesta gravação: data e destino vão à oportunidade e ao rascunho, com histórico.
+    // Antes de qualificar, para a revisão já sair sem a correção aplicada.
+    const changed = (k: Key) => (text(f, k) !== text(f, `orig_${k}`) ? operator[k] : undefined);
+    applied = appliedText(await applyCorrection(supabase, workspace.id, id, { neededBy: changed("needed_by"), destination: changed("destination") }));
     // Sem IA: a correção do operador não gasta orçamento de modelo.
     const q = await qualifyLead(supabase, workspace.id, id, { timezone: workspace.timezone, rules: workspace.commercial_rules, operator, audit: adminClient() });
     if (!q) throw new Error("Lead não encontrado.");
@@ -82,7 +88,29 @@ export async function saveFields(f: FormData) {
   } catch (e) {
     return fail(path, message(e));
   }
-  done(path, "Dados salvos.");
+  done(path, `Dados salvos. ${applied}`.trim());
+}
+
+/** A pessoa confirma a data ou o destino que o cliente escreveu (detectado na qualificação). */
+export async function confirmCorrection(f: FormData) {
+  const { supabase, workspace } = await requireContext(COMMERCIAL);
+  const id = text(f, "id");
+  const path = `/atendimento/${id}`;
+  let applied = "";
+  try {
+    const field = text(f, "field");
+    const saved = await loadSaved(supabase, workspace.id, id);
+    // O valor vem do que foi detectado e gravado, nunca do formulário.
+    const found = saved?.data.review?.corrections.find((c) => c.field === field && c.to === text(f, "to"));
+    if (!found) throw new Error("Essa correção não está mais pendente.");
+    applied = appliedText(await applyCorrection(supabase, workspace.id, id,
+      found.field === "needed_by" ? { neededBy: found.to } : { destination: found.to }));
+    const operator = { ...saved!.data.operator, [found.field]: found.to };
+    await qualifyLead(supabase, workspace.id, id, { timezone: workspace.timezone, rules: workspace.commercial_rules, operator, audit: adminClient() });
+  } catch (e) {
+    return fail(path, message(e));
+  }
+  done(path, applied || "Nada a alterar.");
 }
 
 /** Resposta por telefone, e-mail ou presencial: o operador declara. */

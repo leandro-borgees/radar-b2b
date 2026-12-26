@@ -5,7 +5,9 @@ import { requireContext } from "@/lib/auth";
 import { date } from "@/lib/format";
 import { CATEGORIES, CONFIDENCE, replyOptions, SENTIMENT, SOURCES, STATUS, URGENCY } from "@/modules/reputation/rules";
 import { loadFeedback, loadReplies, REPLY_STATUS, testimonialOf } from "@/modules/reputation/service";
-import { approveAction, classifyAction, publishedAction, removeAction, replyAction, resolveAction, revokeTestimonialAction, taskAction, testimonialAction } from "../actions";
+import { deliveriesFor, DELIVERY_STATE } from "@/modules/marketing/deliveries";
+import { liveReplies } from "@/modules/reputation/google-reviews";
+import { apiReplyAction, approveAction, checkReplyAction, classifyAction, endReplyAction, publishedAction, removeAction, replyAction, resolveAction, revokeTestimonialAction, taskAction, testimonialAction } from "../actions";
 
 const ROLES = ["owner", "commercial_manager", "sales"] as const;
 
@@ -18,6 +20,7 @@ export default async function FeedbackPage({ params, searchParams }: { params: P
   const replies = await loadReplies(supabase, workspace.id, id);
   const testimonial = await testimonialOf(supabase, workspace.id, id);
   const approver = role !== "sales";
+  const api = await deliveriesFor(supabase, workspace.id, "reply_id", replies.map((r) => r.id));
   const open = f.status === "new" || f.status === "in_progress";
   const hidden = <input type="hidden" name="id" value={id} />;
   const select = (name: string, label: string, options: Record<string, string>, value: string) => (
@@ -66,10 +69,10 @@ export default async function FeedbackPage({ params, searchParams }: { params: P
             ) : <p className="text-sm">{f.resolution_note}{f.lesson ? ` · Lição: ${f.lesson}` : ""}</p>}
           </Card>
           <Card title="Resposta pública">
-            <p className="mb-2 text-sm text-stone-600">O Radar não publica: aprove, copie, publique na sua conta e registre aqui.</p>
+            <p className="mb-2 text-sm text-stone-600">Aprove, copie, publique na sua conta e registre aqui. Avaliações lidas pela API do Google também podem ser respondidas por ela, com autorização própria.</p>
             {replies.map((r) => (
               <div key={r.id} className="mb-3 grid gap-2 border-b pb-3">
-                <Badge>{REPLY_STATUS[r.status]}</Badge>
+                <Badge>{api.rows.some((d) => d.reply_id === r.id && d.state === "published") ? "Publicada" : REPLY_STATUS[r.status]}</Badge>
                 {r.status === "draft" || r.status === "approved" ? (
                   <form action={replyAction} className="grid gap-2">{hidden}<input type="hidden" name="reply_id" value={r.id} />
                     <textarea aria-label="Texto da resposta" name="body" defaultValue={r.body} rows={4} maxLength={2000} className={inputCls} />
@@ -82,6 +85,20 @@ export default async function FeedbackPage({ params, searchParams }: { params: P
                     <input aria-label="Endereço da resposta publicada" name="url" type="url" placeholder="https://… (se houver)" className={inputCls} />
                     <button className={ghostCls}>Registrar publicação manual</button>
                   </form>
+                )}
+                {api.rows.filter((d) => d.reply_id === r.id).slice(-1).map((d) => (
+                  <div key={d.id} className="grid gap-1 text-sm">
+                    <p><Badge tone={d.state === "published" ? "good" : d.state === "failed" || d.state === "rejected" || d.state === "uncertain" ? "bad" : "warn"}>{DELIVERY_STATE[d.state]}</Badge>{d.error ? ` ${d.error}` : ""}</p>
+                    {approver && (
+                      <div className="flex flex-wrap gap-2">
+                        {(d.state === "uncertain" || d.state === "pending_review") && <form action={checkReplyAction}>{hidden}<input type="hidden" name="delivery_id" value={d.id} /><button className={ghostCls}>Conferir no Google</button></form>}
+                        {(d.state === "approved" || d.state === "uncertain") && <form action={endReplyAction}>{hidden}<input type="hidden" name="delivery_id" value={d.id} /><button className={ghostCls}>{d.state === "approved" ? "Retirar autorização" : "Conferi: não foi publicada"}</button></form>}
+                      </div>
+                    )}
+                  </div>
+                ))}
+                {r.status === "approved" && approver && f.source === "google_business" && api.available && liveReplies() && (
+                  <form action={apiReplyAction}>{hidden}<input type="hidden" name="reply_id" value={r.id} /><button className={buttonCls}>Autorizar envio pela API do Google</button></form>
                 )}
                 {r.published_url && <a className="text-sm underline" href={r.published_url} rel="noreferrer noopener" target="_blank">Ver publicação informada</a>}
               </div>

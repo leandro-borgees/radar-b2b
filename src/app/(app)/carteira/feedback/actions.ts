@@ -4,6 +4,8 @@ import { done, fail } from "@/lib/flash";
 import { today } from "@/lib/format";
 import { adminClient } from "@/lib/supabase/admin";
 import * as fb from "@/modules/reputation/service";
+import * as google from "@/modules/reputation/google-reviews";
+import { loadDelivery, move } from "@/modules/marketing/deliveries";
 import { prepareSurveys } from "@/modules/reputation/survey";
 import { syncRetention } from "@/modules/retention/service";
 
@@ -102,4 +104,18 @@ export async function approveAction(form: FormData) {
 export async function publishedAction(form: FormData) {
   await run(form, APPROVERS, "Publicação manual registrada.", (ws, user) =>
     fb.markReplyPublished(adminClient(), ws, user, text(form, "reply_id"), text(form, "url")));
+}
+export async function apiReplyAction(form: FormData) {
+  await run(form, APPROVERS, "Envio ao Google autorizado. Só aparece como publicada com a confirmação do Google.", (ws, user) =>
+    google.approveReplyForApi(adminClient(), ws, user, text(form, "reply_id")));
+}
+export async function checkReplyAction(form: FormData) {
+  await run(form, APPROVERS, "Estado conferido no Google.", (ws) => google.checkReply(adminClient(), ws, text(form, "delivery_id")));
+}
+export async function endReplyAction(form: FormData) {
+  await run(form, APPROVERS, "Envio encerrado sem publicação.", async (ws) => {
+    const db = adminClient(), d = await loadDelivery(db, ws, text(form, "delivery_id"));
+    return d?.reply_id && await move(db, d, ["approved", "uncertain"], { state: d.state === "approved" ? "revoked" : "failed" })
+      ? {} : { error: "Este envio não pode mais ser encerrado." };
+  });
 }

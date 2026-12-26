@@ -2,6 +2,7 @@
  * Inscrição, avanço, encerramento e registro manual. Nada aqui envia mensagem:
  * os passos viram tarefas e rascunhos. Aceita cliente do usuário (RLS) ou admin.
  */
+import { canonicalStage } from "@/modules/crm/stages";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { followUpStop } from "@/modules/sales/proposal-link";
 import { sha256 } from "@/lib/crypto";
@@ -99,7 +100,7 @@ export async function missingProof(db: SupabaseClient, ws: string, purpose: Purp
 }
 
 const facts = (purpose: Purpose, ctx: Context, replied: boolean, needsHuman: boolean) => ({
-  purpose, stageKind: ctx.stage.kind, stageName: ctx.stage.name, replied, blocked: ctx.blocked,
+  purpose, stageKind: ctx.stage.kind, stageName: canonicalStage(ctx.stage), replied, blocked: ctx.blocked,
   needsTriage: ctx.opp.needs_triage, protectedAccount: ctx.protectedAccount, needsHuman,
 });
 

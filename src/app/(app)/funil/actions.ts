@@ -10,6 +10,7 @@ import { adminClient } from "@/lib/supabase/admin";
 import { detailSchema, exceptionSchema, logSchema, uuid, viabilitySchema } from "@/modules/crm/schemas";
 import { audit, commercialMembers, parse } from "@/modules/crm/server";
 import { ensureStages, isProtected, moveStage } from "@/modules/crm/service";
+import { stageByKey } from "@/modules/crm/stages";
 import { CHANNELS, LOSS_REASONS, MAX_FILE_BYTES, waLink, zonedToIso } from "@/modules/crm/util";
 import { inspectUpload, isUploadPath, signUpload } from "@/modules/sales/direct-upload";
 import { ALL_MIMES, safeName } from "@/modules/sales/files";
@@ -59,7 +60,7 @@ export async function moveOpportunity(form: FormData) {
   }
   if (problem) fail(back, "Não foi possível mudar a etapa.");
   // "Cotação" e "Proposta enviada" são conferidas no avanço: a cadência de proposta continua.
-  if (stage.kind === "won" || stage.kind === "lost" || stage.name === "Negociação") {
+  if (stage.kind === "won" || stage.kind === "lost" || stage.id === stageByKey(stages, "negotiation")?.id) {
     await stopEnrollments(ctx.supabase, ctx.workspace.id, { opportunityId: id }, `Etapa: ${stage.name}`);
   }
   done(back, "Etapa atualizada.");

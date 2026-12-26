@@ -316,6 +316,78 @@ export async function quoteDraft(db: SupabaseClient, ws: string, id: string, o: 
   return { quoteId: made.quoteId, already: false, overBudgetCents: budget ? Math.max(0, option.totalCents - budget) : 0 };
 }
 
+/** `companyId` ausente = manter (ou a da oportunidade); null = sem empresa. */
+export type Link = { opportunityId: string | null; companyId?: string | null; confirmed: boolean; userId?: string };
+
+/**
+ * Troca a empresa ou a oportunidade durante a revisão. Tarefas, registro e memória já aplicados mudam de vínculo
+ * (mesmos ids: nada é duplicado). Campos já gravados na oportunidade anterior não são desfeitos em silêncio.
+ */
+export async function relinkMeeting(db: SupabaseClient, ws: string, id: string, o: Link) {
+  const m = await must(db, ws, id);
+  if (!o.confirmed) throw new Error("Confirme a troca do vínculo.");
+  const claimed = (m as { quote_claimed_at?: string | null }).quote_claimed_at;
+  if (m.quote_id || (claimed && Date.parse(claimed) > Date.now() - 120_000)) {
+    throw new Error("A reunião já gerou uma proposta: o vínculo não muda. Registre outra reunião.");
+  }
+  const opportunityId = o.opportunityId || null;
+  let companyId = o.companyId === undefined ? (opportunityId ? null : m.company_id) : o.companyId || null, contactId = m.contact_id;
+  if (opportunityId) {
+    const opp = UUID.test(opportunityId) ? ok<{ company_id: string | null; contact_id: string | null } | null>(
+      await db.from("opportunities").select("company_id,contact_id").eq("workspace_id", ws).eq("id", opportunityId).maybeSingle()) : null;
+    if (!opp) throw new Error("Oportunidade não encontrada.");
+    if (companyId && opp.company_id !== companyId) throw new Error("A oportunidade é de outra empresa.");
+    if (await opportunityBlocked(db, ws, opportunityId)) throw new Error("Carteira protegida: peça a liberação à gestão.");
+    companyId = opp.company_id;
+    contactId = opp.contact_id;
+  }
+  if (companyId) {
+    const found = UUID.test(companyId) && ok<{ id: string } | null>(await db.from("companies").select("id").eq("workspace_id", ws).eq("id", companyId).maybeSingle());
+    if (!found) throw new Error("Empresa não encontrada.");
+  }
+  // Contato de outra empresa não acompanha a reunião.
+  if (contactId) {
+    const contact = ok<{ company_id: string | null } | null>(await db.from("contacts").select("company_id").eq("workspace_id", ws).eq("id", contactId).maybeSingle());
+    if (!contact || contact.company_id !== companyId) contactId = null;
+  }
+  if (opportunityId === m.opportunity_id && companyId === m.company_id) return { notes: [] as string[] };
+
+  const notes: string[] = [];
+  const applied = m.facts.filter((f) => f.applied);
+  const ids = applied.map((f) => f.id);
+  if (ids.length) ok(await db.from("tasks").update({ opportunity_id: opportunityId }).eq("workspace_id", ws).in("id", ids));
+  if (m.opportunity_id && m.opportunity_id !== opportunityId && m.status === "applied") {
+    if (opportunityId) ok(await db.from("activities").update({ opportunity_id: opportunityId }).eq("workspace_id", ws).eq("id", m.id));
+    else ok(await db.from("activities").delete().eq("workspace_id", ws).eq("id", m.id));
+    ok(await db.from("activities").insert({ workspace_id: ws, opportunity_id: m.opportunity_id, kind: "meeting",
+      body: `Reunião "${m.title}" desvinculada: confira entrega desejada, próximo passo e dados confirmados.` }));
+    notes.push("Confira na oportunidade anterior a entrega desejada, o próximo passo e os dados confirmados: não foram desfeitos.");
+  }
+  if (companyId !== m.company_id) {
+    // A memória de um cliente não pode ficar no outro.
+    const memory = await db.from("company_memory").select("id").eq("workspace_id", ws).like("source_id", `meeting:${m.id}:%`);
+    if (memory.error && !missingTable(memory.error)) throw new Error(memory.error.message);
+    for (const row of (memory.data ?? []) as { id: string }[]) await deleteFact(db, ws, row.id);
+    for (const f of applied) {
+      const kind = MEMORY[f.kind];
+      if (!kind || !companyId) continue;
+      const r = await addFact(db, ws, {
+        companyId, contactId, kind, key: `reunião ${f.id.slice(0, 8)}`, value: f.text,
+        sourceType: "conversation", sourceId: `meeting:${m.id}:${f.id}`, sourceUrl: `/reunioes/${m.id}`, eventDate: m.held_on,
+        authorId: o.userId,
+      });
+      if ("error" in r) notes.push(r.error);
+    }
+  }
+  // Na oportunidade nova falta o registro da revisão: aplicar de novo não duplica.
+  if (opportunityId && !m.opportunity_id && m.status === "applied") {
+    ok(await db.from("activities").upsert({ id: m.id, workspace_id: ws, opportunity_id: opportunityId, kind: "meeting", body: `Reunião revisada: ${m.title}` },
+      { onConflict: "id", ignoreDuplicates: true }));
+  }
+  await patch(db, ws, id, { opportunity_id: opportunityId, company_id: companyId, contact_id: contactId });
+  return { notes };
+}
+
 /** Apaga também os envios que não chegaram a ser concluídos. */
 async function removeFolder(db: SupabaseClient, ws: string, id: string, known: string | null) {
   const listed = await db.storage.from("private-files").list(folder(ws, id), { limit: 100 });

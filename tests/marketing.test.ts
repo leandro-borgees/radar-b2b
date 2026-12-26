@@ -23,8 +23,8 @@ const TZ = "America/Sao_Paulo";
 
 describe("canais", () => {
   it("cobre a seção 17 com chaves únicas aceitas pelo banco", () => {
-    expect(CHANNEL_CATALOG).toHaveLength(20);
-    expect(new Set(CHANNEL_CATALOG.map((c) => c.key)).size).toBe(20);
+    expect(CHANNEL_CATALOG).toHaveLength(21);
+    expect(new Set(CHANNEL_CATALOG.map((c) => c.key)).size).toBe(21);
     for (const c of CHANNEL_CATALOG) expect(c.key).toMatch(/^[a-z_]{2,30}$/);
   });
   it("classifica pela origem e pelos UTMs", () => {

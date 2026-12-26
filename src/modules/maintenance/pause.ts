@@ -6,7 +6,7 @@
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Job } from "@/lib/jobs";
-import { covers, emergencyState, parkJob, type Channel } from "./emergency";
+import { UNREADABLE, covers, emergencyState, parkJob, type Channel } from "./emergency";
 
 export async function pausedWorkspaces(db: SupabaseClient): Promise<Set<string>> {
   const { data, error } = await db.from("radar_settings").select("workspace_id").eq("automations_paused", true);
@@ -31,6 +31,7 @@ export const isAutomatic = (job: Pick<Job, "kind" | "payload">) =>
 export const JOB_CHANNEL: Record<string, Channel | null> = {
   whatsapp_sequence_step: "whatsapp", whatsapp_scheduled_send: "whatsapp", "cadence.send": "email",
   "ads.conversion": "ads", "studio.image": "media",
+  "social.publish": "integrations", "reputation.reply": "integrations",
   // Só o pedido novo é pago; acompanhar o que já foi pedido é leitura (conferido em runVideoJob).
   "studio.video": null,
   "ads.import": null, "agent.run": null, "cadence.advance": null, "contacts.find": null, "intel.collect": null,
@@ -52,7 +53,9 @@ async function holdForEmergency(db: SupabaseClient, job: Job, now: Date): Promis
   // O vídeo novo é retido por runVideoJob, que sabe distinguir pedido de acompanhamento.
   const channel = job.kind === "studio.video" ? null : jobChannel(job);
   if (!job.workspace_id || !channel) return false;
-  const { channels } = await emergencyState(db, job.workspace_id);
+  const { available, channels } = await emergencyState(db, job.workspace_id);
+  // Sem a tabela, o job com efeito externo espera (sem gastar tentativa) até o banco ser corrigido.
+  if (!available) return postpone(db, job, now, UNREADABLE);
   // Tipo desconhecido ("all") é retido com qualquer emergência ligada.
   if (channel === "all" ? !channels.length : !covers(channels, channel)) return false;
   if (!RECREATED.has(job.kind)) {
@@ -76,10 +79,15 @@ export async function holdIfPaused(db: SupabaseClient, job: Job, now = new Date(
     .eq("workspace_id", job.workspace_id).maybeSingle();
   if (error) throw new Error(error.message);
   if (!data?.automations_paused) return false;
-  const held = await db.from("jobs").update({
+  return postpone(db, job, now);
+}
+
+/** Adia 15 minutos sem gastar tentativa. */
+async function postpone(db: SupabaseClient, job: Job, now: Date, reason?: string): Promise<true> {
+  const { error } = await db.from("jobs").update({
     status: "pending", attempts: Math.max(0, job.attempts - 1), locked_at: null,
-    run_at: new Date(now.getTime() + 15 * 60_000).toISOString(),
+    run_at: new Date(now.getTime() + 15 * 60_000).toISOString(), ...(reason && { last_error: reason }),
   }).eq("id", job.id).eq("status", "running").eq("attempts", job.attempts);
-  if (held.error) throw new Error(held.error.message);
+  if (error) throw new Error(error.message);
   return true;
 }

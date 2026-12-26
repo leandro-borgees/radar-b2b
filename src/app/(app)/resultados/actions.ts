@@ -2,7 +2,7 @@
 import { requireContext } from "@/lib/auth";
 import { done, fail } from "@/lib/flash";
 import { adminClient } from "@/lib/supabase/admin";
-import { assignOpportunities, configOf, DEFAULT_CONFIG, EXPERIMENT_COLS, measureExperiment, METRIC_LABEL, type Experiment } from "@/modules/learning/experiments";
+import { approveExperiment, rollbackExperiment, startExperiment, assignOpportunities, DEFAULT_CONFIG, EXPERIMENT_COLS, measureExperiment, METRIC_LABEL, type Experiment } from "@/modules/learning/experiments";
 import { decideChange, proposeChanges, restoreVersion } from "@/modules/learning/suggestions";
 
 const MANAGE = ["owner", "commercial_manager"] as const;
@@ -39,7 +39,7 @@ export async function createExperiment(form: FormData) {
 }
 
 export async function runExperiment(form: FormData) {
-  const { supabase, workspace } = await requireContext(MANAGE);
+  const { supabase, workspace, user, role } = await requireContext(MANAGE);
   const step = text(form, "step"), id = text(form, "id");
   const found = await supabase.from("experiments").select(EXPERIMENT_COLS).eq("workspace_id", workspace.id).eq("id", id).maybeSingle();
   const e = found.data as Experiment | null;
@@ -51,12 +51,19 @@ export async function runExperiment(form: FormData) {
       if (r.error || !r.data?.length) throw new Error(r.error?.message ?? "O experimento não está nesta situação.");
     };
     const now = new Date().toISOString();
-    if (step === "start") { await save("draft", { status: "running", started_at: now }); note = "Experimento iniciado."; }
+    if (step === "approve" || step === "rollback") {
+      if (role !== "owner") throw new Error("Só o proprietário aprova ou reverte um experimento.");
+      if (step === "approve") await approveExperiment(supabase, workspace.id, e!, user.id);
+      else await rollbackExperiment(supabase, workspace.id, e!, user.id, text(form, "reason"));
+      note = step === "approve" ? "Experimento aprovado." : `Revertido: volte a usar a variante de controle "${e!.variants[0]}".`;
+    }
+    else if (step === "start") { await startExperiment(supabase, workspace.id, e!); note = "Experimento iniciado."; }
     else if (step === "assign") note = `${await assignOpportunities(supabase, workspace.id, e!)} oportunidades atribuídas.`;
     else if (step === "stop") { await save("running", { status: "stopped", ended_at: now }); note = "Experimento interrompido."; }
     else if (step === "conclude") {
       const result = await measureExperiment(supabase, workspace.id, { ...e!, ended_at: now });
-      await save("running", { status: "concluded", ended_at: now, result: { ...result, config: configOf(e!) } });
+      await save("running", { status: "concluded", ended_at: now, // Aprovação, reversão e regras gravadas ficam como estavam.
+        result: { ...(e!.result as object | null), ...result, config: (e!.result as { config?: unknown } | null)?.config ?? {} } });
       note = result.verdict;
     } else throw new Error("Ação inválida.");
   } catch (x) { problem = message(x); }

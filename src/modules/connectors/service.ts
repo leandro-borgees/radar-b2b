@@ -13,14 +13,15 @@ import {
   cleanText, isGoogleDoc, isTextDocument, isUnsupportedDocument, readMail, TEXT_LIMITS, type Attachment, type MailPart, type TextStatus,
 } from "./content";
 import { documentKind, extractText, maxBytes, type Kind } from "./documents";
-import { CALENDAR, DRIVE, get, GMAIL, ProviderError, refresh, revokeToken, SERVICES, type Client, type Service } from "./google";
+import { syncReviews } from "@/modules/reputation/google-reviews";
+import { BUSINESS_ACCOUNTS, BUSINESS_INFO, CALENDAR, DRIVE, get, GMAIL, ProviderError, refresh, revokeToken, SERVICES, type Client, type Service } from "./google";
 
 export type Connector = {
   id: string; workspace_id: string; provider: Service; display_name: string; status: string;
   permissions: string[]; last_checked_at: string | null; last_error: string | null;
 };
 export type Resource = {
-  id: string; connection_id: string; kind: "label" | "folder" | "file" | "calendar"; external_id: string; name: string;
+  id: string; connection_id: string; kind: "label" | "folder" | "file" | "calendar" | "location"; external_id: string; name: string;
   cursor: { syncToken?: string; pageToken?: string; timeMin?: string; timeMax?: string; historyId?: string }; last_synced_at: string | null; last_error: string | null;
 };
 export type Deps = { fetch: Fetch; client: Client; now?: Date };
@@ -48,13 +49,33 @@ export async function ensureConnector(db: SupabaseClient, ws: string, service: S
   const find = () => db.from("connections").select("*").eq("workspace_id", ws).eq("provider", service).maybeSingle();
   const found = ok<Connector | null>(await find());
   if (found) return found;
-  ok(await db.from("connections").upsert(
+  const made = await db.from("connections").upsert(
     { workspace_id: ws, provider: service, external_account_id: ws, display_name: SERVICES[service].label },
-    { onConflict: "provider,external_account_id", ignoreDuplicates: true }));
+    { onConflict: "provider,external_account_id", ignoreDuplicates: true });
+  if (made.error?.code === "23514") throw new Error("Aplique a migração 0060 para conectar o Perfil da Empresa.");
+  ok(made);
   return ok<Connector>(await find());
 }
 
+type BusinessAccount = { name: string };
+async function businessAccounts(token: string, f: Fetch) {
+  const out: BusinessAccount[] = [];
+  let page = "";
+  for (let i = 0; i < 5; i++) {
+    const r = await get<{ accounts?: BusinessAccount[]; nextPageToken?: string }>(f, token, `${BUSINESS_ACCOUNTS}/accounts`, { pageSize: "20", pageToken: page });
+    out.push(...(r.accounts ?? []));
+    if (!(page = r.nextPageToken ?? "")) break;
+  }
+  return out;
+}
+
 async function accountOf(provider: Service, token: string, f: Fetch) {
+  if (provider === "google_business") {
+    // A conta pessoal vem primeiro na lista.
+    const first = (await businessAccounts(token, f))[0]?.name;
+    if (!first) throw new Error("Esta conta Google não tem Perfil da Empresa.");
+    return first;
+  }
   return provider === "google_gmail"
     ? (await get<{ emailAddress: string }>(f, token, `${GMAIL}/profile`)).emailAddress
     : provider === "google_drive"
@@ -133,6 +154,20 @@ const FOLDER = "application/vnd.google-apps.folder";
 
 export async function listAvailable(db: SupabaseClient, conn: Connector, deps: Deps, search = ""): Promise<Available[]> {
   const token = await accessToken(db, conn, deps);
+  if (conn.provider === "google_business") {
+    const out: Available[] = [];
+    for (const account of await businessAccounts(token, deps.fetch)) {
+      let page = "";
+      for (let i = 0; i < 5; i++) {
+        const r = await get<{ locations?: { name: string; title?: string }[]; nextPageToken?: string }>(deps.fetch, token,
+          `${BUSINESS_INFO}/${account.name}/locations`, { readMask: "name,title", pageSize: "100", pageToken: page });
+        out.push(...(r.locations ?? []).map((l) => ({ external_id: `${account.name}/${l.name}`, name: l.title ?? l.name, kind: "location" as const })));
+        if (!(page = r.nextPageToken ?? "")) break;
+      }
+    }
+    const term = search.trim().toLowerCase();
+    return term ? out.filter((l) => l.name.toLowerCase().includes(term)) : out;
+  }
   if (conn.provider === "google_gmail") {
     const r = await get<{ labels?: { id: string; name: string }[] }>(deps.fetch, token, `${GMAIL}/labels`);
     return (r.labels ?? []).filter((l) => !["SPAM", "TRASH", "DRAFT"].includes(l.id))
@@ -540,6 +575,7 @@ export async function syncConnector(db: SupabaseClient, conn: Connector, deps: D
     try {
       if (conn.provider === "google_gmail") await syncGmail(db, conn, r, token, deps, labels);
       else if (conn.provider === "google_drive") await syncDrive(db, conn, r, token, deps);
+      else if (conn.provider === "google_business") await syncReviews(db, conn, r, token, deps);
       else await syncCalendar(db, conn, r, token, deps);
     } catch (e) {
       problem = (e instanceof Error ? e.message : String(e)).slice(0, 500);
@@ -562,9 +598,11 @@ export async function syncConnector(db: SupabaseClient, conn: Connector, deps: D
 export async function disconnect(db: SupabaseClient, conn: Connector, f: Fetch) {
   // A mesma conta Google pode estar ligada em outra operação: revogar lá em cima derrubaria as duas.
   const account = ok<{ config: { account?: string } }>(await db.from("connections").select("config").eq("id", conn.id).single()).config?.account;
-  const others = ok<{ id: string; config: { account?: string } }[]>(await db.from("connections").select("id,config")
+  const others = ok<{ id: string; provider: string; config: { account?: string } }[]>(await db.from("connections").select("id,provider,config")
     .in("provider", PROVIDERS).neq("id", conn.id).in("status", ["connected", "error"]).limit(1000));
-  const shared = !!account && others.some((o) => o.config?.account === account);
+  // O Perfil da Empresa é identificado por outro código que não o e-mail: sem como comparar, não revoga lá em cima.
+  const shared = conn.provider === "google_business" || others.some((o) => o.provider === "google_business")
+    || (!!account && others.some((o) => o.config?.account === account));
   ok(await db.from("connections").update({ status: "disabled", last_error: null, permissions: [], config: {}, display_name: SERVICES[conn.provider].label })
     .eq("workspace_id", conn.workspace_id).eq("id", conn.id));
   const secret = await readSecret(db, conn);

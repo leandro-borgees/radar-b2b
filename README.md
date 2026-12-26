@@ -73,6 +73,8 @@ O modelo está em `.env.example`. Os nomes abaixo são os que o código lê.
 | `ALLOW_LIVE_SEND` | Não (padrão `false`) | Só `"true"` libera envio real por WhatsApp e e-mail, inclusive alertas ao operador. Ver `docs/radar-2.0/SEGURANCA.md`, seção 8. |
 | `ALLOW_LIVE_ADS` | Não (padrão `false`) | Só `"true"` libera a criação real de campanhas, sempre pausadas. |
 | `ALLOW_LIVE_CONVERSIONS` | Não (padrão `false`) | Só `"true"` libera o envio real de conversões ao Google e à Meta. |
+| `ALLOW_LIVE_SOCIAL` | Não (padrão `false`) | Só `"true"` libera a publicação na Página do Facebook e no Instagram, sempre com autorização por postagem (migração 0060; redirecionamento `/api/oauth/social/callback`). |
+| `ALLOW_LIVE_REVIEW_REPLIES` | Não (padrão `false`) | Só `"true"` libera o envio de resposta a avaliações do Google, com autorização por resposta (migração 0060). |
 | `WHATSAPP_APP_SECRET` | Para webhook | Valida a assinatura `X-Hub-Signature-256`. Sem ela, o webhook recusa as chamadas. |
 | `WHATSAPP_VERIFY_TOKEN` | Para webhook | Token da verificação `hub.verify_token` do webhook. Sem ele, a verificação responde 403. |
 | `GOOGLE_OAUTH_CLIENT_ID` / `GOOGLE_OAUTH_CLIENT_SECRET` | Para Google Ads | Cliente OAuth do projeto Google Cloud. |

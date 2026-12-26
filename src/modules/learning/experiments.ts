@@ -20,6 +20,44 @@ export const EXPERIMENT_COLS = "id,name,hypothesis,metric,variants,min_sample,st
  */
 export type ExperimentConfig = { variable?: string; days?: number; maxAssignments?: number; maxOptOutPct?: number;
   segments?: string[]; scoreClasses?: string[] };
+export type Approval = { by: string; at: string; pin: unknown };
+export type Rollback = { by: string; at: string; reason: string; control: string };
+type Stored = { config?: ExperimentConfig; approval?: Approval; rollback?: Rollback } | null;
+export const approvalOf = (e: Pick<Experiment, "result">) => (e.result as Stored)?.approval ?? null;
+export const rollbackOf = (e: Pick<Experiment, "result">) => (e.result as Stored)?.rollback ?? null;
+
+/** O que a aprovação fixa: mudou qualquer item, precisa aprovar de novo. */
+const pinOf = (e: Experiment) => ({ hypothesis: e.hypothesis, metric: e.metric, variants: e.variants, min_sample: e.min_sample,
+  config: (e.result as Stored)?.config ?? {} });
+const stable = (v: unknown): string => JSON.stringify(v, (_, x) => x && typeof x === "object" && !Array.isArray(x)
+  ? Object.fromEntries(Object.entries(x).sort(([a], [b]) => a.localeCompare(b))) : x);
+export const isApproved = (e: Experiment) => !!approvalOf(e) && stable(approvalOf(e)!.pin) === stable(pinOf(e));
+
+const save = async (db: SupabaseClient, ws: string, e: Experiment, patch: Record<string, unknown>, from: Experiment["status"]) => {
+  const r = await db.from("experiments").update(patch).eq("workspace_id", ws).eq("id", e.id).eq("status", from).select("id");
+  if (r.error || !r.data?.length) throw new Error(r.error?.message ?? "O experimento não está nesta situação.");
+};
+
+/** Só o proprietário chama (a tela confere o papel; a 0061 confere de novo no banco). */
+export async function approveExperiment(db: SupabaseClient, ws: string, e: Experiment, userId: string, now = new Date()) {
+  if (e.status !== "draft") throw new Error("Só um rascunho é aprovado.");
+  await save(db, ws, e, { result: { ...(e.result as object | null), approval: { by: userId, at: now.toISOString(), pin: pinOf(e) } } }, "draft");
+}
+
+export async function startExperiment(db: SupabaseClient, ws: string, e: Experiment, now = new Date()) {
+  if (!isApproved(e)) throw new Error("O proprietário precisa aprovar o experimento antes de iniciar.");
+  await save(db, ws, e, { status: "running", started_at: now.toISOString() }, "draft");
+}
+
+/** Volta à prática anterior (variante de controle): para a alocação e registra quem e por quê. Atribuições ficam. */
+export async function rollbackExperiment(db: SupabaseClient, ws: string, e: Experiment, userId: string, reason: string, now = new Date()) {
+  if (e.status === "draft") throw new Error("O experimento ainda não começou.");
+  if (rollbackOf(e)) throw new Error("A reversão já foi registrada.");
+  if (reason.trim().length < 5) throw new Error("Informe o motivo da reversão.");
+  const rollback: Rollback = { by: userId, at: now.toISOString(), reason: reason.trim().slice(0, 500), control: e.variants[0] };
+  const result = { ...(e.result as object | null), rollback };
+  await save(db, ws, e, { result, ...(e.status === "running" ? { status: "stopped", ended_at: now.toISOString() } : {}) }, e.status);
+}
 export const DEFAULT_CONFIG = { days: 60, maxAssignments: 1000, maxOptOutPct: 10 };
 export const configOf = (e: Pick<Experiment, "result">): ExperimentConfig =>
   

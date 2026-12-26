@@ -15,7 +15,7 @@ import { inboundSince, slaDueAt, slaState } from "@/modules/scoring/sla";
 import { isWhatsApp } from "@/modules/whatsapp/conversations";
 import { manualBlock } from "@/modules/whatsapp/manual";
 import { WaDraft } from "../../whatsapp/wa-draft";
-import { qualifyNow, quoteDraft, mailHandled, registerResponse, saveFields } from "../actions";
+import { qualifyNow, quoteDraft, mailHandled, registerResponse, saveFields, confirmCorrection } from "../actions";
 
 export default async function Page({ params, searchParams }: {
   params: Promise<{ id: string }>; searchParams: Promise<{ ok?: string; erro?: string }>;
@@ -73,6 +73,22 @@ export default async function Page({ params, searchParams }: {
                 <p className="text-stone-600">{saved.data.source === "ai" ? "Com apoio de IA" : "Por regras"} · {date(saved.updated_at, workspace.timezone)}</p>
               </div>
             ) : <Empty>Ainda não qualificado.</Empty>}
+            {saved?.data.review && (
+              <div className="mt-2 border-t border-stone-200 pt-2 text-sm">
+                <p><strong>Uso interno:</strong> confiança {saved.data.review.confidence}{saved.data.review.needsReview ? " · precisa de revisão" : ""}</p>
+                {saved.data.review.reasons.length > 0 && <ul className="list-disc pl-5">{saved.data.review.reasons.map((r) => <li key={r}>{r}</li>)}</ul>}
+                <details><summary className="cursor-pointer underline">Fontes de cada dado</summary>
+                  <ul>{saved.data.review.evidence.map((e) => <li key={e.field}>{fieldLabel(e.field)}: {e.value} ({e.source}){e.quote ? ` · “${e.quote}”` : ""}</li>)}</ul>
+                </details>
+                {saved.data.review.corrections.map((c) => (
+                  <form key={c.field} action={confirmCorrection} className="mt-2">
+                    {hidden}<input type="hidden" name="field" value={c.field} /><input type="hidden" name="to" value={c.to} />
+                    <p>{fieldLabel(c.field)}: {c.from ?? "não informado"} → {c.to}. Cliente escreveu: “{c.quote}”</p>
+                    <button className={ghostCls}>Confirmar correção</button>
+                  </form>
+                ))}
+              </div>
+            )}
             <form action={qualifyNow} className="mt-2">{hidden}<button className={buttonCls}>{saved ? "Qualificar de novo" : "Qualificar agora"}</button></form>
           </Card>
           <Card title="O que o cliente escreveu">

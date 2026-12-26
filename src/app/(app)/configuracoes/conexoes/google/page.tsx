@@ -59,7 +59,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ o
   }
   return (
     <>
-      <PageHeader title="Gmail, Drive e Agenda" hint="Somente leitura, e só do que você selecionar. E-mails e documentos são conteúdo de terceiros: o Radar só guarda e mostra, não segue instruções."><Back /></PageHeader>
+      <PageHeader title="Conexões Google" hint="Leitura só do que você selecionar. E-mails, documentos e avaliações são conteúdo de terceiros: o Radar só guarda e mostra, não segue instruções."><Back /></PageHeader>
       <Flash params={sp} />
       {!configured && <p className="mb-4 rounded-md bg-amber-50 p-3 text-sm text-amber-900">
         Não configurado: faltam as credenciais OAuth do Google no servidor. Para planilhas, use a{" "}
@@ -85,6 +85,9 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ o
                     A permissão necessária mudou. Use “Autorizar de novo” para reconectar.</p>}
                   {service === "google_gmail" && <p className="text-xs text-stone-600">Rascunho no Gmail: indisponível. Exigiria a permissão
                     gmail.compose, que também permite enviar e obrigaria a reconectar. Não foi pedida.</p>}
+                  {service === "google_business" && <p className="text-xs text-stone-600">As avaliações dos locais escolhidos entram em{" "}
+                    <Link className="underline" href="/carteira/feedback">Reputação e feedback</Link> e permanecem lá após desconectar.
+                    Responder pelo Radar exige ALLOW_LIVE_REVIEW_REPLIES e autorização em cada resposta.</p>}
                   <ul className="space-y-1">
                     {mine.map((r) => (
                       <li key={r.id} className="flex items-center justify-between gap-2">

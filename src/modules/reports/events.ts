@@ -2,6 +2,7 @@
  * Eventos canônicos do funil, derivados do que o CRM já registrou. Nada é regravado nem inventado: etapa
  * sem data registrada fica sem data (`at: null`). Id = tipo + registro de origem, então repetir não duplica.
  */
+import { stageByKey } from "@/modules/crm/stages";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { messageFact, outreachFact } from "@/modules/marketing/contact-channels";
 import { chunks, fetchAll } from "./fetch";
@@ -14,7 +15,11 @@ export const EVENT_STAGES = {
 } as const;
 export type EventStage = keyof typeof EVENT_STAGES;
 
+/** Versão do contrato dos eventos: 2 = etapa reconhecida pelo id/chave, não pelo nome. */
+export const FUNNEL_EVENT_VERSION = 2;
+
 export type FunnelEvent = {
+  version: typeof FUNNEL_EVENT_VERSION;
   id: string; workspaceId: string; opportunityId: string; stage: EventStage; at: string | null;
   source: string; channel: string | null; campaign: string | null; valueCents: number | null;
   /** "BRL" quando há valor ou custo. `costCents` é o custo da venda; nulo = desconhecido, não zero. */
@@ -30,7 +35,7 @@ export type FunnelEvent = {
 
 type Row = Record<string, unknown>;
 export type EventRows = {
-  opportunities: Row[]; stages: { name: string; kind: string; id: string }[]; activities: Row[]; outreach: Row[];
+  opportunities: Row[]; stages: { name: string; kind: string; id: string; key?: string | null }[]; activities: Row[]; outreach: Row[];
   conversations: Row[]; messages: Row[]; quotes: Row[]; versions: Row[]; finance: Row[];
   exclusions: Map<string, "test" | "simulation" | "duplicate">; sales: Map<string, Sale>;
 };
@@ -40,13 +45,14 @@ const iso = (v: unknown) => (v ? new Date(String(v)).toISOString() : null);
 export function buildEvents(workspaceId: string, r: EventRows): FunnelEvent[] {
   const out = new Map<string, FunnelEvent>();
   const opps = new Map(r.opportunities.map((o) => [String(o.id), o]));
-  const kindById = new Map(r.stages.map((s) => [s.id, s.kind])), kindByName = new Map(r.stages.map((s) => [s.name, s.kind]));
+  const byId = new Map(r.stages.map((s) => [s.id, s])), byName = new Map(r.stages.map((s) => [s.name, s]));
+  const negotiation = stageByKey(r.stages, "negotiation")?.id;
   const add = (opportunityId: string, stage: EventStage, key: string, at: string | null, source: string, extra: Partial<FunnelEvent> = {}) => {
     const o = opps.get(opportunityId);
     if (!o) return;
     const origin = (o.attributed_origin ?? {}) as { channel?: string; utm_campaign?: string; campaign_id?: string };
     out.set(`${stage}:${key}`, {
-      id: `${stage}:${key}`, workspaceId, opportunityId, stage, at, source,
+      version: FUNNEL_EVENT_VERSION, id: `${stage}:${key}`, workspaceId, opportunityId, stage, at, source,
       channel: origin.channel && origin.channel !== "unknown" ? origin.channel : null,
       campaign: origin.utm_campaign || origin.campaign_id || null,
       valueCents: null, currency: extra.valueCents == null ? null : "BRL", costCents: null, evidence: `${source}:${opportunityId}`,
@@ -90,8 +96,8 @@ export function buildEvents(workspaceId: string, r: EventRows): FunnelEvent[] {
   // Histórico de etapas, em ordem: negociação, perdas e reaberturas.
   const closed = new Set<string>(), lost = new Map<string, string>(), lostBy = new Map<string, unknown>();
   for (const a of [...r.activities].sort((x, y) => String(iso(x.occurred_at)).localeCompare(String(iso(y.occurred_at))))) {
-    const id = String(a.opportunity_id), name = String(a.body ?? ""), kind = kindByName.get(name);
-    if (name === "Negociação") keep(negotiations, id, iso(a.occurred_at), "activities", a.id);
+    const id = String(a.opportunity_id), stage = byId.get(String(a.stage_id)) ?? byName.get(String(a.body ?? "")), kind = stage?.kind;
+    if (stage && stage.id === negotiation) keep(negotiations, id, iso(a.occurred_at), "activities", a.id);
     // A última perda registrada é a que vale.
     if (kind === "lost") { lost.set(id, iso(a.occurred_at)!); lostBy.set(id, a.id); }
     if (kind === "won" || kind === "lost") closed.add(id);
@@ -101,7 +107,7 @@ export function buildEvents(workspaceId: string, r: EventRows): FunnelEvent[] {
   for (const [id, o] of opps) {
     add(id, "lead", id, iso(o.created_at), "opportunities");
     if (o.qualified_at) add(id, "qualified", id, iso(o.qualified_at), "opportunities");
-    const opp = { ...o, stage_kind: kindById.get(String(o.stage_id)) } as unknown as Opp;
+    const opp = { ...o, stage_kind: byId.get(String(o.stage_id))?.kind } as unknown as Opp;
     if (o.won_at) add(id, "order", id, iso(o.won_at), "opportunities",
       { valueCents: r.sales.get(id)?.netCents ?? null, costCents: r.sales.get(id)?.costCents ?? null,
         currency: r.sales.has(id) ? "BRL" : null, superseded: !isOrder(opp, r.sales) });
@@ -131,7 +137,7 @@ export async function loadFunnelEvents(db: SupabaseClient, ws: string, o: { from
     .filter((x) => { const d = localDay(String(x.created_at), o.timezone); return d >= o.from && d <= o.to; });
   if (!opportunities.length) return [];
   const [stages, activities, outreach, conversations, messages, quotes, versions, finance, { ids: exclusions }] = await Promise.all([
-    all("funnel_stages", "id,name,kind"), all("activities", "id,opportunity_id,kind,body,occurred_at"),
+    all("funnel_stages", "*"), all("activities", "*"),
     all("outreach_messages", "id,channel,status,context,opportunity_id,created_at,occurred_at"),
     all("conversations", "id,phone,opportunity_id"), all("messages", "id,conversation_id,direction,status,created_at"),
     all("quotes", "id,opportunity_id,created_at"), all("quote_versions", "id,quote_id,published_at"),

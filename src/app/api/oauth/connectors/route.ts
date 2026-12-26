@@ -15,7 +15,9 @@ export async function GET(request: Request) {
   const service = new URL(request.url).searchParams.get("servico") ?? "";
   if (!isService(service)) return fail(PAGE, "Serviço desconhecido.");
   if (!process.env.GOOGLE_OAUTH_CLIENT_ID || !process.env.GOOGLE_OAUTH_CLIENT_SECRET) fail(PAGE, "OAuth do Google não configurado.");
-  const conn = await ensureConnector(adminClient(), workspace.id, service);
+  let conn: Awaited<ReturnType<typeof ensureConnector>> | undefined, problem = "";
+  try { conn = await ensureConnector(adminClient(), workspace.id, service); } catch (e) { problem = e instanceof Error ? e.message : "Falha."; }
+  if (!conn) return fail(PAGE, problem);
   const state = newToken(), verifier = `${newToken()}${newToken()}`;
   (await cookies()).set("connector_oauth", JSON.stringify({ state, verifier, workspaceId: workspace.id, connectionId: conn.id }), {
     httpOnly: true, sameSite: "lax", secure: appUrl().startsWith("https"), path: "/api/oauth/connectors", maxAge: 600,

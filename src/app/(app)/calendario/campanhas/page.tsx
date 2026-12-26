@@ -4,10 +4,13 @@ import { requireContext } from "@/lib/auth";
 import { brl, date, today } from "@/lib/format";
 import { marginOutlook } from "@/modules/kits/margin-outlook";
 import { COMMERCIAL } from "@/lib/roles";
+import { AGENTS, agentDef } from "@/modules/agents/registry";
+import { commercialMembers } from "@/modules/crm/server";
+import { stepState } from "@/modules/seasonal/rules";
 import { CHANNEL_NAME } from "@/modules/cadence/eligibility";
 import { audience, loadPlans, missingTable, planResult, playbookState, suggestions, UNAVAILABLE } from "@/modules/seasonal/service";
 import { loadLinks, pendingRemovals, unpausedPlans, type Link as PlanLink } from "@/modules/seasonal/links";
-import { approve, cancel, landing, linkAd, pauseAds, prepare, removed, step } from "./actions";
+import { approve, cancel, landing, linkAd, owner, pauseAds, prepare, removed, step } from "./actions";
 
 const STATUS = { planned: "Aguardando aprovação", approved: "Aprovada", on_hold: "Suspensa", cancelled: "Cancelada" } as const;
 
@@ -26,6 +29,9 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ p
   const unpaused = await unpausedPlans(supabase, workspace.id);
   const toRemove = await pendingRemovals(supabase, workspace.id);
   const open = plans.find((p) => p.id === params.plano);
+  const team = open ? await commercialMembers(workspace.id) : [];
+  const ownerName = (s: { owner_id?: string | null; owner_agent?: string | null }) => (s.owner_agent ? `agente ${agentDef(s.owner_agent)?.label ?? s.owner_agent}`
+    : s.owner_id ? team.find((t) => t.userId === s.owner_id)?.email ?? "pessoa fora da equipe comercial" : "sem responsável");
   const icp = params.icp === "1";
   const people = open && open.status !== "cancelled" ? await audience(supabase, workspace.id, open.id, workspace.timezone, { prospects: icp }) : null;
   const links = open ? await loadLinks(supabase, workspace.id, open.id) : null;
@@ -71,7 +77,19 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ p
                     {p.steps.map((s) => (
                       <li key={s.id} className="flex flex-wrap items-center gap-2">
                         <span className={s.done_at ? "line-through text-stone-500" : ""}>{date(s.due_on)} · {s.title}</span>
-                        {!s.done_at && s.due_on < day && <Badge tone="warn">Atrasado</Badge>}
+                        <Badge tone={["atrasado", "feito com atraso"].includes(stepState(s, p.steps, p.status, day, workspace.timezone)) ? "warn" : "neutral"}>{stepState(s, p.steps, p.status, day, workspace.timezone)}</Badge>
+                        <span className="text-stone-600">Prazo (SLA): {date(s.due_on)} · {ownerName(s)}</span>
+                        {manager && p.status !== "cancelled" && (
+                          <form action={owner} className="flex gap-1">
+                            <input type="hidden" name="step" value={s.id} />
+                            <select name="owner" aria-label={`Responsável por ${s.title}`} className={inputCls} defaultValue={s.owner_agent ? `agent:${s.owner_agent}` : s.owner_id ?? ""}>
+                              <option value="">Sem responsável</option>
+                              {team.map((t) => <option key={t.userId} value={t.userId}>{t.email}</option>)}
+                              {AGENTS.map((a) => <option key={a.key} value={`agent:${a.key}`}>Agente: {a.label}</option>)}
+                            </select>
+                            <button className="underline">Salvar</button>
+                          </form>
+                        )}
                         {p.status !== "cancelled" && s.key !== "aprovar" && (
                           <form action={step}>
                             <input type="hidden" name="step" value={s.id} /><input type="hidden" name="done" value={s.done_at ? "0" : "1"} />

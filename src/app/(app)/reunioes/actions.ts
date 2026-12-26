@@ -9,7 +9,7 @@ import { optionalCents } from "@/modules/kits/enrich";
 import { aiDeps } from "@/modules/ai/service";
 import {
   applyReview, attachAudio, correctTranscript, createMeeting, extractFacts, getMeeting, prepareAudio, quoteDraft,
-  removeMeeting, revoke,
+  relinkMeeting, removeMeeting, revoke,
 } from "@/modules/meetings/service";
 import { transcriptionConfig } from "@/modules/meetings/transcribe";
 import { MAX_CHARS } from "@/modules/meetings/transcript";
@@ -110,6 +110,22 @@ export async function apply(form: FormData) {
       },
     });
     return [`Revisão aplicada. ${r.tasks} tarefa(s). ${r.notes.join(" ")}`.trim()];
+  });
+}
+
+export async function relink(form: FormData) {
+  await run(meetingPage(form), async ({ supabase, workspace, user }) => {
+    // Só o que a pessoa enxerga pela própria sessão pode ser escolhido.
+    const opportunityId = text(form, "opportunity_id") || null;
+    if (opportunityId) {
+      const { data } = await supabase.from("opportunities").select("id").eq("workspace_id", workspace.id).eq("id", opportunityId).maybeSingle();
+      if (!data) throw new Error("Oportunidade não encontrada.");
+    }
+    const r = await relinkMeeting(adminClient(), workspace.id, text(form, "id"), {
+      opportunityId, companyId: text(form, "company_id") === "none" ? null : text(form, "company_id") || undefined,
+      confirmed: form.get("confirm") === "on", userId: user.id,
+    });
+    return [`Vínculo atualizado. ${r.notes.join(" ")}`.trim()];
   });
 }
 

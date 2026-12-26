@@ -1,4 +1,5 @@
 /** Carrega a central comercial. Consultas separadas (sem relacionamento embutido), todas as origens. */
+import { stageByKey } from "@/modules/crm/stages";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { today } from "@/lib/format";
 import { firstResponses } from "@/modules/cadence/context";
@@ -27,7 +28,7 @@ type Query = ReturnType<ReturnType<SupabaseClient["from"]>["select"]>;
 
 export async function loadCentral(db: SupabaseClient, workspace: Workspace, now = new Date()): Promise<Item[]> {
   const { all, inIds } = reader(db, workspace.id);
-  const stages = await all<{ id: string; name: string; kind: string }>("funnel_stages", "id,name,kind");
+  const stages = await all<{ id: string; name: string; kind: string; key?: string | null }>("funnel_stages", "*");
   const open = stages.filter((s) => s.kind === "open");
   const rows = await inIds<Raw>("opportunities",
     "id,title,company_id,contact_id,event_id,owner_id,stage_id,signal,signal_reason,dedupe_key,first_origin,created_at,inbound_at,first_response_at,next_action,next_action_at,desired_delivery,approach_by,manual_priority,priority_reason,score,score_class,score_coverage,scored_at,score_detail",
@@ -64,13 +65,13 @@ export async function loadCentral(db: SupabaseClient, workspace: Workspace, now 
 
   const { calendar } = await loadEmailSettings(db, workspace.id);
   const items = rows.map((r) => {
-    const stage = open.find((s) => s.id === r.stage_id)!.name;
+    const current = open.find((s) => s.id === r.stage_id)!, stage = current.name;
     return oppItem({
       ...r, first_response_at: r.first_response_at ?? responded.get(r.id) ?? null, desired_delivery: r.desired_delivery?.slice(0, 10) ?? null, stage_name: stage,
       companyName: r.company_id ? names.get(r.company_id) ?? null : null,
       contactName: r.contact_id ? people.get(r.contact_id) ?? null : null,
       lastActivityAt: lastActivity.get(r.id) ?? null, taskDueAt: nextTask.get(r.id) ?? null,
-      hasProposal: proposed.has(r.id) || stage === "Proposta enviada" || stage === "Negociação",
+      hasProposal: proposed.has(r.id) || ["proposal", "negotiation"].some((k) => stageByKey(open, k as "proposal" | "negotiation")?.id === current.id),
     }, { now, timeZone: workspace.timezone, dup, leadDays: lead, calendar });
   });
   const loose: Loose[] = [
@@ -87,7 +88,9 @@ export async function loadCentral(db: SupabaseClient, workspace: Workspace, now 
 export async function loadIndicators(db: SupabaseClient, workspace: Workspace, now = new Date(), days = 30) {
   const { all } = reader(db, workspace.id);
   const from = new Date(now.getTime() - days * 86_400_000).toISOString();
-  const lost = (await all<{ name: string; kind: string }>("funnel_stages", "name,kind")).filter((s) => s.kind === "lost").map((s) => s.name);
+  const lostStages = (await all<{ id: string; name: string; kind: string }>("funnel_stages", "id,name,kind")).filter((s) => s.kind === "lost");
+  // Pelo id gravado no histórico (0061); sem ele, pelo nome da época.
+  const lost = new Set(lostStages.flatMap((s) => [s.id, s.name]));
   // Só a contagem: não há por que trazer as linhas.
   const total = async (table: string) => {
     const { count, error } = await db.from(table).select("id", { count: "exact", head: true }).eq("workspace_id", workspace.id);
@@ -103,7 +106,7 @@ export async function loadIndicators(db: SupabaseClient, workspace: Workspace, n
     // Para "empresas com contato utilizável", só os contatos ligados a uma empresa.
     all<{ company_id: string; email: string | null; phone: string | null; whatsapp_permission: string; status: string }>(
       "contacts", "company_id,email,phone,whatsapp_permission,status", (q) => q.not("company_id", "is", null)),
-    all<{ opportunity_id: string; kind: string; body: string | null }>("activities", "opportunity_id,kind,body",
+    all<{ opportunity_id: string; kind: string; body: string | null; stage_id?: string | null }>("activities", "*",
       (q) => q.gte("occurred_at", from).in("kind", ["contact_manual", "return_manual", "stage"])),
     all<{ opportunity_id: string; status: string }>("outreach_messages", "opportunity_id,status",
       (q) => q.gte("created_at", from).in("status", ["done_manual", "sent", "replied"])),
@@ -132,7 +135,7 @@ export async function loadIndicators(db: SupabaseClient, workspace: Workspace, n
     qualified: count(opps.filter((o) => o.qualified_at && o.qualified_at >= from).map((o) => companyOf.get(o.id)!)),
     contacted: count(contacted.map((id) => companyOf.get(id) ?? id)),
     answered: count(answered.map((id) => companyOf.get(id) ?? id)),
-    losses: count(activities.filter((a) => a.kind === "stage" && lost.includes(a.body ?? "")).map((a) => a.opportunity_id)),
+    losses: count(activities.filter((a) => a.kind === "stage" && lost.has(a.stage_id ?? a.body ?? "")).map((a) => a.opportunity_id)),
     responseMinutes: median(times),
   };
 }

@@ -9,6 +9,8 @@ import { isProtected } from "@/modules/crm/service";
 import { inPriorityRegion } from "@/modules/intel/rules";
 import { PROCESS_CATALOG } from "@/modules/processes/catalog";
 import { cancelRun, confirmStep, startProcess } from "@/modules/processes/service";
+import { agentDef } from "@/modules/agents/registry";
+import { missingColumn } from "@/modules/meetings/confirmed";
 import { fetchAll } from "@/modules/reports/fetch";
 import { outcomeOf } from "@/modules/reports/outcome";
 import { loadPurchases } from "@/modules/retention/service";
@@ -32,9 +34,10 @@ export type Plan = {
   production_days: number | null; revision: number; status: "planned" | "approved" | "on_hold" | "cancelled"; status_reason: string | null;
   category_id: string | null; landing_slug: string | null; budget_cents: number | null; process_run_id: string | null; approved_at: string | null;
 };
-export type Step = { id: string; plan_id: string; key: string; title: string; position: number; due_on: string; done_at: string | null };
+export type Step = { id: string; plan_id: string; key: string; title: string; position: number; due_on: string; done_at: string | null; owner_id?: string | null; owner_agent?: string | null };
 const PLAN = "id,calendar_event_id,event_name,edition,target_date,windows,production_days,revision,status,status_reason,category_id,landing_slug,budget_cents,process_run_id,approved_at";
-const STEP = "id,plan_id,key,title,position,due_on,done_at";
+// "*": responsável (0061) vem quando existe.
+const STEP = "*";
 
 /** O banco de teste devolve data com hora; a comparação é sempre só pelo dia. */
 const ymd = (v: string) => v.slice(0, 10);
@@ -81,9 +84,14 @@ async function playbook(db: SupabaseClient, ws: string) {
 /** Abre os passos (uma vez por chave) e a execução do processo da revisão atual. */
 async function openPlan(db: SupabaseClient, ws: string, plan: Plan, userId: string | null) {
   const { steps, processId } = await playbook(db, ws);
-  must(await db.from("seasonal_steps").upsert(steps.map((s, i) => ({
+  const rows = steps.map((s, i) => ({
     workspace_id: ws, plan_id: plan.id, key: s.key, title: s.title, position: i, due_on: stepDue(s.key, plan.target_date, plan.windows),
-  })), { onConflict: "workspace_id,plan_id,key", ignoreDuplicates: true }));
+  }));
+  const add = (values: object[]) => db.from("seasonal_steps").upsert(values, { onConflict: "workspace_id,plan_id,key", ignoreDuplicates: true });
+  // Quem planejou responde por cada passo até alguém trocar; repetir não muda o responsável.
+  let added = await add(userId ? rows.map((r) => ({ ...r, owner_id: userId })) : rows);
+  if (added.error && missingColumn(added.error)) added = await add(rows);
+  must(added);
   if (!processId) return;
   try {
     const run = await startProcess(db, ws, processId, { trigger: "event", slot: `season:${plan.id}:r${plan.revision}`, userId });
@@ -224,7 +232,12 @@ export async function syncPlans(db: SupabaseClient, ws: string) {
         windows: windowsFor(plan.production_days, event.lead_days),
         status: "planned", status_reason: reason, approved_at: null, approved_by: null,
       }).eq("workspace_id", ws).eq("id", plan.id));
-      // Passos já feitos continuam feitos; todos ganham o prazo da nova data.
+      // Demanda e preparo continuam feitos; a aprovação caiu, então ela e o que depende dela reabrem.
+      const approval = must(await db.from("seasonal_steps").select("position").eq("workspace_id", ws).eq("plan_id", plan.id)
+        .eq("key", "aprovar").maybeSingle()) as { position: number } | null;
+      if (approval) must(await db.from("seasonal_steps").update({ done_at: null, done_by: null })
+        .eq("workspace_id", ws).eq("plan_id", plan.id).gte("position", approval.position));
+      // Todos ganham o prazo da nova data.
       for (const s of must(await db.from("seasonal_steps").select("id,key").eq("workspace_id", ws).eq("plan_id", plan.id)) as { id: string; key: string }[]) {
         must(await db.from("seasonal_steps").update({ due_on: stepDue(s.key, event.starts_on, windowsFor(plan.production_days, event.lead_days)) }).eq("workspace_id", ws).eq("id", s.id));
       }
@@ -284,6 +297,18 @@ export async function setStepDone(db: SupabaseClient, ws: string, stepId: string
   const row = must(await db.from("seasonal_steps").update({ done_at: done ? new Date().toISOString() : null, done_by: userId })
     .eq("workspace_id", ws).eq("id", stepId).select("plan_id").single()) as { plan_id: string };
   await mirrorRun(db, ws, row.plan_id);
+}
+
+/** Responsável de um passo: pessoa ativa da operação, um agente ou ninguém. */
+export async function assignStep(db: SupabaseClient, ws: string, stepId: string, owner: string | null) {
+  const agent = owner?.startsWith("agent:") ? owner.slice(6) : null;
+  const person = owner && !agent ? owner : null;
+  if (agent && !agentDef(agent)) throw new Error("Agente desconhecido.");
+  if (person && !(must(await db.from("memberships").select("user_id").eq("workspace_id", ws).eq("user_id", person)
+    .is("revoked_at", null)) as unknown[]).length) throw new Error("Responsável não faz parte da operação.");
+  const r = await db.from("seasonal_steps").update({ owner_id: person, owner_agent: agent }).eq("workspace_id", ws).eq("id", stepId).select("id");
+  if (r.error && missingColumn(r.error)) throw new Error("Aplique a migração 0061 para definir o responsável.");
+  if (!(must(r) as unknown[]).length) throw new Error("Passo não encontrado.");
 }
 
 export type Member = { companyId: string; company: string; basis: string; channels: Channel[]; contact: string | null };

@@ -1,7 +1,7 @@
 export type Fetch = typeof fetch;
 
 export class ProviderError extends Error {
-  constructor(message: string, readonly status: number) { super(message); }
+  constructor(message: string, readonly status: number, readonly code?: number) { super(message); }
 }
 
 type ErrorBody = { error?: string | { code?: number; message?: string; error_user_msg?: string; details?: { errors?: { message?: string }[] }[] } };
@@ -36,6 +36,6 @@ export async function json<T = Record<string, unknown>>(f: Fetch, url: string, i
     const detail = typeof err === "string" ? err : err?.error_user_msg ?? err?.message ?? "sem detalhe";
     const reasons = typeof err === "object"
       ? (err.details?.[0]?.errors ?? []).map((x) => x.message).join("; ") : "";
-    throw new ProviderError(`Provedor respondeu ${res.status}: ${detail} ${reasons}`.trim().slice(0, 500), res.status);
+    throw new ProviderError(`Provedor respondeu ${res.status}: ${detail} ${reasons}`.trim().slice(0, 500), res.status, typeof err === "object" ? err.code : undefined);
   }
 }

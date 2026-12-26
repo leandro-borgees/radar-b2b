@@ -1,12 +1,13 @@
 /**
- * Inbox de feedback: entrada manual ou CSV de fontes autorizadas, vínculo só por identificador exato,
- * resposta com aprovação e tarefa com prazo. Nada é publicado pelo Radar.
+ * Inbox de feedback: entrada manual, CSV de fontes autorizadas ou API do Google (google-reviews.ts), vínculo
+ * só por identificador exato, resposta com aprovação e tarefa com prazo. Este módulo não publica nada.
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { z } from "zod";
 import { sha256 } from "@/lib/crypto";
 import { phoneE164 } from "@/lib/format";
 import { UNAVAILABLE } from "@/modules/marketing/brand";
+import { deliveriesFor } from "@/modules/marketing/deliveries";
 import { parseCsv } from "@/modules/radar/csv";
 import { fetchAll } from "@/modules/reports/fetch";
 import { missingTable } from "@/modules/seasonal/due";
@@ -32,7 +33,7 @@ export type Entry = {
 const entrySchema = z.object({
   source: z.enum(Object.keys(SOURCES) as [Source]), received_on: z.string().date(),
   rating: z.number().int().min(1).max(5).nullable(), body: z.string().min(1).max(4000),
-  author: z.string().max(160).nullable(), external_ref: z.string().max(200).nullable(),
+  author: z.string().max(160).nullable(), external_ref: z.string().max(400).nullable(),
 });
 
 /** Só vincula quando o identificador aponta para exatamente um cadastro. Nome nunca vincula. */
@@ -59,7 +60,9 @@ async function links(db: SupabaseClient, ws: string, e: Entry) {
   };
 }
 
-export async function addFeedback(db: SupabaseClient, ws: string, userId: string, e: Entry, entry: "manual" | "csv", today: string) {
+/** `remoteId`: ID do provedor usado na deduplicação (o mesmo da coluna ID do CSV). */
+export async function addFeedback(db: SupabaseClient, ws: string, userId: string | null, e: Entry, entry: "manual" | "csv" | "api", today: string,
+  remoteId?: string) {
   const raw = String(e.rating ?? "").trim();
   const parsed = entrySchema.safeParse({
     source: e.source, received_on: e.received_on, rating: raw ? Number(raw.replace(",", ".")) : null, body: e.body.trim(),
@@ -68,7 +71,7 @@ export async function addFeedback(db: SupabaseClient, ws: string, userId: string
   if (!parsed.success) return { error: "Confira fonte, data (AAAA-MM-DD), nota de 1 a 5 e o texto." };
   const v = parsed.data;
   if (v.received_on > today) return { error: "A data não pode ser futura." };
-  const dedupe_key = sha256([v.source, v.external_ref ?? [v.received_on, v.author?.toLowerCase() ?? "", v.body.toLowerCase().replace(/\s+/g, " ")].join("|")].join("|"));
+  const dedupe_key = sha256([v.source, remoteId ?? v.external_ref ?? [v.received_on, v.author?.toLowerCase() ?? "", v.body.toLowerCase().replace(/\s+/g, " ")].join("|")].join("|"));
   const { data, error } = await db.from("feedback_items").insert({
     workspace_id: ws, source: v.source, entry, external_ref: v.external_ref, dedupe_key, received_on: v.received_on,
     rating: v.rating, author_label: v.author, body: v.body, ...await links(db, ws, e), ...classifyFeedback(v.body, v.rating),
@@ -271,7 +274,7 @@ export async function removeContent(db: SupabaseClient, ws: string, ids: string[
 
 // ---------------------------------------------------------------- respostas
 export type Reply = { id: string; feedback_id: string; body: string; status: "draft" | "approved" | "published" | "discarded"; published_url: string | null; published_at: string | null };
-export const REPLY_STATUS = { draft: "Rascunho (não publicado)", approved: "Aprovada, aguardando publicação manual", published: "Publicada manualmente (informado)", discarded: "Descartada" } as const;
+export const REPLY_STATUS = { draft: "Rascunho (não publicado)", approved: "Aprovada, aguardando publicação", published: "Publicada manualmente (informado)", discarded: "Descartada" } as const;
 
 export async function loadReplies(db: SupabaseClient, ws: string, feedbackId: string) {
   const { data, error } = await db.from("feedback_replies").select("id,feedback_id,body,status,published_url,published_at")
@@ -293,6 +296,15 @@ export async function saveReply(db: SupabaseClient, ws: string, userId: string, 
     const { data, error } = await db.from("feedback_replies").insert({ workspace_id: ws, feedback_id: feedbackId, body: text, created_by: userId }).select("id").single();
     return error ? { error: "Não foi possível salvar." } : { id: (data as { id: string }).id };
   }
+  const api = await deliveriesFor(db, ws, "reply_id", [replyId]);
+  if (api.rows.some((d) => ["sending", "uncertain", "pending_review"].includes(d.state))) {
+    return { error: "Há um envio por API sem confirmação. Confira o resultado antes de editar." };
+  }
+  if (api.rows.some((d) => d.state === "approved")) {
+    const off = await db.from("social_deliveries").update({ state: "revoked", error: "O texto foi editado." })
+      .eq("workspace_id", ws).eq("reply_id", replyId).eq("state", "approved");
+    if (off.error) throw new Error(off.error.message);
+  }
   const { data } = await db.from("feedback_replies").update({ body: text, status: "draft", approved_hash: null, approved_by: null, approved_at: null })
     .eq("workspace_id", ws).eq("id", replyId).eq("feedback_id", feedbackId).in("status", ["draft", "approved"]).select("id");
   return data?.length ? { id: replyId } : { error: "Esta resposta não pode mais ser editada." };
@@ -311,10 +323,19 @@ export async function approveReply(db: SupabaseClient, ws: string, userId: strin
 
 /** Registro da publicação feita pela pessoa na conta própria. O Radar não confirma no provedor. */
 export async function markReplyPublished(db: SupabaseClient, ws: string, userId: string, replyId: string, url: string, now = new Date()) {
+  // Confere tudo antes de retirar a autorização de envio por API.
   const link = url.trim();
   if (link && !/^https?:\/\/\S+$/i.test(link)) return { error: "Endereço inválido." };
   const r = await loadReply(db, ws, replyId);
   if (r?.status !== "approved" || r.approved_hash !== sha256(r.body)) return { error: "Só a resposta aprovada, sem alterações, é registrada como publicada." };
+  const api = await deliveriesFor(db, ws, "reply_id", [replyId]);
+  if (api.rows.some((d) => d.state === "sending")) return { error: "O envio por API está em andamento. Aguarde o resultado." };
+  if (api.rows.some((d) => d.state === "approved" || d.state === "uncertain")) {
+    const off = await db.from("social_deliveries").update({ state: "revoked", error: "Publicação registrada manualmente." })
+      .eq("workspace_id", ws).eq("reply_id", replyId).in("state", ["approved", "uncertain"]).select("id");
+    if (off.error) throw new Error(off.error.message);
+    if (!off.data?.length) return { error: "O envio por API acabou de começar. Aguarde o resultado." };
+  }
   const { data } = await db.from("feedback_replies").update({ status: "published", published_url: link || null, published_by: userId, published_at: now.toISOString() })
     .eq("workspace_id", ws).eq("id", replyId).eq("status", "approved").eq("approved_hash", r.approved_hash).select("id");
   return data?.length ? { ok: true as const } : { error: "A resposta mudou; recarregue a página." };

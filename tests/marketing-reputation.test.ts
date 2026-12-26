@@ -34,7 +34,7 @@ describe("canais e marca", () => {
   it("toda UTM agendável volta para um canal pelo mesmo caminho do site", () => {
     const channels = Object.keys(PUBLISH_CHANNELS).map((c) =>
       classify(parseOrigin(Object.fromEntries(new URL(trackedUrl("https://x.invalid", c as PublishChannel, "Tema", "p-1")).searchParams))));
-    expect(channels).toEqual(["instagram_organic", "linkedin", "email", "content", "google_business_profile", "google_ads", "meta_ads"]);
+    expect(channels).toEqual(["instagram_organic", "facebook_organic", "linkedin", "email", "content", "google_business_profile", "google_ads", "meta_ads"]);
   });
   it("termo proibido vale como palavra inteira", () => {
     const brand = { restrictions: ["arte"] } as never;
@@ -180,7 +180,7 @@ describe("fluxo no banco", () => {
   });
 
   it("sem a 0040 o estúdio segue funcionando", async () => {
-    await pg.exec("drop table feedback_testimonials, feedback_replies, feedback_items, piece_publications, editorial_items, brand_profiles");
+    await pg.exec("drop table social_deliveries, feedback_testimonials, feedback_replies, feedback_items, piece_publications, editorial_items, brand_profiles");
     expect((await draftText(db, ws, briefId, "email")).flags).toEqual([]);
     expect((await loadPublications(db, ws)).available).toBe(false);
     expect((await loadItems(db, ws, today)).available).toBe(false);

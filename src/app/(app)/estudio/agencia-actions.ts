@@ -7,6 +7,7 @@ import { adminClient } from "@/lib/supabase/admin";
 import { saveBrand, type BrandInput } from "@/modules/marketing/brand";
 import { acceptSuggestion, briefFromItem, cancelItem, createItem, setOwner } from "@/modules/marketing/editorial";
 import { cancel, markPublished, schedule } from "@/modules/marketing/publications";
+import { approveForApi, confirmNotPublished, reconcile, revokeApproval } from "@/modules/marketing/social-adapter";
 import { contentReview } from "@/modules/quality/reviewer";
 
 // As tabelas da 0040 só são gravadas pelo servidor: o papel é conferido aqui.
@@ -70,7 +71,7 @@ export async function scheduleAction(form: FormData) {
   if (!at) fail(back, "Informe data e hora.");
   const res = await schedule(adminClient(), workspace.id, user.id, { assetId, channel: text(form, "channel"), at: new Date(at!), url: text(form, "url") || null }, new Date(), contentReview(workspace.id));
   if ("error" in res) fail(back, res.error!);
-  done(back, `Agendado em ${today(workspace.timezone, new Date(at!))}. A publicação é manual: o Radar não publica sozinho. ${res.note}`);
+  done(back, `Agendado em ${today(workspace.timezone, new Date(at!))}. Nada sai sozinho: publique manualmente ou autorize o envio por API (Facebook e Instagram). ${res.note}`);
 }
 
 export async function cancelScheduleAction(form: FormData) {
@@ -87,4 +88,32 @@ export async function publishedAction(form: FormData) {
   const res = await markPublished(adminClient(), workspace.id, user.id, text(form, "id"), text(form, "url"));
   if ("error" in res) fail(back, res.error!);
   done(back, "Publicação manual registrada. Estado na rede social: não conferido (sem API).");
+}
+
+export async function apiApproveAction(form: FormData) {
+  const { user, workspace } = await requireContext(["owner", "commercial_manager"]);
+  const back = `/estudio/${encodeURIComponent(text(form, "asset_id"))}`;
+  const res = await approveForApi(adminClient(), workspace.id, user.id, {
+    publicationId: text(form, "id"), textAssetId: text(form, "text_asset_id") || null, imageAssetId: text(form, "image_asset_id") || null,
+    rights: form.get("rights") === "on", illustration: form.get("illustration") === "on",
+  });
+  if ("error" in res) fail(back, res.error!);
+  done(back, "Envio por API autorizado. Sai no horário agendado; só aparece como publicado com a confirmação da Meta.");
+}
+
+async function delivery(form: FormData, work: (ws: string, id: string) => Promise<{ ok: true } | { error: string }>, ok: string) {
+  const { workspace } = await requireContext(["owner", "commercial_manager"]);
+  const back = `/estudio/${encodeURIComponent(text(form, "asset_id"))}`;
+  const res = await work(workspace.id, text(form, "delivery_id"));
+  if ("error" in res) fail(back, res.error);
+  done(back, ok);
+}
+export async function apiRevokeAction(form: FormData) {
+  await delivery(form, (ws, id) => revokeApproval(adminClient(), ws, id), "Autorização retirada: nada será enviado.");
+}
+export async function apiCheckAction(form: FormData) {
+  await delivery(form, (ws, id) => reconcile(adminClient(), ws, id), "Postagem encontrada e confirmada.");
+}
+export async function apiNotPublishedAction(form: FormData) {
+  await delivery(form, (ws, id) => confirmNotPublished(adminClient(), ws, id), "Envio encerrado como não publicado. É possível autorizar de novo.");
 }

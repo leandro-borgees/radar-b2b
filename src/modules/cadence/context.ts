@@ -4,6 +4,7 @@ import { contextualApproach, type Approach } from "@/modules/crm/approach";
 import { isProtected } from "@/modules/crm/service";
 import { chunks, fetchAll } from "@/modules/reports/fetch";
 import { inboundSince } from "@/modules/scoring/sla";
+import { canonicalStage } from "@/modules/crm/stages";
 import { NEGOTIATION_STAGES } from "@/modules/whatsapp/eligibility";
 import { contactBlock, type Purpose, type Suppression } from "./eligibility";
 
@@ -59,7 +60,7 @@ export async function loadContext(db: SupabaseClient, ws: string, opportunityId:
       created_at: string; inbound_at: string | null; first_response_at: string | null; needs_triage: boolean;
     };
   if (!opp) throw new Error("Oportunidade não encontrada.");
-  const stage = must(await db.from("funnel_stages").select("name,kind").eq("workspace_id", ws).eq("id", opp.stage_id).single()) as { name: string; kind: string };
+  const stage = must(await db.from("funnel_stages").select("*").eq("workspace_id", ws).eq("id", opp.stage_id).single()) as { name: string; kind: string; key?: string | null };
   const company = opp.company_id
     ? must(await db.from("companies").select("name,segment").eq("workspace_id", ws).eq("id", opp.company_id).maybeSingle()) as { name: string; segment: string | null } | null
     : null;
@@ -109,4 +110,4 @@ export async function loadContext(db: SupabaseClient, ws: string, opportunityId:
 export type Context = Awaited<ReturnType<typeof loadContext>>;
 
 export const purposeOf = (c: Context): Purpose =>
-  c.inbound ? "inbound" : NEGOTIATION_STAGES.includes(c.stage.name) ? "proposal" : "prospecting";
+  c.inbound ? "inbound" : NEGOTIATION_STAGES.includes(canonicalStage(c.stage)) ? "proposal" : "prospecting";

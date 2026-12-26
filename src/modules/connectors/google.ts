@@ -2,7 +2,7 @@
 import { createHash } from "node:crypto";
 import { json, ProviderError, type Fetch } from "@/modules/ads/http";
 
-export type Service = "google_gmail" | "google_drive" | "google_calendar";
+export type Service = "google_gmail" | "google_drive" | "google_calendar" | "google_business";
 export const SERVICES: Record<Service, { label: string; scopes: string[]; resources: string }> = {
   // gmail.compose ficou de fora de propósito: ele também permite enviar.
   google_gmail: { label: "Gmail", scopes: ["https://www.googleapis.com/auth/gmail.readonly"], resources: "rótulos" },
@@ -12,6 +12,8 @@ export const SERVICES: Record<Service, { label: string; scopes: string[]; resour
     scopes: ["https://www.googleapis.com/auth/calendar.calendarlist.readonly", "https://www.googleapis.com/auth/calendar.events.readonly"],
     resources: "agendas",
   },
+  // A API só tem este escopo (também permite escrever). A resposta a avaliações tem chave e autorização próprias.
+  google_business: { label: "Perfil da Empresa no Google", scopes: ["https://www.googleapis.com/auth/business.manage"], resources: "locais" },
 };
 export const isService = (v: string): v is Service => Object.hasOwn(SERVICES, v);
 
@@ -54,6 +56,8 @@ export const revokeToken = (f: Fetch, token: string) =>
 export const GMAIL = "https://gmail.googleapis.com/gmail/v1/users/me";
 export const DRIVE = "https://www.googleapis.com/drive/v3";
 export const CALENDAR = "https://www.googleapis.com/calendar/v3";
+export const BUSINESS_ACCOUNTS = "https://mybusinessaccountmanagement.googleapis.com/v1";
+export const BUSINESS_INFO = "https://mybusinessbusinessinformation.googleapis.com/v1";
 
 export const get = <T>(f: Fetch, token: string, url: string, params: Record<string, string> = {}) => {
   const q = new URLSearchParams(Object.entries(params).filter(([, v]) => v !== "")).toString();

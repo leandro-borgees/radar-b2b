@@ -94,6 +94,12 @@ describe("estado e classificação", () => {
     await asUser(pg, user, insert);
     await pg.exec("drop table emergency_stops");
     expect(await emergencyState(db, ws)).toEqual({ available: false, channels: [] });
+    // Sem a tabela, efeito externo não sai (falha fechada); o job espera sem gastar tentativa.
+    expect(await emergencyReason(db, ws, "email")).toContain("Não foi possível conferir");
+    const sending = await job("cadence.send");
+    expect(await holdIfPaused(db, sending)).toBe(true);
+    expect(await jobRow(sending.id)).toMatchObject({ status: "pending", attempts: 0 });
+    expect(await holdIfPaused(db, await job("radar.collect"))).toBe(false);
   });
 });
 
