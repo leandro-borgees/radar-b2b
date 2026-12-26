@@ -8,8 +8,17 @@ nada foi homologado com provedor real nem em staging. Detalhe por item em `MATRI
 O verificador de tela (`bash tests/ui/ci.sh`, Supabase falso) abre as telas da 3.0 e passou; o envio dos
 formulários novos ainda não é exercitado.
 
+## Ensaio no banco atual (26/12/2026)
+A pedido do dono (sem criar outro projeto), 0026–0040 rodaram no projeto Supabase de produção dentro de um
+bloco único terminado em `raise exception`: **tudo desfeito, nada ficou aplicado**. Antes e depois: mesmas
+tabelas, colunas, funções, políticas, gatilhos, buckets e contagens. Passou: as 15 aplicam sobre os dados
+reais; 33 tabelas novas, nenhuma sem RLS; outro workspace não vê nem altera; vendas não vê itens do diretor,
+metas nem memória restrita; margem abaixo do piso só com o dono; aceite repetido, versões imutáveis, carteira
+liga/desliga, publicar/despublicar página. Não cobre: aplicação rodando contra o banco novo, Storage,
+provedores, concorrência, `get_advisors` nem restauração de backup.
+
 ## Antes de publicar
-1. Backup restaurado e staging (o prompt exige; nenhum existe).
+1. Backup restaurado (o prompt exige; não foi feito).
 2. Aplicar **0026–0040** junto com o código. Sem a 0027 toda mudança de anúncio fica bloqueada, inclusive
    pausar; sem a 0026 a pausa de emergência não existe.
 3. Conferir os efeitos da 0027 (importação refaz só 7 dias; dias antigos do mês contam verba cheia) e da 0031
