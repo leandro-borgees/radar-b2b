@@ -18,7 +18,8 @@ import { approvalReasons, stockWarnings } from "@/modules/sales/briefing";
 import { COST_FIELDS, fingerprint, maxDiscountCents, priceQuote, publicItems, type Costs } from "@/modules/sales/pricing";
 import { breaches, policiesFor, policyFloor } from "@/modules/sales/margin-policy";
 import { marginFloor } from "@/modules/sales/quoting";
-import { addEntry, approveMargin, createOrder, createProposalLink, newVersion, publishVersion, revokeLink, saveDraft, suggestProposalText } from "../actions";
+import { addEntry, approveMargin, createOrder, createProposalLink, newVersion, publishVersion, revokeLink, saveDraft, suggestMarginException, suggestProposalText } from "../actions";
+import { ExceptionForm } from "../exception-form";
 import { LinkButton } from "../link-button";
 
 const reais = (cents: number | undefined) => (cents ? (cents / 100).toFixed(2).replace(".", ",") : "");
@@ -158,11 +159,8 @@ export default async function Quote({ params, searchParams }: { params: Promise<
           {draft && (
             <div className="mt-3 flex flex-wrap items-center gap-3 border-t border-stone-200 pt-3">
               {manager && current.needs_margin_approval && !current.margin_approved_by && (role === "owner" || (!belowFloor && rule?.approver !== "owner")) && (
-                <form action={approveMargin} className="flex flex-wrap gap-2">
-                  {hidden}<input type="hidden" name="fingerprint" value={fingerprint(current, costs)} />
-                  <input className={`${inputCls} max-w-xs`} name="justification" required minLength={10} maxLength={500} placeholder="Justificativa da exceção" aria-label="Justificativa da exceção" />
-                  <button className={ghostCls}>Aprovar exceção (margem ou prazo)</button>
-                </form>
+                <ExceptionForm approve={approveMargin} suggest={suggestMarginException}
+                  hidden={{ quote_id: id, version_id: current.id, fingerprint: fingerprint(current, costs) }} />
               )}
               {!!stockLines.length && (
                 <ul className="w-full text-sm" aria-label="Estoque e tamanho cadastrados">{stockLines.map((l) => <li key={l}>{l}</li>)}</ul>

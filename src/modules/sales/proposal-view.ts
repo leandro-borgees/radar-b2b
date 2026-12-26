@@ -6,7 +6,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { brl, date, today } from "@/lib/format";
 import { renderPdf } from "@/modules/materials/pdf";
 import { catalogUrl, type Brand } from "@/modules/site/data";
-import { pdfImage, type PdfImage } from "./pdf-image";
+import { loadPdfImage, omittedNote, type PdfImage } from "./pdf-image";
 import { PUBLIC_VERSION_COLUMNS, publicItems, type Item } from "./pricing";
 import { readLink } from "./proposal-link";
 import { isDeclined } from "./proposal-public";
@@ -92,7 +92,7 @@ const fromStorage = (db: SupabaseClient): LoadImage => async (path) => {
   return data ? new Uint8Array(await data.arrayBuffer()) : null;
 };
 
-export function proposalPdf(p: Proposal, pictures: { logo?: PdfImage | null; items?: (PdfImage | null)[] } = {}) {
+export function proposalPdf(p: Proposal, pictures: { logo?: PdfImage | null; items?: (PdfImage | null)[] } = {}, extraNotes: string[] = []) {
   const v = p.version;
   const notes = [
     v.status === "approved" ? "Proposta aprovada."
@@ -110,7 +110,7 @@ export function proposalPdf(p: Proposal, pictures: { logo?: PdfImage | null; ite
       { heading: "Valores", items: [`Subtotal: ${brl(p.subtotal)}`, `Frete: ${brl(v.freight_cents)}`, ...(v.discount_cents > 0 ? [`Desconto: ${brl(v.discount_cents)}`] : []), `Impostos: ${p.taxes}`, `Total: ${brl(v.total_cents)}`] },
       ...(v.scope ? [{ heading: "Escopo e condições", items: v.scope.split("\n").map((l) => l.trim()).filter(Boolean) }] : []),
     ],
-    notes,
+    notes: [...notes, ...extraNotes],
   }, { logo: pictures.logo, images: [pictures.items ?? []] });
 }
 
@@ -120,10 +120,10 @@ export async function proposalFile(db: SupabaseClient, token: string, load: Load
   const p = await loadProposal(db, token);
   if (p.state !== "ok") return null;
   const seen = new Map<string, Promise<PdfImage | null>>();
-  // Imagem que não abre só some do PDF.
+  // Imagem que não abre fica de fora, com aviso no PDF.
   const picture = (path: string | null) => {
     if (!path) return Promise.resolve(null);
-    if (!seen.has(path)) seen.set(path, load(path).then((b) => (b ? pdfImage(b) : null)).catch(() => null));
+    if (!seen.has(path)) seen.set(path, load(path).then((b) => (b ? loadPdfImage(b) : null)).catch(() => null));
     return seen.get(path)!;
   };
   const [logo, ...items] = await Promise.all([picture(p.files.logo), ...p.files.images.slice(0, 30).map(picture)]);
@@ -140,5 +140,9 @@ export async function proposalFile(db: SupabaseClient, token: string, load: Load
     return fits.get(image) ? image : null;
   };
   const kept = { logo: within(logo), items: items.map(within) };
-  return { name: `proposta-${p.quote.number}-v${p.version.version}.pdf`, bytes: proposalPdf(p, kept) };
+  // O que a página online mostra e o PDF não: arquivo que falhou, endereço externo ou versão sem arquivos congelados.
+  const missing = new Set<string>();
+  if (p.logo && !kept.logo) missing.add(p.logo);
+  p.images.forEach((url, n) => { if (url && !kept.items[n]) missing.add(url); });
+  return { name: `proposta-${p.quote.number}-v${p.version.version}.pdf`, bytes: proposalPdf(p, kept, missing.size ? [omittedNote(missing.size)] : []) };
 }

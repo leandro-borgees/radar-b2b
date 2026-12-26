@@ -17,11 +17,29 @@ export const SERVICES: Record<Service, { label: string; scopes: string[]; resour
 };
 export const isService = (v: string): v is Service => Object.hasOwn(SERVICES, v);
 
+/**
+ * Escrita opcional, em conexão separada (token e escopos próprios): a de leitura não muda.
+ * gmail.compose é o menor escopo que cria rascunho, e ele TAMBÉM permite enviar: o envio é
+ * bloqueado no produto (ver ./write). Na agenda, só eventos de agendas da própria conta.
+ */
+export type WriteService = "google_gmail_write" | "google_calendar_write";
+export type Provider = Service | WriteService;
+export const WRITE_SERVICES: Record<WriteService, { label: string; scopes: string[]; resources: string; reads: Service }> = {
+  google_gmail_write: { label: "Rascunhos no Gmail", scopes: ["https://www.googleapis.com/auth/gmail.compose"], resources: "rascunhos", reads: "google_gmail" },
+  google_calendar_write: {
+    label: "Eventos na Google Agenda",
+    scopes: ["https://www.googleapis.com/auth/calendar.events.owned", "https://www.googleapis.com/auth/calendar.calendarlist.readonly"],
+    resources: "eventos", reads: "google_calendar",
+  },
+};
+export const ALL_SERVICES = { ...SERVICES, ...WRITE_SERVICES };
+export const isWriteService = (v: string): v is WriteService => Object.hasOwn(WRITE_SERVICES, v);
+
 export const challenge = (verifier: string) => createHash("sha256").update(verifier).digest("base64url");
 
-export function authorizeUrl(o: { service: Service; clientId: string; redirectUri: string; state: string; verifier: string }) {
+export function authorizeUrl(o: { service: Provider; clientId: string; redirectUri: string; state: string; verifier: string }) {
   return "https://accounts.google.com/o/oauth2/v2/auth?" + new URLSearchParams({
-    client_id: o.clientId, redirect_uri: o.redirectUri, response_type: "code", scope: SERVICES[o.service].scopes.join(" "),
+    client_id: o.clientId, redirect_uri: o.redirectUri, response_type: "code", scope: ALL_SERVICES[o.service].scopes.join(" "),
     access_type: "offline", prompt: "consent", state: o.state, code_challenge: challenge(o.verifier), code_challenge_method: "S256",
   });
 }
@@ -61,7 +79,7 @@ export const BUSINESS_INFO = "https://mybusinessbusinessinformation.googleapis.c
 
 export const get = <T>(f: Fetch, token: string, url: string, params: Record<string, string> = {}) => {
   const q = new URLSearchParams(Object.entries(params).filter(([, v]) => v !== "")).toString();
-  return json<T>(f, q ? `${url}?${q}` : url, { headers: { Authorization: `Bearer ${token}` } });
+  return json<T>(f, q ? `${url}?${q}` : url, { headers: { Authorization: `Bearer ${token}` } }, { read: true });
 };
 
 export { ProviderError };

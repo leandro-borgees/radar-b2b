@@ -12,6 +12,7 @@ import { aiDeps } from "@/modules/ai/service";
 import { requestImage } from "@/modules/studio/image";
 import { requestVideo } from "@/modules/studio/video";
 import { FORMATS, TEXT_KINDS, type Format, type TextKind } from "@/modules/studio/rules";
+import { recordMediaReview } from "@/modules/quality/media";
 import { copySchema, draftText, loadAsset, newVersion, setStatus, type Writer } from "@/modules/studio/service";
 import { preflightPiece } from "@/modules/quality/piece";
 import { qualitySummary } from "@/modules/quality/preflight";
@@ -79,7 +80,7 @@ export async function saveVersion(form: FormData) {
 
 export async function changeStatus(form: FormData) {
   const to = z.enum(["in_review", "approved", "rejected"]).parse(text(form, "to"));
-  const { supabase, workspace } = await requireContext(to === "in_review" ? EDITORS : APPROVERS);
+  const { supabase, workspace, user } = await requireContext(to === "in_review" ? EDITORS : APPROVERS);
   const assetId = id.parse(text(form, "id"));
   if (to === "approved" && form.get("checked") !== "on") fail(`/estudio/${assetId}`, "Confirme a conferência de marca, direitos e chamada para ação.");
   // Fiscal antes de ir para revisão: os avisos aparecem para quem vai aprovar.
@@ -94,7 +95,22 @@ export async function changeStatus(form: FormData) {
   }
   const res = await setStatus(supabase, workspace.id, assetId, to);
   if ("error" in res) fail(`/estudio/${assetId}`, res.error!);
+  // Imagem e vídeo: os itens marcados na aprovação viram a revisão humana do arquivo.
+  if (to === "approved" && form.getAll("media").length) {
+    const approved = await loadAsset(supabase, workspace.id, assetId);
+    if (approved) await recordMediaReview(adminClient(), workspace.id, approved, user.id, form.getAll("media").map(String));
+  }
   done(`/estudio/${assetId}`, `${{ in_review: "Enviado para revisão.", approved: "Aprovado.", rejected: "Recusado." }[to]} ${note}`.trim());
+}
+
+export async function reviewMedia(form: FormData) {
+  const { supabase, workspace, user } = await requireContext(APPROVERS);
+  const assetId = id.parse(text(form, "id"));
+  const asset = await loadAsset(supabase, workspace.id, assetId);
+  if (!asset) fail("/estudio", "Peça não encontrada.");
+  const res = await recordMediaReview(adminClient(), workspace.id, asset!, user.id, form.getAll("media").map(String));
+  if ("error" in res) fail(`/estudio/${assetId}`, res.error!);
+  done(`/estudio/${assetId}`, "Revisão do arquivo registrada.");
 }
 
 export async function askImage(form: FormData) {

@@ -59,6 +59,21 @@ export function shape(value: unknown, depth = 0): unknown {
   return Object.fromEntries(Object.entries(value).filter(([k]) => /^[a-zA-Z_]{1,40}$/.test(k)).map(([k, v]) => [k, shape(v, depth + 1)]));
 }
 
+/** Campos de cada fluxo que não identificam ninguém: ficam com o valor, se tiverem o formato esperado. */
+const SAFE: Record<string, Record<string, RegExp>> = {
+  attendance: { quantity: /^\d{1,7}$/, needed_by: /^\d{4}-\d{2}-\d{2}$/, knowledge_ids: /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i },
+};
+function record(consumer: string, result: object) {
+  const out = shape(result) as Record<string, unknown>;
+  const data = (result as { data?: Record<string, unknown> }).data;
+  for (const [key, format] of Object.entries(SAFE[consumer] ?? {})) {
+    const v = data?.[key];
+    const fits = (x: unknown) => typeof x === "string" && format.test(x);
+    if (fits(v) || (Array.isArray(v) && v.every(fits))) (out.data as Record<string, unknown>)[key] = v;
+  }
+  return out;
+}
+
 /**
  * Envolve a chamada de IA do fluxo para registrar a versão usada. `audit` precisa ser o cliente de servidor:
  * a API não grava em skill_runs. Só a forma da entrada e da saída é registrada, nunca o texto do cliente.
@@ -75,7 +90,7 @@ export function traced<A extends unknown[], R extends object>(audit: SupabaseCli
     try {
       const saved = await audit.from("skill_runs").insert({
         workspace_id: ws, skill_id: skill.skillId, version_id: skill.versionId, status: failed ? "failed" : "ok", model,
-        policies: { consumer, autonomy: skill.autonomy }, input: { argumentos: args.map((x) => shape(x)) }, output: failed ? null : shape(r), error: failed ? String((r as { error: unknown }).error).slice(0, 500) : null,
+        policies: { consumer, autonomy: skill.autonomy }, input: { argumentos: args.map((x) => shape(x)) }, output: failed ? null : record(consumer, r), error: failed ? String((r as { error: unknown }).error).slice(0, 500) : null,
       });
       if (saved.error) console.warn("registro de uso da Skill", saved.error.message);
     } catch (e) {

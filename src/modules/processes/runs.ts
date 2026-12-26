@@ -66,9 +66,9 @@ export async function listRuns(db: SupabaseClient, ws: string, processId: string
   });
 }
 
-/** Indicadores das últimas 100 execuções. Duração e custo vêm do registro do runtime. */
-export async function processMetrics(db: SupabaseClient, ws: string, process: ProcessRow) {
-  const runs = await listRuns(db, ws, process.id, 100);
+/** Indicadores das últimas 100 execuções (ou das feitas desde `since`). Duração e custo vêm do registro do runtime. */
+export async function processMetrics(db: SupabaseClient, ws: string, process: ProcessRow, since?: Date) {
+  const runs = (await listRuns(db, ws, process.id, 100)).filter((r) => !since || new Date(r.created_at) >= since);
   const ids = runs.flatMap((r) => r.steps.map((s) => s.id));
   const logs = ids.length ? must(await db.from("agent_runs").select("task_id,started_at,finished_at,cost_micros,tokens")
     .eq("workspace_id", ws).in("task_id", ids).limit(2000)) as { task_id: string; started_at: string; finished_at: string | null; cost_micros: number | null; tokens: number | null }[] : [];
@@ -86,8 +86,14 @@ export async function processMetrics(db: SupabaseClient, ws: string, process: Pr
     };
   });
   const num = (v: unknown) => (v === null || v === undefined ? null : Number(v));
-  return metrics(facts, {
-    manualMinutes: num(process.manual_minutes), interventionMinutes: num(process.intervention_minutes),
-    hourlyCostCents: num(process.hourly_cost_cents),
-  });
+  const real = facts.filter((x) => !x.dryRun);
+  return {
+    ...metrics(facts, {
+      manualMinutes: num(process.manual_minutes), interventionMinutes: num(process.intervention_minutes),
+      hourlyCostCents: num(process.hourly_cost_cents),
+    }),
+    runsWithIntervention: real.filter((x) => x.interventions > 0).length,
+    /** Execuções que usaram IA sem custo registrado: o custo total está incompleto nelas. */
+    unpricedRuns: runs.filter((r) => !r.dry_run && logs.some((l) => r.steps.some((s) => s.id === l.task_id) && Number(l.tokens ?? 0) > 0 && l.cost_micros === null)).length,
+  };
 }

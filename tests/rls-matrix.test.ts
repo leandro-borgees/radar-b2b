@@ -66,6 +66,8 @@ const TABLES: Record<string, Spec & { as?: keyof Ctx; rows?: number }> = {
   channel_configs: spec([...CM, "finance"], [...M, "media"], (c, n) => ({ workspace_id: c.ws, channel: `c_${n}`.replace(/[^a-z_]/g, "_").slice(0, 30) })),
   touchpoints: spec(CM, NONE, (c, n) => ({ workspace_id: c.ws, opportunity_id: c.opportunity, channel: "email", dedupe_key: n })),
   company_memory: { ...spec(C, C, (c, n) => ({ workspace_id: c.ws, company_id: c.company, kind: "fact", key: n, value: "v", source_type: "manual" })), delete: M },
+  google_writes: spec(M, NONE, (c) => ({ workspace_id: c.ws, connection_id: c.connection, kind: "gmail_draft", payload_hash: "h", created_by: c.user })),
+  ad_external_campaigns: spec(M, NONE, (c, n) => ({ workspace_id: c.ws, connection_id: c.connection, external_id: n, name: n, status: "paused" })),
   connector_resources: { ...spec(M, NONE, (c, n) => ({ workspace_id: c.ws, connection_id: c.connection, kind: "label", external_id: n, name: n })), as: "resource" },
   connector_items: spec(M, NONE, (c, n) => ({ workspace_id: c.ws, connection_id: c.connection, resource_id: c.resource, kind: "message", external_id: n, title: "t" })),
   meetings: spec(C, NONE, (c) => ({ workspace_id: c.ws, title: "t", consent_basis: "own_notes", consent_confirmed: true, purpose: "p", retention_until: "2099-01-01", source: "notes" })),
@@ -125,6 +127,9 @@ const TABLES: Record<string, Spec & { as?: keyof Ctx; rows?: number }> = {
   simulator_scenarios: spec([...M, "finance"], M, (c, n) => ({ workspace_id: c.ws, name: `c-${n}`, kind: "goal", inputs: "{}" })),
   quote_product_links: spec([...C, "finance"], NONE, (c) => ({ workspace_id: c.ws, quote_id: c.quote, product_id: c.product })),
   margin_policies: spec([...C, "finance"], O, (c, n) => ({ workspace_id: c.ws, name: `Regra ${n}`, min_margin_bps: 3000, segment: "teste" })),
+  media_reviews: spec([...C, "media"], NONE, (c, n) => ({ workspace_id: c.ws, asset_id: c.asset, storage_path: n, file_hash: "h", reviewed_by: c.user })),
+  // subject_id aponta para tipos diferentes: sem chave estrangeira, guarda só o identificador.
+  post_checks: spec(M, NONE, (c, n) => ({ workspace_id: c.ws, rule: n, subject_type: "job", subject_id: "00000000-0000-0000-0000-000000000001", severity: "soft" })),
   revenue_exclusions: spec([...C, "media", "finance"], M, (c) => ({ workspace_id: c.ws, opportunity_id: c.opportunity, reason: "test" })),
 };
 

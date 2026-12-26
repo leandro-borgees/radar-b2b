@@ -1,7 +1,7 @@
-/* eslint-disable @next/next/no-img-element */
 import { randomUUID } from "node:crypto";
 import { notFound } from "next/navigation";
-import { privacyUrl, catalogUrl, getSite, publishedProduct } from "@/modules/site/data";
+import { privacyUrl, getSite, publishedProduct } from "@/modules/site/data";
+import { CatalogImage } from "../../catalog-image";
 import { QuoteForm } from "../../quote-form";
 
 export default async function ProductPage({ params }: { params: Promise<{ slug: string; product: string }> }) {
@@ -17,7 +17,7 @@ export default async function ProductPage({ params }: { params: Promise<{ slug: 
     <article className="grid gap-8 md:grid-cols-2">
       <div>
         {p.photos.length
-          ? <div className="flex snap-x gap-3 overflow-x-auto">{p.photos.map((ph, i) => <img key={ph} src={catalogUrl(ph)} alt={`${p.name}, foto ${i + 1}`} className="aspect-square w-full shrink-0 snap-center border-2 border-stone-900 bg-white object-cover" />)}</div>
+          ? <div className="flex snap-x gap-3 overflow-x-auto">{p.photos.map((ph, i) => <CatalogImage key={ph} path={ph} alt={`${p.name}, foto ${i + 1}`} first={!i} width={720} height={720} sizes="(min-width: 768px) 50vw, 100vw" className="aspect-square h-auto w-full shrink-0 snap-center border-2 border-stone-900 bg-white object-cover" />)}</div>
           : <p className="flex aspect-square items-center justify-center border-2 border-dashed border-stone-400">Sem foto</p>}
       </div>
       <div>

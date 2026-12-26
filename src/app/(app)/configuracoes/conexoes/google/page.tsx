@@ -10,6 +10,7 @@ import {
 } from "@/modules/connectors/service";
 import { likeTerm } from "@/modules/sales/db";
 import { Back } from "../../back";
+import { GoogleWrites } from "./writes";
 import { createItemTask, disconnectConnector, dropResource, saveLink, saveMeetingLink, selectResource, syncNow, testNow } from "./actions";
 
 type Item = {
@@ -83,8 +84,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ o
                     Último teste ({date(conn.config.test.at, workspace.timezone)}): {conn.config.test.message}</p>}
                   {!!missingScopes(conn).length && <p className="rounded-md bg-amber-50 p-2 text-xs text-amber-900">
                     A permissão necessária mudou. Use “Autorizar de novo” para reconectar.</p>}
-                  {service === "google_gmail" && <p className="text-xs text-stone-600">Rascunho no Gmail: indisponível. Exigiria a permissão
-                    gmail.compose, que também permite enviar e obrigaria a reconectar. Não foi pedida.</p>}
+                  {service === "google_gmail" && <p className="text-xs text-stone-600">Esta conexão só lê. Rascunho é uma autorização à parte, abaixo.</p>}
                   {service === "google_business" && <p className="text-xs text-stone-600">As avaliações dos locais escolhidos entram em{" "}
                     <Link className="underline" href="/carteira/feedback">Reputação e feedback</Link> e permanecem lá após desconectar.
                     Responder pelo Radar exige ALLOW_LIVE_REVIEW_REPLIES e autorização em cada resposta.</p>}
@@ -115,7 +115,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ o
       </div>
       {picking && (
         <div className="mb-6">
-          <Card title={`Selecionar em ${SERVICES[picking.provider].label}`}>
+          <Card title={`Selecionar em ${SERVICES[picking.provider as Service].label}`}>
             {picking.provider === "google_drive" && (
               <form className="mb-3 flex gap-2">
                 <input type="hidden" name="escolher" value={picking.id} />
@@ -140,6 +140,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ o
           </Card>
         </div>
       )}
+      <GoogleWrites supabase={supabase} ws={ws} owner={owner} configured={configured} />
       <p className="mb-2 text-xs text-stone-600">Eventos futuros ligados a uma empresa ou oportunidade nos próximos 14 dias viram lembrete (tarefa) uma hora antes,
         ou às 9h quando o evento é de dia inteiro. O título do evento fica visível para quem vê as tarefas.</p>
       <h2 className="mb-2 font-medium">Itens lidos</h2>

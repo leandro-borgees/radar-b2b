@@ -15,7 +15,9 @@ Aplicação web multiempresa (cada **operação** é um workspace isolado) para 
 
 A operação é descrita em `docs/contratos.md`. Integrações e limites de cada provedor estão em `docs/integracoes.md` e `docs/anuncios.md`. Operação do dia a dia está em `docs/operacao.md`. O que está implementado, parcial ou não verificado está em `docs/matriz-requisitos.md`.
 
-**Estado atual (26/12/2026):** o Radar 2.1 está no `main` e em produção. O Radar 2.2 está no branch `radar-2.2`, **não publicado**: typecheck, lint, build e 777 testes passam (1 pulado, 1 `todo`). Produção tem migrações até a 0021; a 0025 não foi aplicada. Backup nunca verificado e sem Preview/staging. **Nenhum provedor foi homologado** e nada está 100% funcional.
+Documentação da 3.8/3.9/4.0 (branch `radar-4.0`, não publicada): [continuação e índice](docs/radar-4.0/CONTINUACAO.md), [ativação](docs/radar-4.0/ATIVACAO.md), [conformidade](docs/radar-4.0/CONFORMIDADE.md) e [homologação](docs/radar-4.0/HOMOLOGACAO.md). O parágrafo abaixo é anterior.
+
+**Estado atual (26/12/2026):** a `main` e a produção estão na 3.7, com migrações até a 0059. O branch `radar-4.0` **não está publicado** e traz as migrações 0060 a 0063, **não aplicadas**. **Nenhum provedor foi homologado**, não há staging nem backup restaurado. Detalhes em [docs/radar-4.0/](docs/radar-4.0/).
 
 Comece por `docs/radar-2.2/`: `ATIVACAO.md`, `MATRIZ_FUNCIONAL.md`, `HOMOLOGACAO.md`, `OPERACAO.md`, `INTEGRACOES.md`, `SEGURANCA.md`, `BACKUP_RESTORE.md`, `APRENDIZADO.md`, `CONTINUACAO.md` e `EXECUCAO.md`. Histórico em `docs/radar-2.1/` e `docs/radar-2.0/`.
 
@@ -75,6 +77,8 @@ O modelo está em `.env.example`. Os nomes abaixo são os que o código lê.
 | `ALLOW_LIVE_CONVERSIONS` | Não (padrão `false`) | Só `"true"` libera o envio real de conversões ao Google e à Meta. |
 | `ALLOW_LIVE_SOCIAL` | Não (padrão `false`) | Só `"true"` libera a publicação na Página do Facebook e no Instagram, sempre com autorização por postagem (migração 0060; redirecionamento `/api/oauth/social/callback`). |
 | `ALLOW_LIVE_REVIEW_REPLIES` | Não (padrão `false`) | Só `"true"` libera o envio de resposta a avaliações do Google, com autorização por resposta (migração 0060). |
+| `ALLOW_LIVE_GOOGLE_WRITES` | Não (padrão `false`) | Só `"true"` libera criar rascunho no Gmail e evento na própria agenda, com autorização por item (migração 0062). |
+| `WORKER_CONCURRENCY` | Não (padrão 3) | Jobs simultâneos por processo do worker; 1 volta ao modo em série. |
 | `WHATSAPP_APP_SECRET` | Para webhook | Valida a assinatura `X-Hub-Signature-256`. Sem ela, o webhook recusa as chamadas. |
 | `WHATSAPP_VERIFY_TOKEN` | Para webhook | Token da verificação `hub.verify_token` do webhook. Sem ele, a verificação responde 403. |
 | `GOOGLE_OAUTH_CLIENT_ID` / `GOOGLE_OAUTH_CLIENT_SECRET` | Para Google Ads | Cliente OAuth do projeto Google Cloud. |

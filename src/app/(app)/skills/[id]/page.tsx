@@ -10,8 +10,10 @@ import { diffText } from "@/modules/learning/diff";
 import { listProcesses } from "@/modules/processes/service";
 import { activeSkill, CONSUMERS, slaStatus } from "@/modules/skills/active";
 import { AUTONOMY, EXAMPLE_KIND, SKILL_TOOLS, STATUS } from "@/modules/skills/contract";
+import { representable } from "@/modules/skills/examples-form";
 import { fieldsText, LISTS, specText } from "@/modules/skills/form";
 import { getSkill, listSkills } from "@/modules/skills/service";
+import { ExampleFields } from "./examples";
 import { clone, execute, publish, resume, rollback, save, submit, suspend, test } from "../actions";
 
 type Params = { v?: string; ok?: string; erro?: string };
@@ -138,7 +140,7 @@ export default async function Page({ params, searchParams }: { params: Promise<{
                 {input("slaMinutes", "SLA (minutos)", latest.content.slaMinutes, "number")}
                 {input("maxTokens", "Custo máximo (tokens)", latest.content.maxTokens, "number")}
                 <label className="flex items-center gap-2 text-sm"><input type="checkbox" name="evidenceRequired" defaultChecked={latest.content.evidenceRequired} /> Exigir evidência</label>
-                {area("inputs", "Entradas (nome | texto, número, sim/não ou lista | obrigatório ou opcional | opções)", fieldsText(latest.content.inputs), 4)}
+                {area("inputs", "Entradas (nome | texto, número, sim/não ou lista | obrigatório ou opcional | opções | oficial | registrar)", fieldsText(latest.content.inputs), 4)}
                 {area("outputs", "Contrato de saída (mesmo formato)", fieldsText(latest.content.outputs), 4)}
                 <fieldset className="text-sm"><legend>Ferramentas permitidas (só leituras do agente escolhido)</legend>
                   {SKILL_TOOLS.map((t) => (
@@ -146,7 +148,8 @@ export default async function Page({ params, searchParams }: { params: Promise<{
                   ))}
                 </fieldset>
                 {area("dependencies", "Dependências (identificador de outra Skill, um por linha)", latest.content.dependencies.join("\n"), 2)}
-                {area("examples", "Exemplos e contraexemplos (lista JSON)", JSON.stringify(latest.content.examples, null, 2), 10)}
+                {representable(latest.content, latest.content.examples) ? <ExampleFields spec={latest.content} />
+                  : area("examples", "Exemplos e contraexemplos (lista JSON: há um caso que não cabe nos campos)", JSON.stringify(latest.content.examples, null, 2), 10)}
                 <button className={buttonCls}>Salvar rascunho</button>
               </form>
             </details>

@@ -9,7 +9,7 @@ import { publishCampaign } from "@/modules/ads/publish";
 import { propose } from "@/modules/ads/proposals";
 import { requestAdChange } from "@/modules/ads/executor";
 import { initialSpec, specFromForm } from "@/modules/ads/form";
-import { encrypt } from "@/lib/crypto";
+import { encrypt, sha256 } from "@/lib/crypto";
 import { specHash, validateCampaign } from "@/modules/ads/spec";
 import { applyPiece, attachImage, imageBytes, keepImage, keepPiece, pieceBlockers, usableImage } from "@/modules/ads/studio-piece";
 import type { AiDeps } from "@/modules/ai/client";
@@ -271,7 +271,11 @@ describe("imagem do estúdio no anúncio", () => {
   const image = async () => {
     const row = await one("insert into creative_assets (workspace_id, kind, storage_path, source, status, is_simulation) values ($1,'image',$2,'ai','approved',true) returning id",
       [ws, `${ws}/studio/x/${crypto.randomUUID()}.png`]);
-    return (await loadAsset(db, ws, row.id))!;
+    const a = (await loadAsset(db, ws, row.id))!;
+    // Conferência humana do arquivo (0063), presa ao mesmo conteúdo que o anúncio envia.
+    await pg.query("insert into media_reviews (workspace_id, asset_id, storage_path, file_hash, reviewed_by) values ($1,$2,$3,$4,$5)",
+      [ws, a.id, a.storage_path, sha256(bytes), user]);
+    return a;
   };
 
   it("o hash cobre os bytes; formulário mantém; outra imagem ou revogação derrubam; mockup não entra", async () => {
@@ -287,6 +291,8 @@ describe("imagem do estúdio no anúncio", () => {
     expect(await imageBytes(db, ws, studioImage, async () => bytes)).toEqual(bytes);
     await expect(imageBytes(db, ws, studioImage, async () => new Uint8Array([9]))).rejects.toThrow("difere");
     expect(await pieceBlockers(db, ws, spec)).toEqual([]);
+    // Outro arquivo, sem conferência humana própria, não entra.
+    expect((await pieceBlockers(db, ws, attachImage(ig(), a, new Uint8Array([9])))).join()).toContain("Revisão humana");
     await pg.query("update creative_assets set status = 'rejected' where id = $1", [a.id]);
     expect((await pieceBlockers(db, ws, spec)).join()).toContain("imagem do estúdio");
     expect(usableImage({ ...a, kind: "mockup" })).toBe(false);

@@ -4,6 +4,7 @@ import { requireContext } from "@/lib/auth";
 import { brl } from "@/lib/format";
 import { flag } from "@/lib/env";
 import { adminClient } from "@/lib/supabase/admin";
+import { SyncedExternal } from "./synced-external";
 import { listExternalCampaigns, type ExternalCampaign } from "@/modules/ads/external";
 import { createCampaign } from "./actions";
 import { CHANNEL, STATUS } from "./labels";
@@ -90,7 +91,7 @@ export default async function Page({ searchParams }: {
       <Pagination page={page} hasNext={data.length > SIZE} base={base} />
       <div className="mt-6">
         <Card title="Campanhas criadas fora do Radar">
-          <p className="mb-2 text-sm text-stone-600">Somente leitura, consultadas na hora (até 200 campanhas por conta). Não entram nos limites de verba nem podem ser alteradas por aqui.</p>
+          <p className="mb-2 text-sm text-stone-600">Somente leitura, consultadas na hora. Não entram nos limites de verba nem podem ser alteradas por aqui.</p>
           {accounts.length ? (
             <form className="flex flex-wrap gap-2">
               <select name="externas" defaultValue={sp.externas} aria-label="Conta" className={inputCls + " md:w-64"}>
@@ -100,6 +101,7 @@ export default async function Page({ searchParams }: {
             </form>
           ) : <p className="text-sm">Nenhuma conta de anúncios conectada (não configurado).</p>}
           {externalError && <p role="alert" className="mt-2 text-sm text-red-900">{externalError}</p>}
+          {!external && <SyncedExternal supabase={supabase} ws={workspace.id} />}
           {external && (external.length ? (
             <Table head={["Campanha", "ID", "Situação", "Verba diária"]}>
               {external.map((c) => (

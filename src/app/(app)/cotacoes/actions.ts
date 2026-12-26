@@ -17,7 +17,8 @@ import { artReleases } from "@/modules/sales/art";
 import { aiDeps } from "@/modules/ai/service";
 import { requestProposalText } from "@/modules/sales/proposal-skill";
 import { approvalReasons, isOption, kitOption, productOption, type Briefing, type Kit } from "@/modules/sales/briefing";
-import { breaches, policiesFor } from "@/modules/sales/margin-policy";
+import { suggestException } from "@/modules/sales/exception-suggestion";
+import { APPROVER_LABEL, breaches, policiesFor } from "@/modules/sales/margin-policy";
 import { createOptionVersion, marginFloor, sameSupply, writeCosts } from "@/modules/sales/quoting";
 import { followProposal, issueLink } from "@/modules/sales/proposal-link";
 import { copyExternalLogo } from "@/modules/sales/proposal-logo";
@@ -208,6 +209,35 @@ export async function approveMargin(form: FormData) {
   await audit({ workspace, user }, "margin_exception_justified", "quote_versions", versionId,
     { justificativa: justification.slice(0, 500), margem_bps: priced.marginBps, piso_bps: minMarginBps, ...(rule ? { regra: rule.reason } : {}) });
   done(back, "Exceção aprovada.");
+}
+
+/** Só lê e sugere: não aprova nem altera a versão. */
+export async function suggestMarginException(_: unknown, form: FormData) {
+  const { supabase, workspace, user } = await requireContext(MANAGERS);
+  const versionId = text(form, "version_id");
+  const [{ data: v }, { data: costs }] = await Promise.all([
+    supabase.from("quote_versions").select("quote_id,status,items,freight_cents,discount_cents,total_cents,scope")
+      .eq("workspace_id", workspace.id).eq("id", versionId).maybeSingle(),
+    supabase.from("quote_version_costs").select("*").eq("workspace_id", workspace.id).eq("quote_version_id", versionId).maybeSingle(),
+  ]);
+  if (v?.status !== "draft" || !costs) return { error: "Salve o rascunho com os custos antes." };
+  if (costs.pending_costs?.length) return { error: "Há custo não informado: sem ele não há cálculo para sugerir." };
+  try {
+    const items = publicItems(v.items);
+    const floor = await marginFloor(supabase, workspace.id, items, workspace.commercial_rules.min_margin_bps, costs.min_margin_bps, v.quote_id);
+    const priced = priceQuote({ items, freightCents: v.freight_cents, discountCents: v.discount_cents, costs: costs as Costs, minMarginBps: floor });
+    const rule = breaches(await policiesFor(supabase, workspace.id, v.quote_id, items), priced);
+    const suggestion = await suggestException(aiDeps(workspace.id), {
+      totalCents: priced.total, costCents: priced.cost, feeCents: Number(costs.fee_cents ?? 0), feeBps: workspace.commercial_rules.fee_bps ?? 0,
+      marginBps: priced.marginBps, requiredBps: Math.max(floor, rule?.bps ?? 0),
+      approver: priced.marginBps < floor ? "proprietário" : APPROVER_LABEL[rule?.approver ?? "commercial_manager"],
+      context: [...items.map((i) => `Item: ${i.description}`), ...(v.scope ? [`Escopo: ${v.scope}`] : [])],
+    });
+    await audit({ workspace, user }, "margin_exception_suggested", "quote_versions", versionId, { origem: suggestion.source });
+    return suggestion;
+  } catch (e) {
+    return { error: (e as Error).message };
+  }
 }
 
 export async function publishVersion(form: FormData) {

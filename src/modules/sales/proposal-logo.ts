@@ -5,7 +5,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { safeFetch } from "@/modules/radar/net";
 import { storagePath } from "./files";
-import { pdfImage } from "./pdf-image";
+import { convertImage, pdfImage } from "./pdf-image";
 
 export async function copyExternalLogo(connect: () => SupabaseClient, ws: string, versionId: string, url: unknown,
   fetch: (url: string) => Promise<Uint8Array> = async (u) => {
@@ -17,11 +17,12 @@ export async function copyExternalLogo(connect: () => SupabaseClient, ws: string
   try {
     const admin = connect();
     const bytes = await fetch(url);
-    // Só o que o PDF sabe embutir: PNG ou JPEG.
-    if (!pdfImage(bytes)) return;
-    const mime = bytes[0] === 0xff ? "image/jpeg" : "image/png";
+    // Só o que o PDF sabe embutir: PNG ou JPEG como estão; WebP e os demais são convertidos.
+    const file = pdfImage(bytes) ? { bytes, mime: bytes[0] === 0xff ? "image/jpeg" as const : "image/png" as const } : await convertImage(bytes);
+    if (!file) return;
+    const { mime } = file;
     const path = storagePath(ws, "brand", "proposta", mime);
-    const { error } = await admin.storage.from("catalog").upload(path, bytes, { contentType: mime });
+    const { error } = await admin.storage.from("catalog").upload(path, file.bytes, { contentType: mime });
     if (error) throw new Error(error.message);
     // Sem a migração 0053 a coluna não existe e nada muda.
     await admin.from("quote_versions").update({ public_assets: { logo_copy: path } }).eq("workspace_id", ws).eq("id", versionId).eq("status", "draft");

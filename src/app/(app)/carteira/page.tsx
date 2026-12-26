@@ -1,6 +1,8 @@
 import Link from "next/link";
 import { Badge, buttonCls, Card, Empty, Field, Flash, ghostCls, inputCls, PageHeader, Pagination, Table } from "@/components/ui";
+import { MemoryContext } from "@/components/memory-context";
 import { requireContext } from "@/lib/auth";
+import { memoryForCompanies } from "@/modules/companies/memory-context";
 import { brl, date, today } from "@/lib/format";
 import { COMMERCIAL } from "@/lib/roles";
 import { PAGE_SIZE, pageNumber, searchTerm } from "@/modules/crm/util";
@@ -50,6 +52,8 @@ export default async function Page({ searchParams }: { searchParams: Promise<Que
   }
   const days = reminders(workspace.commercial_rules);
   const money = (v: number | null) => (v === null ? "não informado" : brl(v));
+  // Fatos e preferências vigentes das empresas da página, só para quem atende. Não entram na mensagem sugerida.
+  const memory = await memoryForCompanies(supabase, workspace.id, rows.map((r) => r.company_id), "retention", day, 10);
   const base = `/carteira?status=${status}&tipo=${kind}&q=${encodeURIComponent(params.q ?? "")}`;
 
   return (
@@ -89,6 +93,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<Que
                 </p>
                 <h2 className="mt-1 font-medium">{a.title}</h2>
                 <p className="text-sm text-stone-600">{a.basis}</p>
+                {memory.has(a.company_id ?? "") && <details className="mt-1 text-sm"><summary>Memória da empresa</summary><MemoryContext memory={memory.get(a.company_id!)} /></details>}
                 {a.message && a.status === "open" && <p className="mt-1 text-sm">Sugestão de texto: {a.message}</p>}
                 {a.outcome && <p className="mt-1 text-sm">Resultado: {a.outcome}</p>}
                 {a.revenue_cents !== null && <p className="text-sm">Receita registrada: {brl(Number(a.revenue_cents))}</p>}

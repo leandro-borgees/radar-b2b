@@ -265,7 +265,7 @@ export async function startProcess(db: SupabaseClient, ws: string, processId: st
 }
 
 export async function saveBaseline(db: SupabaseClient, ws: string, processId: string, o: {
-  manualMinutes: number; interventionMinutes: number; hourlyCostCents: number | null; source: string; userId: string;
+  manualMinutes: number; interventionMinutes: number; hourlyCostCents: number | null; source: string; userId: string; kind?: "measured" | "estimated";
 }) {
   if (!(o.manualMinutes > 0) || !(o.interventionMinutes >= 0) || o.source.trim().length < 3) {
     throw new Error("Informe o tempo manual (maior que zero), o tempo de cada intervenção e de onde veio a medida.");
@@ -274,6 +274,9 @@ export async function saveBaseline(db: SupabaseClient, ws: string, processId: st
     manual_minutes: o.manualMinutes, intervention_minutes: o.interventionMinutes, hourly_cost_cents: o.hourlyCostCents,
     baseline_source: o.source.trim().slice(0, 300), baseline_by: o.userId, baseline_at: new Date().toISOString(),
   }).eq("workspace_id", ws).eq("id", processId));
+  // Coluna da 0062: sem ela a referência segue como estimada.
+  const marked = await db.from("processes").update({ baseline_kind: o.kind ?? "estimated" }).eq("workspace_id", ws).eq("id", processId);
+  if (marked.error && !/baseline_kind/.test(marked.error.message)) throw new Error(marked.error.message);
 }
 
 /** De onde sai cada evento. A coluna é a data em que ele aconteceu; vazia = não aconteceu. */

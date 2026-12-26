@@ -3,6 +3,7 @@ import { today } from "@/lib/format";
 import { enqueue, type ModuleJobs } from "@/lib/jobs";
 import { stoppedWorkspaces } from "@/modules/maintenance/emergency";
 import { pausedWorkspaces } from "@/modules/maintenance/pause";
+import { syncExternalCampaigns } from "./external";
 import { importFromApi } from "./import";
 import { queueReconciliations } from "./reconcile-job";
 import { reconcileAdChange } from "./reservation";
@@ -22,6 +23,9 @@ export const jobs: ModuleJobs = {
       const now = new Date();
       await importFromApi(db, job.workspace_id, String(job.payload.connectionId),
         today("America/Sao_Paulo", new Date(now.getTime() - 7 * 86_400_000)), today("America/Sao_Paulo", now));
+      // Espelho das campanhas de fora (só leitura): falha aqui não desfaz a importação.
+      await syncExternalCampaigns(db, job.workspace_id, String(job.payload.connectionId))
+        .catch((e) => console.error("campanhas externas", e instanceof Error ? e.message : e));
     },
   },
   schedule: async (db) => {

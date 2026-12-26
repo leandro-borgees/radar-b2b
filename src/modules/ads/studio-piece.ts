@@ -5,6 +5,7 @@
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { sha256 } from "@/lib/crypto";
+import { PENDING as MEDIA_PENDING, reviewedHash } from "@/modules/quality/media";
 import { loadAsset, recheckAsset, type AssetRow } from "@/modules/studio/service";
 import { googleSpecSchema, instagramSpecSchema, type Channel, type StudioImage, type StudioRef } from "./spec";
 
@@ -96,7 +97,10 @@ const IMAGE_REVOKED = "A imagem do estúdio usada no anúncio não está mais ap
 /** Na publicação: a peça ainda existe, segue aprovada, é a mesma e o cadastro não mudou. */
 export async function pieceBlockers(db: SupabaseClient, ws: string, spec: unknown): Promise<string[]> {
   const image = (spec as { studioImage?: StudioImage } | null)?.studioImage;
-  const revoked = image && !usableImage(await loadAsset(db, ws, image.assetId)) ? [IMAGE_REVOKED] : [];
+  const asset = image ? await loadAsset(db, ws, image.assetId) : null;
+  const revoked = image && !usableImage(asset) ? [IMAGE_REVOKED]
+    // Sem a migração 0063 vale só a aprovação da peça ("unavailable").
+    : image && await reviewedHash(db, ws, image.assetId, image.sha256) === "pending" ? [MEDIA_PENDING] : [];
   return [...revoked, ...await textBlockers(db, ws, spec)];
 }
 

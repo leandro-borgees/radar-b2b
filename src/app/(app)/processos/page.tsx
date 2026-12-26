@@ -1,10 +1,12 @@
 import Link from "next/link";
 import { Badge, buttonCls, Card, Empty, Field, Flash, ghostCls, inputCls, PageHeader, Table } from "@/components/ui";
 import { requireContext } from "@/lib/auth";
+import { adminClient } from "@/lib/supabase/admin";
 import { COMMERCIAL } from "@/lib/roles";
 import { AUTONOMY, TRIGGER_TYPE } from "@/modules/processes/contract";
 import { listProcesses, missingTable } from "@/modules/processes/service";
 import { PROCESS_CATALOG } from "@/modules/processes/catalog";
+import { operationalReturn } from "@/modules/processes/returns";
 import { create, install } from "./actions";
 
 export default async function Page({ searchParams }: { searchParams: Promise<{ ok?: string; erro?: string }> }) {
@@ -18,12 +20,15 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ o
   if (probe.error) throw new Error(probe.error.message);
   const all = await listProcesses(supabase, workspace.id);
   const manage = role === "owner" || role === "commercial_manager";
+  const back = all.length ? await operationalReturn(adminClient(), workspace.id, all) : null;
+  const percent = (v: number | null) => (v === null ? "não informado" : `${Math.round(v * 100)}%`);
+  const minutes = (v: number | null) => (v === null ? "não informado" : `${Math.round(v)} min`);
   return (
     <>
       {title}
       <Flash params={params} />
       {manage && (all.length < PROCESS_CATALOG.length
-        || all.some((x) => !x.latest.content.sla && PROCESS_CATALOG.some((c) => c.slug === x.slug))) && (
+        || all.some((x) => (!x.latest.content.sla || !x.latest.content.volume) && PROCESS_CATALOG.some((c) => c.slug === x.slug))) && (
         <form action={install} className="mb-4"><button className={buttonCls}>Instalar ou completar processos iniciais</button></form>
       )}
       {manage && (
@@ -32,6 +37,17 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ o
           <Field label="Objetivo"><input className={inputCls} name="objective" required minLength={3} maxLength={500} /></Field>
           <button className={ghostCls}>Cadastrar</button>
         </form>
+      )}
+      {back && (
+        <div className="mb-4">
+          <Card title={`Retorno operacional (${back.days} dias)`}>
+            <p className="text-sm">{back.runs} execução(ões), {back.runsPerWeek.toFixed(1)} por semana. Falha: {percent(back.failureRate)}. Com intervenção de pessoa: {percent(back.interventionRate)}.</p>
+            <p className="text-sm">Custo de IA registrado: US$ {(back.aiCostMicros / 1_000_000).toFixed(4)}{back.unpricedRuns ? ` (incompleto: ${back.unpricedRuns} execução(ões) sem custo registrado)` : ""}.</p>
+            <p className="text-sm">Tempo poupado com referência medida: {minutes(back.saved.measured)}. Com referência estimada: {minutes(back.saved.estimated)}.
+              {back.withoutBaseline ? ` ${back.withoutBaseline} processo(s) sem referência manual.` : ""}</p>
+            <p className="text-xs text-stone-600">Produtividade operacional, não faturamento. Cada processo considera no máximo as 100 execuções mais recentes.</p>
+          </Card>
+        </div>
       )}
       {!all.length ? <Empty>Nenhum processo cadastrado.</Empty> : (
         <Table head={["Processo", "Gatilho", "Autonomia", "Situação", "Versão vigente"]}>

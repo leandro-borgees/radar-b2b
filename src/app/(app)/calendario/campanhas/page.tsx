@@ -1,6 +1,8 @@
 import Link from "next/link";
 import { Badge, buttonCls, Empty, Flash, ghostCls, inputCls, PageHeader } from "@/components/ui";
+import { MemoryContext } from "@/components/memory-context";
 import { requireContext } from "@/lib/auth";
+import { memoryForCompanies } from "@/modules/companies/memory-context";
 import { brl, date, today } from "@/lib/format";
 import { marginOutlook } from "@/modules/kits/margin-outlook";
 import { COMMERCIAL } from "@/lib/roles";
@@ -34,6 +36,8 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ p
     : s.owner_id ? team.find((t) => t.userId === s.owner_id)?.email ?? "pessoa fora da equipe comercial" : "sem responsável");
   const icp = params.icp === "1";
   const people = open && open.status !== "cancelled" ? await audience(supabase, workspace.id, open.id, workspace.timezone, { prospects: icp }) : null;
+  // Só preferências declaradas (finalidade marketing), para a equipe: não entram em peça pública nem em prompt.
+  const preferences = await memoryForCompanies(supabase, workspace.id, people?.eligible.map((m) => m.companyId) ?? [], "marketing", today(workspace.timezone), 20);
   const links = open ? await loadLinks(supabase, workspace.id, open.id) : null;
   const campaigns = links && manager ? ((await supabase.from("campaigns").select("id,name,status").eq("workspace_id", workspace.id)
     .order("name").limit(200)).data ?? []) as { id: string; name: string; status: string }[] : [];
@@ -103,7 +107,11 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ p
                     <details>
                       <summary>Público: {people.eligible.length} empresa(s) elegível(is), {people.excluded.length} fora</summary>
                       <ul className="mt-2 space-y-1">
-                        {people.eligible.map((m) => <li key={m.companyId}>{m.company} ({m.contact}) · {m.channels.map((c) => CHANNEL_NAME[c]).join(", ")} · {m.basis}</li>)}
+                        {people.eligible.map((m) => (
+                          <li key={m.companyId}>{m.company} ({m.contact}) · {m.channels.map((c) => CHANNEL_NAME[c]).join(", ")} · {m.basis}
+                            <MemoryContext memory={preferences.get(m.companyId)} />
+                          </li>
+                        ))}
                         {people.excluded.map((m) => <li key={m.companyId} className="text-stone-500">{m.company}: {m.reason}</li>)}
                       </ul>
                     </details>

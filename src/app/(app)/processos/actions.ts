@@ -125,6 +125,7 @@ export const baseline = async (form: FormData) => act(form, MANAGE, async ({ wor
   await saveBaseline(adminClient(), workspace.id, id, {
     manualMinutes: Number(text(form, "manual").replace(",", ".")), interventionMinutes: Number(text(form, "intervention").replace(",", ".")),
     hourlyCostCents: hourly ? Math.round(Number(hourly) * 100) : null, source: text(form, "source"), userId: user.id,
+    kind: text(form, "kind") === "measured" ? "measured" : "estimated",
   });
   return "Referência salva.";
 });

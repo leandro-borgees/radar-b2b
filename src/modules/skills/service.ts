@@ -183,7 +183,7 @@ export async function resumeSkill(db: SupabaseClient, ws: string, skillId: strin
 }
 
 /** Coloca a execução na fila do runtime, presa à versão. Entrada inválida nem vira tarefa. */
-export async function requestRun(db: SupabaseClient, ws: string, versionId: string, input: unknown, o: { userId: string; dryRun: boolean; dedupeKey?: string }) {
+export async function requestRun(db: SupabaseClient, ws: string, versionId: string, input: unknown, o: { userId: string | null; dryRun: boolean; dedupeKey?: string }) {
   const v = await getVersion(db, ws, versionId);
   if (!o.dryRun && v.status !== "published") throw new Error("Só a versão publicada executa de verdade. Use o teste.");
   const parsed = inputSchema(v.content).safeParse(input);

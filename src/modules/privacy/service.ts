@@ -153,6 +153,14 @@ async function connectorItemsOf(db: SupabaseClient, ws: string, c: Contact) {
   return [...found.values()];
 }
 
+/** Rascunhos e eventos preparados para o Google (0062) que levam o endereço do titular. */
+async function googleWritesOf(db: SupabaseClient, ws: string, email: string | null | undefined) {
+  if (!email || !await hasTable(db, "google_writes")) return [];
+  const exact = email.toLowerCase();
+  return (await fetchAll<Row>((a, b) => db.from("google_writes").select("id,kind,payload,state,created_at").eq("workspace_id", ws).order("id").range(a, b) as never))
+    .filter((r) => JSON.stringify(r.payload).toLowerCase().includes(`"${exact}"`));
+}
+
 export async function exportSubject(db: SupabaseClient, ws: string, contactId: string) {
   const contact = await contactOf(db, ws, contactId);
   const data = await linked(db, ws, contact);
@@ -169,6 +177,7 @@ export async function exportSubject(db: SupabaseClient, ws: string, contactId: s
     .map((r) => ({ decided_by_name: r.decided_by_name, comment: r.comment, decided_at: r.decided_at }));
   return {
     generatedAt: new Date().toISOString(), contact, company, ...rest,
+    googleWrites: await googleWritesOf(db, ws, contact.email),
     proposalDecisions: decided(proposalDecisions), artDecisions: decided(artDecisions), suppressions, notCovered: NOT_COVERED,
   };
 }
@@ -312,6 +321,9 @@ export async function anonymizeSubject(
   for (const part of chunks(ids(d.connectorItems) as string[])) {
     ok(await db.from("tasks").update({ title: REMOVED }).eq("workspace_id", ws).in("dedupe_key", part.map((id) => `calendar:${id}`)));
   }
+  for (const part of chunks((await googleWritesOf(db, ws, c.email)).map((r) => r.id as string))) {
+    ok(await db.from("google_writes").delete().eq("workspace_id", ws).in("id", part));
+  }
   await patch("connector_items", ids(d.connectorItems), {
     erased_at: new Date().toISOString(), title: REMOVED, data: {}, emails: "", company_id: null, contact_id: null, opportunity_id: null,
   });
@@ -406,6 +418,11 @@ async function scrubMentions(db: SupabaseClient, ws: string, c: Contact, sharedP
       ok(await db.from("tasks").update({ title: REMOVED }).eq("workspace_id", ws).in("id", part));
       ok(await db.from("tasks").update({ title: REMOVED }).eq("workspace_id", ws).in("dedupe_key", part.map((id) => `calendar:${id}`)));
     }
+  }
+  if (await hasTable(db, "google_writes")) {
+    const rows = await fetchAll<Row>((a, b) => db.from("google_writes").select("id,payload").eq("workspace_id", ws).order("id").range(a, b) as never);
+    const cited = rows.filter((r) => terms.some((t) => JSON.stringify(r.payload).toLowerCase().includes(t))).map((r) => r.id as string);
+    for (const part of chunks(cited)) ok(await db.from("google_writes").delete().eq("workspace_id", ws).in("id", part));
   }
   await rewrite("agent_memory", "value");
   await rewrite("director_reports", "content");

@@ -5,7 +5,7 @@ import { MemoryContext } from "@/components/memory-context";
 import { createQuoteDraft, qualifyLead } from "@/modules/attendance/service";
 import type { Ai } from "@/modules/attendance/rules";
 import { addFact, setMemoryDisabled, type FactInput } from "@/modules/companies/memory";
-import { memoryForOpportunities } from "@/modules/companies/memory-context";
+import { memoryForCompanies, memoryForOpportunities } from "@/modules/companies/memory-context";
 import { generateBriefing } from "@/modules/director/briefing";
 import { asUser, freshDb, seedWorkspace } from "./db-harness";
 import { pgClient } from "./pg-client";
@@ -72,6 +72,18 @@ describe("memória no contexto de atendimento, proposta e diretor", () => {
     expect([...(await memoryForOpportunities(s.db, s.ws, [loose, s.opp], "director", TODAY)).keys()]).toEqual([]);
     expect([...(await memoryForOpportunities(s.db, s.ws, [loose, s.opp], "attendance", TODAY)).keys()]).toEqual([s.opp]);
     expect((await memoryForOpportunities(s.db, s.ws, [s.opp], "attendance", TODAY, 0)).size).toBe(0);
+  });
+  it("retenção e marketing recebem só o mínimo da finalidade", async () => {
+    const s = await scene();
+    await s.add();
+    await s.add({ key: "evento", value: "SIPAT em agosto", kind: "fact" });
+    await s.add({ key: "preco", value: "Achou caro", kind: "objection" });
+    const values = async (purpose: "retention" | "marketing") =>
+      (await memoryForCompanies(s.db, s.ws, [s.company, null], purpose, TODAY)).get(s.company)?.facts.map((f) => f.value).sort();
+    expect(await values("retention")).toEqual(["Prefere azul", "SIPAT em agosto"]);
+    expect(await values("marketing")).toEqual(["Prefere azul"]);
+    await s.pg.query("update memberships set role = 'finance' where user_id = $1", [s.user]);
+    expect(await asUser(s.pg, s.user, () => values("retention"))).toBeUndefined();
   });
   it("sem tabela ou com falha devolve vazio", async () => {
     const s = await scene();

@@ -30,6 +30,8 @@ const field = z.strictObject({
   options: z.array(line).max(20).optional(),
   /** Dado calculado ou conferido fora da conversa: só dele (e de leituras) saem valores e percentuais. */
   official: z.boolean().optional(),
+  /** Pode ser guardado (mascarado) no registro da execução. Sem isso fica só a forma. */
+  retain: z.boolean().optional(),
 });
 export type Field = z.infer<typeof field>;
 const fields = z.array(field).min(1).max(20).refine((l) => new Set(l.map((f) => f.name)).size === l.length, "campo repetido");

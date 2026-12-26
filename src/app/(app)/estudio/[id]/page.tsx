@@ -6,7 +6,8 @@ import { adminClient } from "@/lib/supabase/admin";
 import { access } from "@/modules/reports/data";
 import { KINDS, kindOf, STATUS, type Refs } from "@/modules/studio/rules";
 import { loadAsset, pieceMetrics } from "@/modules/studio/service";
-import { changeStatus, saveVersion } from "../actions";
+import { changeStatus, reviewMedia, saveVersion } from "../actions";
+import { MEDIA_CHECKS, MEDIA_KINDS, mediaState } from "@/modules/quality/media";
 import { apiApproveAction, apiCheckAction, apiNotPublishedAction, apiRevokeAction, cancelScheduleAction, publishedAction, scheduleAction } from "../agencia-actions";
 import { DELIVERY_STATE } from "@/modules/marketing/deliveries";
 import { socialConnection } from "@/modules/marketing/meta-social";
@@ -41,6 +42,10 @@ export default async function AssetPage({ params, searchParams }: { params: Prom
   const canPublish = role === "owner" || role === "commercial_manager";
   const editable = a.brief_id && !["image", "video", "mockup"].includes(a.kind);
   const approver = role !== "sales";
+  const media = MEDIA_KINDS.includes(a.kind) && a.storage_path ? await mediaState(adminClient(), workspace.id, a) : null;
+  const mediaChecks = media === "pending" && Object.entries(MEDIA_CHECKS).map(([k, label]) => (
+    <label key={k} className="flex w-full items-center gap-2 text-sm"><input type="checkbox" name="media" value={k} required /> {label}</label>
+  ));
   const move = (to: string, label: string, cls = ghostCls) => (
     <form action={changeStatus}>
       <input type="hidden" name="id" value={id} /><input type="hidden" name="to" value={to} />
@@ -91,6 +96,7 @@ export default async function AssetPage({ params, searchParams }: { params: Prom
         {a.status === "in_review" && approver && (
           <form action={changeStatus} className="flex flex-wrap items-center gap-2">
             <input type="hidden" name="id" value={id} /><input type="hidden" name="to" value="approved" />
+            {mediaChecks}
             <label className="flex items-center gap-2 text-sm"><input type="checkbox" name="checked" required /> Conferi marca, direitos e chamada para ação</label>
             <button className={buttonCls}>Aprovar</button>
           </form>
@@ -98,6 +104,18 @@ export default async function AssetPage({ params, searchParams }: { params: Prom
         {a.status === "in_review" && approver && move("rejected", "Recusar")}
         {(a.status === "approved" || a.status === "exported") && <a className={buttonCls} href={`/estudio/${id}/exportar`}>Exportar</a>}
       </div>
+      {mediaChecks && (a.status === "approved" || a.status === "exported") && (
+        <div className="mt-4">
+          <Card title="Revisão do arquivo (obrigatória antes de publicar)">
+            {approver ? (
+              <form action={reviewMedia} className="grid gap-2">
+                <input type="hidden" name="id" value={id} />{mediaChecks}
+                <div><button className={buttonCls}>Registrar revisão</button></div>
+              </form>
+            ) : <p className="text-sm">Aguardando a revisão de quem aprova.</p>}
+          </Card>
+        </div>
+      )}
       {publications.available && (publications.rows.length > 0 || a.status === "approved" || a.status === "exported") && (
         <div className="mt-4">
           <Card title="Agendamento e publicação">

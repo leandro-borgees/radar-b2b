@@ -7,7 +7,8 @@ import { isOrder } from "@/modules/reports/metrics";
 import { loadOpportunities, loadSales, missingTable } from "@/modules/reports/sales";
 import { recalculate } from "@/modules/scoring/service";
 import { REPLANNED } from "./briefing";
-import { listSkills, requestRun } from "@/modules/skills/service";
+import { delegate } from "./delegation";
+import { runStatus } from "@/modules/processes/contract";
 import { COMMERCIAL } from "@/lib/roles";
 
 /** Depois destas falhas o item não volta a acionar agente ou Skill: vira tarefa de pessoa. */
@@ -26,8 +27,11 @@ const RULES: Record<Action, { from: string[]; to: string }> = {
   pause: { from: ["suggested", "approved", "returned"], to: "paused" },
   resume: { from: ["paused"], to: "suggested" },
 };
-/** Aviso sobre outra tela (aprovação, anúncio, conexão): aprovar aqui não resolveria o original. */
-export const canApprove = (key: string) => !/^(approval|ad|connection|feedback|quality|signal|source|event):/.test(key);
+/**
+ * Aviso sobre outra tela (aprovação, anúncio, conexão): aprovar aqui não resolveria o original. Em sinal e evento,
+ * aprovar só inicia a análise (ou cria a tarefa); o original continua aberto na tela dele.
+ */
+export const canApprove = (key: string) => !/^(approval|ad|connection|feedback|quality|source):/.test(key);
 /** Feedback já tem tarefa e responsável na própria página: aqui sairia outra em dobro. */
 export const canAssign = (key: string) => !key.startsWith("feedback:");
 
@@ -38,39 +42,6 @@ const must = <T>(r: { data: T; error: { message: string } | null }): T => {
   if (r.error) throw new Error(r.error.message);
   return r.data;
 };
-
-/**
- * Skill publicada que serve à oportunidade, preenchida só com dado registrado. Devolve a tarefa do runtime, ou null
- * (sem Skill publicada, sem dado ou entrada recusada): aí vale a tarefa para a equipe.
- */
-async function runSkill(db: SupabaseClient, ws: string, item: Row, userId: string) {
-  if (!item.opportunity_id) return null;
-  try {
-    const live = new Map((await listSkills(db, ws)).flatMap((s) => (!s.suspended_at && s.live?.status === "published" ? [[s.slug, s.live] as const] : [])));
-    const proposal = item.reasons.find((r) => r.factor === "impacto");
-    if (proposal && live.has("follow-up-proposta")) {
-      const history = must(await db.from("activities").select("kind,body,occurred_at").eq("workspace_id", ws)
-        .eq("opportunity_id", item.opportunity_id).order("occurred_at", { ascending: false }).limit(5)) as
-        { kind: string; body: string | null; occurred_at: string }[];
-      if (history.length) {
-        return (await requestRun(db, ws, live.get("follow-up-proposta")!.id, {
-          proposta: `${item.title}. ${proposal.reason}`,
-          historico: history.map((h) => `${new Date(h.occurred_at).toISOString().slice(0, 10)} ${h.kind}: ${h.body ?? ""}`).join("\n").slice(0, 1500),
-        }, { userId, dryRun: false })).id;
-      }
-    }
-    if (live.has("analisar-oportunidade")) {
-      const settings = must(await db.from("radar_settings").select("icp").eq("workspace_id", ws).maybeSingle()) as { icp: string | null } | null;
-      if (settings?.icp) {
-        return (await requestRun(db, ws, live.get("analisar-oportunidade")!.id,
-          { oportunidade: `${item.title}. ${item.reasons.filter((r) => r.factor !== "margem" && r.factor !== "probabilidade").map((r) => r.reason).join(". ")}`, perfil_ideal: settings.icp }, { userId, dryRun: false })).id;
-      }
-    }
-  } catch (e) {
-    console.error(JSON.stringify({ level: "error", directorSkill: ws, message: e instanceof Error ? e.message : String(e) }));
-  }
-  return null;
-}
 
 /** false = o item mudou de situação, é de outra operação ou a ação não vale. A troca condicional evita efeito em dobro. */
 export async function decideItem(db: SupabaseClient, ws: string, id: string, action: Action, userId: string, note: string, assignee?: string) {
@@ -114,7 +85,7 @@ export async function decideItem(db: SupabaseClient, ws: string, id: string, act
       else if (item.agent_task_id) {
         if (!await retryTask(db, ws, item.agent_task_id, userId)) throw new Error("A execução não pode mais ser reprocessada.");
       } else {
-        const run = await runSkill(db, ws, item, userId);
+        const run = await delegate(db, ws, item, userId);
         if (run) await patch({ skill_task_id: run });
         else await openTask(null);
       }
@@ -179,8 +150,20 @@ export async function replan(db: SupabaseClient, ws: string, now = new Date()) {
   const items = r.data as { id: string; round: number; agent_task_id: string | null; skill_task_id: string | null; crm_task_id: string | null; decided_at: string }[];
   const ids = items.flatMap((i) => (i.crm_task_id ? [] : i.skill_task_id ?? i.agent_task_id ?? []));
   if (!ids.length) return 0;
-  const failed = new Map((must(await db.from("agent_tasks").select("id,finished_at").eq("workspace_id", ws).eq("status", "failed").in("id", ids)) as
-    { id: string; finished_at: string }[]).map((t) => [t.id, t.finished_at]));
+  const linked = must(await db.from("agent_tasks").select("id,kind,status,finished_at").eq("workspace_id", ws).in("id", ids)) as
+    { id: string; kind: string; status: string; finished_at: string }[];
+  const failed = new Map(linked.filter((t) => t.status === "failed").map((t) => [t.id, t.finished_at]));
+  // A raiz de um processo conclui só por criar as etapas: a falha está nelas.
+  const roots = linked.filter((t) => t.kind === "process.start");
+  if (roots.length) {
+    const steps = must(await db.from("agent_tasks").select("parent_task_id,status,input,finished_at").eq("workspace_id", ws)
+      .in("parent_task_id", roots.map((t) => t.id)).limit(1000)) as { parent_task_id: string; status: string; input: { optional?: boolean }; finished_at: string | null }[];
+    for (const root of roots) {
+      const own = steps.filter((s) => s.parent_task_id === root.id);
+      if (runStatus(root.status, own) !== "failed") continue;
+      failed.set(root.id, own.map((s) => s.finished_at ?? "").sort().at(-1) || root.finished_at);
+    }
+  }
   let count = 0;
   for (const i of items) {
     const at = failed.get((i.skill_task_id ?? i.agent_task_id)!);
@@ -210,13 +193,18 @@ export async function outcomes(db: SupabaseClient, ws: string, items: Linked[], 
   const read = async <T>(table: string, cols: string, column: string, values: string[]) =>
     values.length ? must(await db.from(table).select(cols).eq("workspace_id", ws).in(column, values).limit(1000)) as unknown as T[] : [];
   const oppIds = ids(items.map((i) => i.opportunity_id));
-  const [tasks, agentTasks, activities] = await Promise.all([
+  const [tasks, roots, activities] = await Promise.all([
     read<{ id: string; done_at: string | null }>("tasks", "id,done_at", "id", ids(items.map((i) => i.crm_task_id))),
-    read<{ id: string; status: string }>("agent_tasks", "id,status", "id", ids(items.flatMap((i) => [i.agent_task_id, i.skill_task_id]))),
+    read<{ id: string; status: string; kind: string }>("agent_tasks", "id,status,kind", "id", ids(items.flatMap((i) => [i.agent_task_id, i.skill_task_id]))),
     oppIds.length ? must(await db.from("activities").select("opportunity_id,occurred_at").eq("workspace_id", ws).in("opportunity_id", oppIds)
       .in("kind", ["contact_manual", "return_manual"]).gte("occurred_at", from).order("occurred_at", { ascending: false }).limit(1000)) as
       { opportunity_id: string; occurred_at: string }[] : [],
   ]);
+  // A raiz de um processo conclui só por ter criado as etapas: a situação vem delas.
+  const steps = await read<{ parent_task_id: string; status: string; input: { optional?: boolean } }>("agent_tasks", "parent_task_id,status,input",
+    "parent_task_id", roots.filter((t) => t.kind === "process.start").map((t) => t.id));
+  const agentTasks = roots.map((t) => (t.kind === "process.start"
+    ? { id: t.id, status: runStatus(t.status, steps.filter((x) => x.parent_task_id === t.id)) as string } : t));
   // Mesma regra de "pedido" da meta: perdida, reaberta, cancelada ou excluída não conta.
   const { opps } = await loadOpportunities(db, ws, `won_at.gte.${from}`);
   const sales = await loadSales(db, ws, opps.filter((o) => oppIds.includes(o.id)).map((o) => o.id));

@@ -10,6 +10,7 @@ import { AUTONOMY, delegability, EVENTS, EVERY, OPERATORS, RUN_STATUS, STEP_TYPE
 import { COMPUTED } from "@/modules/processes/inputs";
 import { DELEGATION, RISK, TEXTS } from "@/modules/processes/form";
 import { actionOptions, getProcess, listRuns, processMetrics } from "@/modules/processes/service";
+import { baselineKinds } from "@/modules/processes/returns";
 import { listSkills } from "@/modules/skills/service";
 import { baseline, cancel, confirm, decide, publish, retry, save, start, state } from "../actions";
 
@@ -30,6 +31,7 @@ export default async function Page({ params, searchParams }: { params: Promise<{
   const { process, versions, live, latest } = found;
   const manage = role === "owner" || role === "commercial_manager", owner = role === "owner";
   const spec = latest.content;
+  const kind = (await baselineKinds(supabase, workspace.id)).get(id) ?? "estimated";
   const [runs, m, skills] = await Promise.all([
     listRuns(supabase, workspace.id, id, 10),
     // Registro de execução e pedidos de aprovação não são legíveis por todos os papéis: o servidor resume.
@@ -130,12 +132,12 @@ export default async function Page({ params, searchParams }: { params: Promise<{
           </p>
           <p className="mt-2 text-sm">
             {m.savedMinutes === null ? "Tempo poupado: sem referência informada ou sem execução concluída."
-              : `Estimativa de tempo poupado: ${Math.round(m.savedMinutes)} min${m.avoidedCents !== null ? ` (custo evitado estimado ${brl(m.avoidedCents)})` : ""}.`}
+              : `Tempo poupado (referência ${kind === "measured" ? "medida" : "estimada"}): ${Math.round(m.savedMinutes)} min${m.avoidedCents !== null ? ` (custo evitado estimado ${brl(m.avoidedCents)})` : ""}.`}
           </p>
           {process.baseline_source && (
             <p className="text-xs text-stone-600">
               Premissas: {Number(process.manual_minutes)} min por execução manual, {Number(process.intervention_minutes)} min por intervenção
-              {process.hourly_cost_cents !== null && `, ${brl(Number(process.hourly_cost_cents))} por hora`}. Origem: {process.baseline_source}. É produtividade estimada, não faturamento.
+              {process.hourly_cost_cents !== null && `, ${brl(Number(process.hourly_cost_cents))} por hora`}. Origem: {process.baseline_source}. Referência {kind === "measured" ? "medida" : "estimada"}; é produtividade, não faturamento.
             </p>
           )}
           <ul className="mt-2 list-disc pl-5 text-sm">{suggestions(m, Boolean(process.baseline_source)).map((s) => <li key={s}>{s}</li>)}</ul>
@@ -145,6 +147,8 @@ export default async function Page({ params, searchParams }: { params: Promise<{
               <Field label="Minutos à mão, por execução"><input className={inputCls} name="manual" inputMode="decimal" defaultValue={process.manual_minutes ?? ""} required /></Field>
               <Field label="Minutos por intervenção"><input className={inputCls} name="intervention" inputMode="decimal" defaultValue={process.intervention_minutes ?? ""} required /></Field>
               <Field label="Custo da hora (R$)"><input className={inputCls} name="hourly" inputMode="decimal" defaultValue={process.hourly_cost_cents === null ? "" : Number(process.hourly_cost_cents) / 100} /></Field>
+              <Field label="Origem da referência"><select className={inputCls} name="kind" defaultValue={kind}>
+                <option value="estimated">Estimada</option><option value="measured">Medida (cronometrada)</option></select></Field>
               <Field label="Como foi medido"><input className={inputCls} name="source" defaultValue={process.baseline_source ?? ""} required /></Field>
               <button className={ghostCls}>Salvar referência</button>
             </form>

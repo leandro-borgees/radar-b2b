@@ -5,6 +5,9 @@ import { requireContext } from "@/lib/auth";
 import { brl, date, today } from "@/lib/format";
 import { COMMERCIAL } from "@/lib/roles";
 import { catalogUrl } from "@/modules/site/data";
+import { aiConfigured } from "@/modules/ai/client";
+import { aiDeps } from "@/modules/ai/service";
+import { rankWithAi } from "@/modules/kits/ai-ranking";
 import { loadCatalog } from "@/modules/kits/catalog";
 import { buildOptions, evaluateKit, MAX_ITEMS, parseRequest, withAddOns, type Evaluated, type KitRequest } from "@/modules/kits/configure";
 import { loadKitMetrics } from "@/modules/kits/recommendations";
@@ -31,7 +34,7 @@ export default async function Configure({ searchParams }: { searchParams: Promis
   ]);
   const custom: KitItem[] = Array.from({ length: MAX_ITEMS }, (_, i) => ({ product_id: sp[`item_${i}`] ?? "", per_kit: Number(sp[`qty_${i}`] || 1) }))
     .filter((i) => i.product_id);
-  const params = Object.entries(sp).filter(([k, v]) => v && k !== "ok" && k !== "erro") as [string, string][];
+  const params = Object.entries(sp).filter(([k, v]) => v && k !== "ok" && k !== "erro" && k !== "ia") as [string, string][];
   const query = new URLSearchParams(params).toString();
 
   let request: KitRequest | null = null, problem = "";
@@ -44,6 +47,8 @@ export default async function Configure({ searchParams }: { searchParams: Promis
   }
   const built = request ? buildOptions(products, (kits ?? []) as Kit[], request) : null;
   const mine = request && custom.length ? evaluateKit(withAddOns(custom, request.addOns), products, request) : null;
+  // Só quando pedido pelo botão: os links de ajuste não carregam o parâmetro, para não gastar de novo.
+  const opinion = sp.ia === "1" && request && built ? await rankWithAi(aiDeps(workspace.id), request, built.options) : null;
   // A oportunidade de origem pode ser mais antiga que as 100 da lista.
   const origin = sp.opportunity && !opportunities?.some((x) => x.id === sp.opportunity)
     ? (await supabase.from("opportunities").select("id,title").eq("workspace_id", workspace.id).eq("id", sp.opportunity).maybeSingle()).data : null;
@@ -173,7 +178,10 @@ export default async function Configure({ searchParams }: { searchParams: Promis
               </div>
             ))}
           </div>
-          <button className={`${buttonCls} mt-3`}>Calcular opções</button>
+          <div className="mt-3 flex flex-wrap gap-2">
+            <button className={buttonCls}>Calcular opções</button>
+            {aiConfigured(aiDeps(workspace.id)) && <button className={ghostCls} name="ia" value="1">Calcular e pedir opinião da IA</button>}
+          </div>
         </Card>
       </form>
 
@@ -181,6 +189,16 @@ export default async function Configure({ searchParams }: { searchParams: Promis
         <div className="mt-4 space-y-3">
           {built.notes.map((n) => <p key={n} className="rounded-md bg-amber-50 p-3 text-sm">{n}</p>)}
           {request?.deliveryPlace && <p className="text-sm">Entrega em {request.deliveryPlace}. O local fica na recomendação (visível na cotação) e não altera frete nem prazo: confira os dois.</p>}
+          {opinion && ("notice" in opinion ? <p className="rounded-md bg-amber-50 p-3 text-sm">{opinion.notice}</p> : (
+            <Card title="Ordem sugerida pela IA">
+              <ol className="list-decimal pl-5 text-sm">
+                {opinion.ranking.map(({ index, reason }) => (
+                  <li key={index}><strong>{built.options[index].label}: {built.options[index].option.title}</strong>{reason && `. ${reason}`}</li>
+                ))}
+              </ol>
+              <p className="mt-2 text-sm text-stone-600">Opinião para apoiar a escolha. Itens, preços, custos, prazos e a classificação continuam sendo os do motor.</p>
+            </Card>
+          ))}
           {columns.length > 1 && (
             <Card title="Comparação">
               <div className="overflow-x-auto">

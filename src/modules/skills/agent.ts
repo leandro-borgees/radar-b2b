@@ -9,6 +9,7 @@ import { emergencyState } from "@/modules/maintenance/emergency";
 import { stable } from "@/modules/agents/approvals";
 import { AUTONOMY, checkOutput, forbiddenHit, inputSchema, outputSchema, parseSpec, type Spec } from "./contract";
 import { getSkill, getVersion, listSkills, type VersionRow } from "./service";
+import { sanitize } from "./sanitize";
 import { readTool } from "./tools";
 
 /** Relido antes de cada leitura e da IA: suspensão vale no meio da execução. */
@@ -50,7 +51,8 @@ async function run(ctx: AgentContext, task: Record<string, unknown>): Promise<Ag
   const record = async (status: "ok" | "rejected" | "failed" | "no_ai", output: unknown, error: string | null) => {
     const r = await ctx.db.from("skill_runs").insert({
       workspace_id: ctx.workspaceId, skill_id: v.skill_id, version_id: v.id, task_id: ctx.taskId, dry_run: dryRun,
-      status, model, policies, input: task.input ?? {}, output, error: error?.slice(0, 500) ?? null,
+      status, model, policies, input: sanitize(v.content.inputs, task.input) ?? {}, output: sanitize(v.content.outputs, output, [...v.content.inputs.map((f: { name: string }) => f.name), ...v.content.tools]),
+      error: error ? mask(error).slice(0, 500) : null,
     });
     if (r.error) throw new Error(r.error.message);
   };

@@ -4,6 +4,7 @@ import { createTask } from "@/modules/agents/runtime";
 import type { AgentContext, AgentHandler } from "@/modules/agents/types";
 import { generateBriefing } from "./briefing";
 import { parseBriefing } from "./config";
+import { autoDelegate } from "./delegation";
 import { monthlyClose, weeklyReview } from "./review";
 
 const zone = (ctx: AgentContext) => parseBriefing(ctx.settings?.channels, ctx.workspace.timezone).timezone;
@@ -34,7 +35,13 @@ export const agents: AgentHandler[] = [
           agent: "director", kind: "director.cycle", title: "Ciclo comercial do briefing", dedupeKey: `briefing-cycle:${saved.day}`,
         }));
       }
-      return { summary: `Briefing pronto: ${saved.items} ação(ões) no plano.`, output: saved };
+      let delegated = 0;
+      if (!ctx.manual && ctx.autonomy === "execute") {
+        // O briefing já está gravado: falha aqui não o derruba.
+        delegated = await ctx.tool("tasks.create", () => autoDelegate(ctx.db, ctx.workspaceId, saved.day))
+          .catch((e) => { console.error("delegação automática", e instanceof Error ? e.message : e); return 0; });
+      }
+      return { summary: `Briefing pronto: ${saved.items} ação(ões) no plano${delegated ? `, ${delegated} delegada(s) em AUTO LIMITADO` : ""}.`, output: { ...saved, delegated } };
     },
   },
   {

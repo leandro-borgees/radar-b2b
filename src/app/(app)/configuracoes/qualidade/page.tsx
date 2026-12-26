@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { Card, Empty, ghostCls, PageHeader, Table } from "@/components/ui";
+import { Card, Empty, Flash, ghostCls, PageHeader, Table } from "@/components/ui";
 import { requireContext } from "@/lib/auth";
 import { date } from "@/lib/format";
 import { RESULT_LABEL, RULES, type Finding, type Result } from "@/modules/quality/rules";
@@ -7,6 +7,7 @@ import { performance } from "@/modules/quality/performance";
 import { Back } from "../back";
 import { PerformanceCard } from "./performance-card";
 import { decideFinding } from "./actions";
+import { PostChecks } from "./post-checks";
 
 type Row = {
   id: string; channel: string; origin: string; result: Result; severity: "hard" | "soft"; findings: Finding[];
@@ -16,7 +17,7 @@ const CHANNEL: Record<string, string> = { whatsapp: "WhatsApp", email: "E-mail",
 const STATUS: Record<string, string> = { open: "Retido", warned: "Enviado com aviso", released: "Liberado", dismissed: "Retido em definitivo" };
 const SEVERITY = { hard: "Crítica", soft: "Revisão" };
 
-export default async function Page() {
+export default async function Page({ searchParams }: { searchParams: Promise<{ ok?: string; erro?: string }> }) {
   const { supabase, role, workspace } = await requireContext(["owner", "commercial_manager"]);
   const { data, error } = await supabase.from("quality_findings")
     .select("id,channel,origin,result,severity,findings,status,attempts,created_at")
@@ -35,7 +36,9 @@ export default async function Page() {
   return (
     <>
       <PageHeader title="Qualidade dos envios" hint="Conferência automática por regras antes de cada saída. Aprovação técnica não substitui a autorização comercial."><Back /></PageHeader>
+      <Flash params={await searchParams} />
       <div className="mb-4"><PerformanceCard data={usage} /></div>
+      <PostChecks db={supabase} ws={workspace.id} timezone={workspace.timezone} />
       {error ? <Empty>O registro do fiscal ainda não está disponível (migração 0033). As regras continuam valendo.</Empty>
         : !rows.length ? <Empty>Nenhum achado.</Empty> : (
           <div className="grid grid-cols-1 gap-4">

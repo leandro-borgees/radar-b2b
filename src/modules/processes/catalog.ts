@@ -11,7 +11,17 @@ const approve = (key: string, title: string, dependsOn: string[]) => step(key, t
 
 type Item = { slug: string; spec: ProcessSpec };
 /** Descrição para delegação: [entrada, saída, SLA, KPI (só o nome da medida, sem meta), handoff]. O SLA segue o prazo das etapas. */
-export const DETAIL_FIELDS = ["inputs", "outputs", "sla", "kpi", "handoff"] as const;
+export const DETAIL_FIELDS = ["inputs", "outputs", "sla", "kpi", "handoff", "volume", "cost"] as const;
+/** Volume e custo dizem de onde sai a medida, sem inventar número. */
+function measures(steps: Step[], trigger: ProcessSpec["trigger"]) {
+  const volume = trigger.type === "event" ? "Uma execução por evento; a quantidade real aparece no histórico"
+    : trigger.type === "schedule" ? `${trigger.every === "weekly" ? "Uma execução por semana" : "Uma execução por dia"} enquanto ligado`
+      : "Sob demanda; a quantidade real aparece no histórico";
+  const cost = steps.some((s) => s.type === "agent" || s.type === "skill")
+    ? "IA: custo registrado em cada execução. Pessoas: referência manual informada no processo"
+    : "Sem IA. Pessoas: referência manual informada no processo";
+  return { volume, cost };
+}
 const DETAILS: Record<string, [string, string, string, string, string]> = {
   "ciclo-radar": ["Fontes de sinais ligadas e perfil ideal", "Sinais conferidos e plano do dia atualizado", "No mesmo dia da agenda", "Sinais aptos por dia", "Plano do dia na Central para a gestão"],
   qualificacao: ["Oportunidades abertas e perfil ideal", "Abordagens preparadas e revisadas", "Revisão em até 24 horas", "Abordagens revisadas por execução", "Pessoa revisa e envia em Cadências"],
@@ -35,12 +45,13 @@ function item(slug: string, name: string, objective: string, steps: Step[], o: P
   const { commitment = false, ...over } = o;
   const detail = DETAILS[slug];
   return { slug, spec: {
-    name, objective, owner: "Proprietário", frequency: "Sob demanda", volume: "", inputs: "", outputs: "", sla: "", cost: "",
+    name, objective, owner: "Proprietário", frequency: "Sob demanda", inputs: "", outputs: "", sla: "",
     rules: "Nada é enviado, publicado ou gasto por este processo sem as permissões já exigidas.", dependencies: "", handoff: "",
     doneWhen: "Todas as etapas concluídas.", kpi: "", risk: "low", autonomy: "suggest", trigger: { type: "manual" }, maxOpenRuns: 1,
     delegation: { recurring: true, documented: true, computer: true, detectable: true, commitment },
     steps, ...over,
-    ...(detail ? Object.fromEntries(DETAIL_FIELDS.map((k, i) => [k, detail[i]])) : {}),
+    ...(detail ? Object.fromEntries(DETAIL_FIELDS.slice(0, 5).map((k, i) => [k, detail[i]])) : {}),
+    ...measures(steps, over.trigger ?? { type: "manual" }),
   } };
 }
 

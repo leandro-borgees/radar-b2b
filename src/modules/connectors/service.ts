@@ -14,10 +14,10 @@ import {
 } from "./content";
 import { documentKind, extractText, maxBytes, type Kind } from "./documents";
 import { syncReviews } from "@/modules/reputation/google-reviews";
-import { BUSINESS_ACCOUNTS, BUSINESS_INFO, CALENDAR, DRIVE, get, GMAIL, ProviderError, refresh, revokeToken, SERVICES, type Client, type Service } from "./google";
+import { BUSINESS_ACCOUNTS, BUSINESS_INFO, CALENDAR, DRIVE, get, GMAIL, ProviderError, refresh, revokeToken, ALL_SERVICES, isWriteService, WRITE_SERVICES, type Client, type Provider } from "./google";
 
 export type Connector = {
-  id: string; workspace_id: string; provider: Service; display_name: string; status: string;
+  id: string; workspace_id: string; provider: Provider; display_name: string; status: string;
   permissions: string[]; last_checked_at: string | null; last_error: string | null;
 };
 export type Resource = {
@@ -26,7 +26,7 @@ export type Resource = {
 };
 export type Deps = { fetch: Fetch; client: Client; now?: Date };
 
-const PROVIDERS = Object.keys(SERVICES);
+const PROVIDERS = Object.keys(ALL_SERVICES);
 const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 /** Limites por recurso e por execução: o que sobrar entra na próxima. */
 export const LIMITS = { gmailListed: 500, gmailPages: 2, gmailNew: 50, historyPages: 10, drivePages: 10, driveTexts: 20, mailFiles: 3, mailBackfill: 5, calendarPages: 10 };
@@ -45,14 +45,14 @@ export async function getConnector(db: SupabaseClient, ws: string, id: string): 
 }
 
 /** Uma conexão por serviço e workspace; o identificador não revela a conta a outra operação. */
-export async function ensureConnector(db: SupabaseClient, ws: string, service: Service): Promise<Connector> {
+export async function ensureConnector(db: SupabaseClient, ws: string, service: Provider): Promise<Connector> {
   const find = () => db.from("connections").select("*").eq("workspace_id", ws).eq("provider", service).maybeSingle();
   const found = ok<Connector | null>(await find());
   if (found) return found;
   const made = await db.from("connections").upsert(
-    { workspace_id: ws, provider: service, external_account_id: ws, display_name: SERVICES[service].label },
+    { workspace_id: ws, provider: service, external_account_id: ws, display_name: ALL_SERVICES[service].label },
     { onConflict: "provider,external_account_id", ignoreDuplicates: true });
-  if (made.error?.code === "23514") throw new Error("Aplique a migração 0060 para conectar o Perfil da Empresa.");
+  if (made.error?.code === "23514") throw new Error(isWriteService(service) ? "Aplique a migração 0062 para permitir escrita no Google." : "Aplique a migração 0060 para conectar o Perfil da Empresa.");
   ok(made);
   return ok<Connector>(await find());
 }
@@ -69,14 +69,14 @@ async function businessAccounts(token: string, f: Fetch) {
   return out;
 }
 
-async function accountOf(provider: Service, token: string, f: Fetch) {
+async function accountOf(provider: Provider, token: string, f: Fetch) {
   if (provider === "google_business") {
     // A conta pessoal vem primeiro na lista.
     const first = (await businessAccounts(token, f))[0]?.name;
     if (!first) throw new Error("Esta conta Google não tem Perfil da Empresa.");
     return first;
   }
-  return provider === "google_gmail"
+  return provider === "google_gmail" || provider === "google_gmail_write"
     ? (await get<{ emailAddress: string }>(f, token, `${GMAIL}/profile`)).emailAddress
     : provider === "google_drive"
       ? (await get<{ user: { emailAddress: string } }>(f, token, `${DRIVE}/about`, { fields: "user(emailAddress)" })).user.emailAddress
@@ -86,11 +86,16 @@ async function accountOf(provider: Service, token: string, f: Fetch) {
 export async function finishConnector(db: SupabaseClient, conn: Connector,
   token: { access_token: string; refresh_token?: string; scope?: string }, f: Fetch) {
   const granted = (token.scope ?? "").split(" ").filter(Boolean);
-  const missing = SERVICES[conn.provider].scopes.filter((s) => !granted.includes(s));
+  const missing = ALL_SERVICES[conn.provider].scopes.filter((s) => !granted.includes(s));
   if (missing.length) throw new Error("Permissão não concedida. Refaça a autorização marcando todas as caixas.");
   const account = await accountOf(conn.provider, token.access_token, f);
   // Trocar de conta invalida o que foi selecionado e lido da anterior.
   const fingerprint = sha256(account.toLowerCase());
+  if (isWriteService(conn.provider)) {
+    const read = ok<{ config: { account?: string } } | null>(await db.from("connections").select("config").eq("workspace_id", conn.workspace_id)
+      .eq("provider", WRITE_SERVICES[conn.provider].reads).neq("status", "disabled").maybeSingle());
+    if (read?.config?.account && read.config.account !== fingerprint) throw new Error("A conta autorizada para escrita é diferente da conta de leitura.");
+  }
   const config = ok<{ config: { account?: string } }>(await db.from("connections").select("config").eq("id", conn.id).single()).config;
   if (config?.account && config.account !== fingerprint) await purge(db, conn);
   await saveSecret(db, conn.id, { refresh_token: token.refresh_token, scope: token.scope });
@@ -121,6 +126,11 @@ async function dropItemTasks(db: SupabaseClient, ws: string, itemIds: string[]) 
 const reminderKey = (itemId: string) => `calendar:${itemId}`;
 
 async function purge(db: SupabaseClient, conn: Connector) {
+  if (isWriteService(conn.provider)) {
+    const gone = await db.from("google_writes").delete().eq("workspace_id", conn.workspace_id).eq("connection_id", conn.id);
+    if (gone.error && !missingTable(gone.error)) throw new Error(gone.error.message);
+    return;
+  }
   const items = await fetchAll<{ id: string }>((a, b) => db.from("connector_items").select("id")
     .eq("workspace_id", conn.workspace_id).eq("connection_id", conn.id).order("id").range(a, b));
   await dropItemTasks(db, conn.workspace_id, items.map((i) => i.id));
@@ -153,6 +163,7 @@ export type Available = { external_id: string; name: string; kind: Resource["kin
 const FOLDER = "application/vnd.google-apps.folder";
 
 export async function listAvailable(db: SupabaseClient, conn: Connector, deps: Deps, search = ""): Promise<Available[]> {
+  if (isWriteService(conn.provider)) throw new Error("Conexão de escrita não lê recursos.");
   const token = await accessToken(db, conn, deps);
   if (conn.provider === "google_business") {
     const out: Available[] = [];
@@ -564,6 +575,8 @@ async function syncCalendar(db: SupabaseClient, conn: Connector, r: Resource, to
 
 /** Um recurso com erro não impede os outros; o erro fica visível no painel e é devolvido. */
 export async function syncConnector(db: SupabaseClient, conn: Connector, deps: Deps) {
+  // Conexão de escrita não sincroniza nada.
+  if (isWriteService(conn.provider)) return { resources: 0, errors: [] as string[] };
   const token = await accessToken(db, conn, deps);
   const resources = ok<Resource[]>(await db.from("connector_resources").select("*")
     .eq("workspace_id", conn.workspace_id).eq("connection_id", conn.id).order("created_at").limit(100));
@@ -603,7 +616,7 @@ export async function disconnect(db: SupabaseClient, conn: Connector, f: Fetch) 
   // O Perfil da Empresa é identificado por outro código que não o e-mail: sem como comparar, não revoga lá em cima.
   const shared = conn.provider === "google_business" || others.some((o) => o.provider === "google_business")
     || (!!account && others.some((o) => o.config?.account === account));
-  ok(await db.from("connections").update({ status: "disabled", last_error: null, permissions: [], config: {}, display_name: SERVICES[conn.provider].label })
+  ok(await db.from("connections").update({ status: "disabled", last_error: null, permissions: [], config: {}, display_name: ALL_SERVICES[conn.provider].label })
     .eq("workspace_id", conn.workspace_id).eq("id", conn.id));
   const secret = await readSecret(db, conn);
   ok(await db.from("connection_secrets").delete().eq("connection_id", conn.id));
@@ -664,7 +677,7 @@ export async function downloadSheet(db: SupabaseClient, ws: string, itemId: stri
 /** Grava o resultado em `config.test`; conectar de novo ou desconectar apaga. */
 export type ConnectionTest = { at: string; ok: boolean; message: string };
 
-export const missingScopes = (conn: Connector) => SERVICES[conn.provider].scopes.filter((x) => !conn.permissions.includes(x));
+export const missingScopes = (conn: Connector) => ALL_SERVICES[conn.provider].scopes.filter((x) => !conn.permissions.includes(x));
 
 /** Uma chamada mínima de leitura. Nunca religa conexão desconectada. */
 export async function testConnector(db: SupabaseClient, conn: Connector, deps: Deps): Promise<ConnectionTest> {
