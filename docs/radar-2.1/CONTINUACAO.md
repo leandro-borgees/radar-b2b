@@ -1,5 +1,7 @@
 # Continuação
 
+> Atualização (26/12/2026): o 2.1 foi depois publicado em `main`/produção. O texto abaixo é o registro anterior à publicação. Estado atual em `../radar-2.2/`.
+
 Estado em 26/12/2026: branch `radar-2.1` local, não publicado (`main` em 739b4cb). Migrações até a 0021 aplicadas; nenhuma pendente. Migrações novas só quando o dono pedir. Sem Opus; teto Sonnet 5.6.
 
 ## Depende do dono

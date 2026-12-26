@@ -1,5 +1,7 @@
 # Homologação — Radar 2.1
 
+> Atualização (26/12/2026): o 2.1 foi depois publicado em `main`/produção. O texto abaixo é o registro anterior à publicação. Estado atual em `../radar-2.2/`.
+
 ## Estado (26/12/2026)
 
 **Nada homologado.** Nenhum provedor real foi exercitado com o código do 2.1. Branch `radar-2.1` não publicado.

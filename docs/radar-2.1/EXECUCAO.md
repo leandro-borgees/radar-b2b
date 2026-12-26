@@ -1,5 +1,7 @@
 # Radar 2.1 — execução
 
+> Atualização (26/12/2026): o 2.1 foi depois publicado em `main`/produção. O texto abaixo é o registro anterior à publicação. Estado atual em `../radar-2.2/`.
+
 Base: `main` em 739b4cb (26/12/2026). Branch: `radar-2.1` (local, não publicado).
 
 ## Contratos entre frentes

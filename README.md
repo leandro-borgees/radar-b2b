@@ -15,9 +15,9 @@ Aplicação web multiempresa (cada **operação** é um workspace isolado) para 
 
 A operação é descrita em `docs/contratos.md`. Integrações e limites de cada provedor estão em `docs/integracoes.md` e `docs/anuncios.md`. Operação do dia a dia está em `docs/operacao.md`. O que está implementado, parcial ou não verificado está em `docs/matriz-requisitos.md`.
 
-**Estado atual (26/12/2026):** o Radar 2.0 está publicado no `main`. O Radar 2.1 está no branch `radar-2.1`, **não publicado**: typecheck, lint, build e 723 testes passam (1 pulado, 1 `todo`). Migrações até a 0021 aplicadas (a 0021 sem backup verificado). **Nenhum provedor foi homologado** e nada está 100% funcional.
+**Estado atual (26/12/2026):** o Radar 2.1 está no `main` e em produção. O Radar 2.2 está no branch `radar-2.2`, **não publicado**: typecheck, lint, build e 777 testes passam (1 pulado, 1 `todo`). Produção tem migrações até a 0021; a 0025 não foi aplicada. Backup nunca verificado e sem Preview/staging. **Nenhum provedor foi homologado** e nada está 100% funcional.
 
-Comece por `docs/radar-2.1/`: `MATRIZ_FUNCIONAL.md`, `ATIVACAO_AGEU.md`, `HOMOLOGACAO.md`, `INTEGRACOES.md`, `SEGURANCA.md`, `CONTINUACAO.md` e `EXECUCAO.md`. A documentação do 2.0 continua em `docs/radar-2.0/`.
+Comece por `docs/radar-2.2/`: `ATIVACAO.md`, `MATRIZ_FUNCIONAL.md`, `HOMOLOGACAO.md`, `OPERACAO.md`, `INTEGRACOES.md`, `SEGURANCA.md`, `BACKUP_RESTORE.md`, `APRENDIZADO.md`, `CONTINUACAO.md` e `EXECUCAO.md`. Histórico em `docs/radar-2.1/` e `docs/radar-2.0/`.
 
 ## Requisitos
 
@@ -43,7 +43,7 @@ Dependências principais: Next.js 16.5.3, React 19.3.1, `@supabase/ssr`, `@supab
    cp .env.example .env.local
    ```
 
-3. Aplicar as migrações de `supabase/migrations` no projeto Supabase, em ordem (0001 a 0021). Antes de aplicar em produção, siga `docs/radar-2.0/OPERACAO.md`, seção 4.
+3. Aplicar as migrações de `supabase/migrations` no projeto Supabase, em ordem (0001 a 0021; a 0025 só quando o dono pedir). Antes de aplicar em produção, siga `docs/radar-2.0/OPERACAO.md`, seção 4.
 
 4. Criar a operação e, se necessário, convidar o proprietário (ver "Primeiro acesso do proprietário"):
 
@@ -70,7 +70,7 @@ O modelo está em `.env.example`. Os nomes abaixo são os que o código lê.
 | `SUPABASE_SERVICE_ROLE_KEY` | Sim (servidor e worker) | Cliente `adminClient`, que ignora RLS. Nunca expor ao navegador. |
 | `APP_ENCRYPTION_KEY` | Sim para canais | Chave de 32 bytes em base64 para cifrar tokens (`src/lib/crypto.ts`, AES-256-GCM). Sem a chave original, os tokens já salvos não podem ser decifrados. Guardar em local seguro. |
 | `NEXT_PUBLIC_APP_URL` | Recomendada | Base dos links de convite, das URLs de retorno do OAuth e do domínio do app. Padrão no código: `http://localhost:3000`. |
-| `ALLOW_LIVE_SEND` | Não (padrão `false`) | Só `"true"` libera envio real pela WhatsApp. Ver `docs/radar-2.0/SEGURANCA.md`, seção 8. |
+| `ALLOW_LIVE_SEND` | Não (padrão `false`) | Só `"true"` libera envio real por WhatsApp e e-mail, inclusive alertas ao operador. Ver `docs/radar-2.0/SEGURANCA.md`, seção 8. |
 | `ALLOW_LIVE_ADS` | Não (padrão `false`) | Só `"true"` libera a criação real de campanhas, sempre pausadas. |
 | `ALLOW_LIVE_CONVERSIONS` | Não (padrão `false`) | Só `"true"` libera o envio real de conversões ao Google e à Meta. |
 | `WHATSAPP_APP_SECRET` | Para webhook | Valida a assinatura `X-Hub-Signature-256`. Sem ela, o webhook recusa as chamadas. |
@@ -118,14 +118,16 @@ Arquivos em `supabase/migrations`. Não há migração de desfazer (rollback) no
 | `0019_guard_authorship.sql` | Autoria de aprovação de peça criativa e de verificação de edital protegida no banco. |
 | `0020_tighten_permissions.sql` | Permissões mais restritas. |
 | `0021_research_runs.sql` | Registro das pesquisas na web (cota diária e histórico). |
+| `0025_studio_video_mime.sql` | Aceita `video/mp4` no bucket `private-files`. Não aplicada. |
 
-**Estado das migrações (25/12/2026):**
+**Estado das migrações (26/12/2026):**
 
 - 0001 a 0007: registradas como aplicadas no projeto Supabase em 20/12/2026. Esta documentação não tem acesso ao Supabase e não reconferiu isso.
 - 0008 a 0010: estado no Supabase não confirmado.
 - 0011 a 0019: aplicadas em 25/12/2026.
 - 0020: aplicada em 26/12/2026 (permissões).
-- 0021: aplicada em 26/12/2026 a pedido do dono, sem backup verificado. Nenhuma pendente.
+- 0021: aplicada em 26/12/2026 a pedido do dono, sem backup verificado.
+- 0025: criada no `radar-2.2`, **não aplicada**. Não existem 0022 a 0024.
 - Ordem e verificações em `docs/radar-2.0/OPERACAO.md`, seção 4.
 - Não há migração de desfazer no repositório. A reversão está em `docs/radar-2.0/OPERACAO.md`, seção 5.
 
@@ -141,6 +143,8 @@ Arquivos em `supabase/migrations`. Não há migração de desfazer (rollback) no
 | `npm test` | Testes unitários com Vitest (`tests/**/*.test.ts`). |
 | `npm run typecheck` | `next typegen` seguido de `tsc --noEmit`. |
 | `npm run lint` | ESLint. |
+
+O CI (`.github/workflows/ci.yml`) roda lint, typecheck, testes e build com valores fictícios em push e pull request.
 
 ## Primeiro acesso do proprietário
 
@@ -161,7 +165,7 @@ Depois do acesso, o proprietário convida a equipe por `/configuracoes/equipe`.
 - `src/modules`: regras de domínio, 28 módulos (lista em `docs/radar-2.0/ARQUITETURA.md`, seção 6).
 - `src/worker/index.ts`: processo de jobs e agendador.
 - `src/lib`: autenticação, papéis, clientes Supabase, criptografia, jobs e variáveis de ambiente.
-- `supabase/migrations`: schema, RLS e gatilhos (21 migrações).
+- `supabase/migrations`: schema, RLS e gatilhos (22 migrações).
 - `scripts/bootstrap.ts`: criação da operação e primeiro convite. Os scripts `scripts/e2e*.ts` gravam no Supabase de `.env.local`; ver `docs/radar-2.0/OPERACAO.md`.
 - `tests`: testes com Vitest. O banco é testado em PGlite; os roteiros E2E ficam em `tests/e2e/roteiros.test.ts`.
 - `docs`: documentação de operação, requisitos, anúncios, integrações e contratos entre frentes; `docs/radar-2.0/` tem a documentação do Radar 2.0.
