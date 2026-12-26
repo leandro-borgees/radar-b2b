@@ -1,14 +1,16 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Badge, Card, Empty, Field, Flash, PageHeader, buttonCls, ghostCls, inputCls } from "@/components/ui";
+import { MemoryContext } from "@/components/memory-context";
 import { Trail } from "@/components/trail";
 import { requireContext } from "@/lib/auth";
 import { uuid } from "@/modules/crm/schemas";
-import { brl, date } from "@/lib/format";
+import { brl, date, today } from "@/lib/format";
 import { COMMERCIAL } from "@/lib/roles";
 import { FIELDS, fieldLabel } from "@/modules/attendance/rules";
 import { loadLead, loadSaved } from "@/modules/attendance/service";
 import { loadEmailSettings } from "@/modules/cadence/settings";
+import { memoryForOpportunities } from "@/modules/companies/memory-context";
 import { inboundSince, slaDueAt, slaState } from "@/modules/scoring/sla";
 import { isWhatsApp } from "@/modules/whatsapp/conversations";
 import { manualBlock } from "@/modules/whatsapp/manual";
@@ -25,6 +27,7 @@ export default async function Page({ params, searchParams }: {
   if (!lead) notFound();
   const saved = await loadSaved(supabase, workspace.id, id);
   const { data: quotes } = await supabase.from("quotes").select("id").eq("workspace_id", workspace.id).eq("opportunity_id", id).limit(1);
+  const memory = (await memoryForOpportunities(supabase, workspace.id, [id], "attendance", today(workspace.timezone))).get(id);
   const { opp, conversations, messages, request, contact } = lead;
   const at = (v: string | null) => (v ? new Date(v).toISOString() : null);
   const since = inboundSince({ ...opp, inbound_at: at(opp.inbound_at), created_at: at(opp.created_at)! });
@@ -112,6 +115,7 @@ export default async function Page({ params, searchParams }: {
           )}
         </div>
         <div className="space-y-4">
+          {memory && <Card title="Memória da empresa"><MemoryContext memory={memory} /></Card>}
           <Card title="Qualificação">
             <form action={saveFields} className="space-y-2" key={saved?.updated_at ?? "novo"}>
               {hidden}

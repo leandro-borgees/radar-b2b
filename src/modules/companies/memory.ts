@@ -154,7 +154,9 @@ export async function recall(db: SupabaseClient, ws: string, companyId: string, 
     .filter((f) => usable(f, today) && f.sensitivity === "normal" && kinds.includes(f.kind)
       && (!terms.length || terms.some((t) => `${f.key} ${f.value}`.toLowerCase().includes(t))))
     .slice(0, o.limit ?? 8)
-    .map((f) => ({ id: f.id, kind: KINDS[f.kind], key: f.key, value: f.value, confidence: CONFIDENCE[f.confidence], source: sourceOf(f) }));
+    .map((f) => ({ id: f.id, kind: KINDS[f.kind], key: f.key, value: f.value, confidence: CONFIDENCE[f.confidence], source: sourceOf(f),
+      // Data do evento; sem ela, a da última atualização (`dateOf` diz qual das duas).
+      date: new Date(f.event_date ?? f.updated_at).toISOString().slice(0, 10), dateOf: f.event_date ? "evento" as const : "atualização" as const }));
 }
 
 export type TimelineItem = { at: string; label: string; href: string | null };

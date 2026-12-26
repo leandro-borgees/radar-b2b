@@ -1,7 +1,9 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import Link from "next/link";
+import { MemoryContext } from "@/components/memory-context";
 import { Badge, buttonCls, Card, Empty, Field, ghostCls, inputCls } from "@/components/ui";
 import { brl, date, today } from "@/lib/format";
+import { memoryForOpportunities } from "@/modules/companies/memory-context";
 import { loadBriefing } from "@/modules/director/briefing";
 import { parseBriefing } from "@/modules/director/config";
 import { canApprove, outcomes, STATUS_LABEL, type Action } from "@/modules/director/decisions";
@@ -35,6 +37,8 @@ export async function BriefingCard({ db, workspaceId, channels, timeZone }:
     items = (r.data ?? []) as Item[];
   }
   const real = await outcomes(db, workspaceId, items);
+  // Lida na hora, fora do plano gravado; só as primeiras empresas, na ordem de prioridade.
+  const memory = await memoryForOpportunities(db, workspaceId, items.flatMap((i) => i.opportunity_id ?? []), "director", today(timeZone));
   const c = briefing?.content;
   const review = weekly?.content.review;
 
@@ -67,6 +71,7 @@ export async function BriefingCard({ db, workspaceId, channels, timeZone }:
                       <summary className="cursor-pointer text-stone-600">{i.score} pontos: por quê e decidir</summary>
                       <ul className="list-disc pl-5">{i.reasons.map((r) => <li key={r.reason}>+{r.points} {r.factor}: {r.reason}</li>)}</ul>
                       {i.note && <p>Observação: {i.note}</p>}
+                      <MemoryContext memory={memory.get(i.opportunity_id ?? "")} />
                       {i.skill_task_id && <p><Link className="underline" href={`/agentes/${i.skill_task_id}`}>Ver a sugestão da Skill</Link></p>}
                       <form action={decidePlanItem} className="mt-2 flex flex-wrap gap-2">
                         <input type="hidden" name="id" value={i.id} />
