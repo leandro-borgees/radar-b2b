@@ -1,6 +1,6 @@
 /* eslint-disable @next/next/no-img-element */
 import Link from "next/link";
-import { catalogUrl, getSite } from "@/modules/site/data";
+import { catalogUrl, getSite, privacyUrl } from "@/modules/site/data";
 import { parseWebchat } from "@/modules/attendance/webchat";
 import { Tracking } from "./tracking";
 import { Webchat } from "./webchat";
@@ -33,7 +33,7 @@ export default async function SiteLayout({ children, params }: { children: React
       </header>
       <main className="mx-auto max-w-5xl px-4 py-8">{children}</main>
       <footer className={`border-t-2 border-stone-900 px-4 py-6 text-center text-sm ${chat ? "pb-20" : ""}`}>{name}</footer>
-      {chat && <Webchat slug={ws.slug as string} name={name} />}
+      {chat && <Webchat slug={ws.slug as string} name={name} privacyUrl={privacyUrl(brand.privacy_url)} />}
     </div>
   );
 }

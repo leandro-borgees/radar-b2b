@@ -60,6 +60,7 @@ export default async function Sites({ searchParams }: { searchParams: Promise<{ 
               <Field label="Cor principal"><input className={inputCls} type="color" name="color" defaultValue={workspace.brand.color ?? "#1f4d3f"} /></Field>
               <Field label="Chamada da capa"><input className={inputCls} name="tagline" defaultValue={workspace.brand.tagline} /></Field>
               <Field label="WhatsApp comercial"><input className={inputCls} name="whatsapp" type="tel" defaultValue={workspace.brand.whatsapp} /></Field>
+              <Field label="Política de privacidade (endereço https)"><input className={inputCls} name="privacy_url" type="url" defaultValue={workspace.brand.privacy_url} /></Field>
               <Field label="Texto de apresentação"><textarea className={inputCls} name="intro" defaultValue={workspace.brand.intro} /></Field>
               <Field label="Logo (PNG, JPG ou WEBP)"><input type="file" name="logo" accept="image/png,image/jpeg,image/webp" /></Field>
               <button className={buttonCls}>Salvar marca</button>

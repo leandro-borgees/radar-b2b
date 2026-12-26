@@ -3,6 +3,7 @@
  * os passos viram tarefas e rascunhos. Aceita cliente do usuário (RLS) ou admin.
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { followUpStop } from "@/modules/sales/proposal-link";
 import { sha256 } from "@/lib/crypto";
 import { fetchAll } from "@/modules/reports/fetch";
 import { renderApproach } from "@/modules/crm/approach";
@@ -22,8 +23,11 @@ export async function ensureDefaultCadences(db: SupabaseClient, ws: string) {
 type Cadence = { id: string; name: string; purpose: Purpose; steps: unknown; active: boolean };
 type Enrollment = {
   id: string; cadence_id: string; opportunity_id: string; contact_id: string | null; step: number;
-  status: string; next_at: string | null; started_at: string;
+  status: string; next_at: string | null; started_at: string; dedupe_key?: string;
 };
+/** Só as inscrições abertas pelo envio da proposta (chave com a versão). */
+const proposalGone = async (db: SupabaseClient, ws: string, e: Enrollment, contactId: string | null, now?: Date) =>
+  e.dedupe_key?.startsWith("proposal:") ? followUpStop(db, ws, { dedupeKey: e.dedupe_key, contactId: contactId ?? e.contact_id ?? "", now }) : null;
 const cadenceById = async (db: SupabaseClient, ws: string, id: string) =>
   must(await db.from("cadences").select("id,name,purpose,steps,active").eq("workspace_id", ws).eq("id", id).maybeSingle()) as Cadence | null;
 
@@ -228,7 +232,7 @@ export async function advanceDue(db: SupabaseClient, ws: string, now = now_()): 
   const workspace = must(await db.from("workspaces").select("name").eq("id", ws).single()) as { name: string };
   // Todas as vencidas, paginadas: as que aguardam tarefa não podem esconder as demais.
   const rows = await fetchAll<Enrollment>((a, b) => db.from("cadence_enrollments")
-    .select("id,cadence_id,opportunity_id,contact_id,step,status,next_at,started_at").eq("workspace_id", ws)
+    .select("id,cadence_id,opportunity_id,contact_id,step,status,next_at,started_at,dedupe_key").eq("workspace_id", ws)
     .eq("status", "active").lte("next_at", now.toISOString()).order("id").range(a, b));
   for (const e of rows) {
     try {
@@ -260,6 +264,9 @@ async function advanceOne(db: SupabaseClient, ws: string, workspaceName: string,
   if (!stop && e.contact_id && !ctx.contacts.some((c) => c.id === e.contact_id)) {
     stop = { status: "stopped", reason: "Contato não pertence mais à oportunidade" };
   }
+  // Proposta vencida, superada, respondida ou com link revogado também encerra.
+  const gone = !stop && await proposalGone(db, ws, e, ctx.contact?.id ?? null, now);
+  if (gone) stop = { status: "stopped", reason: gone };
   // Canal proibido encerra; não se escolhe outro canal no lugar.
   if (!stop && isHardBlock(block)) stop = { status: "stopped", reason: block! };
   if (stop) {
@@ -316,13 +323,18 @@ export async function draftBlock(db: SupabaseClient, ws: string, m: Draft, sendi
   if (ctx.stage.kind === "lost" || (ctx.stage.kind === "won" && !["repurchase", "post_sale"].includes(m.context?.purpose ?? ""))) return no("Oportunidade já encerrada.");
   const purpose = m.context?.purpose ?? "prospecting";
   if (m.enrollment_id) {
-    const e = must(await db.from("cadence_enrollments").select("id,cadence_id,opportunity_id,contact_id,step,status,next_at,started_at")
+    const e = must(await db.from("cadence_enrollments").select("id,cadence_id,opportunity_id,contact_id,step,status,next_at,started_at,dedupe_key")
       .eq("workspace_id", ws).eq("id", m.enrollment_id).single()) as Enrollment;
     if (sending && (e.status === "paused" || e.status === "stopped")) return no("Cadência pausada ou encerrada.");
     const stop = stopReason(facts(purpose, ctx, await replied(db, ws, e, m.contact_id), false));
     if (stop) {
       await stopEnrollments(db, ws, { id: e.id }, stop.reason);
       return no(`Cadência encerrada: ${stop.reason}.`);
+    }
+    const gone = await proposalGone(db, ws, e, m.contact_id, sending?.now);
+    if (gone) {
+      await stopEnrollments(db, ws, { id: e.id }, gone);
+      return no(`Cadência encerrada: ${gone}.`);
     }
   }
   const block = ctx.opp.needs_triage ? "Aguardando triagem da carteira" : ctx.protectedAccount ? "Conta em carteira protegida"

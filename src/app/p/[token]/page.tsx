@@ -32,14 +32,16 @@ export default async function Proposal({ params, searchParams }: { params: Promi
               // eslint-disable-next-line @next/next/no-img-element
               <img src={p.images[n]} alt="" loading="lazy" className="h-16 w-16 shrink-0 border border-stone-300 bg-white object-cover" />
             )}
-            <span className="min-w-0 flex-1"><strong>{i.description}</strong><span className="block text-sm text-stone-600">{[i.variant, i.engraving].filter(Boolean).join(" · ")}</span>
-              <span className="text-sm">{i.quantity} × {brl(i.unit_price_cents)}</span></span>
+            <span className="min-w-0 flex-1"><strong>{i.description}</strong>{p.codes[n] && <span className="block text-sm text-stone-600">Código {p.codes[n]}</span>}<span className="block text-sm text-stone-600">{[i.variant, i.engraving].filter(Boolean).join(" · ")}</span>
+              <span className="text-sm">{i.quantity} un. × {brl(i.unit_price_cents)} por unidade</span></span>
             <span className="whitespace-nowrap">{brl(i.quantity * i.unit_price_cents)}</span>
           </li>
         ))}
       </ul>
+      <p>Subtotal: {brl(p.subtotal)}</p>
       <p>Frete: {brl(version.freight_cents)}</p>
       {version.discount_cents > 0 && <p>Desconto: {brl(version.discount_cents)}</p>}
+      <p>Impostos: {p.taxes}</p>
       <p className="text-2xl font-bold">Total: {brl(version.total_cents)}</p>
       {version.scope && <p className="mt-4 whitespace-pre-line">{version.scope}</p>}
       {version.status === "approved" ? <p className="mt-6 bg-emerald-100 p-3">Proposta aprovada.</p>

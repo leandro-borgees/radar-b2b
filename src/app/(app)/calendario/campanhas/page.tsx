@@ -2,6 +2,7 @@ import Link from "next/link";
 import { Badge, buttonCls, Empty, Flash, ghostCls, inputCls, PageHeader } from "@/components/ui";
 import { requireContext } from "@/lib/auth";
 import { brl, date, today } from "@/lib/format";
+import { marginOutlook } from "@/modules/kits/margin-outlook";
 import { COMMERCIAL } from "@/lib/roles";
 import { CHANNEL_NAME } from "@/modules/cadence/eligibility";
 import { audience, loadPlans, missingTable, planResult, playbookState, UNAVAILABLE } from "@/modules/seasonal/service";
@@ -31,6 +32,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ p
   const campaigns = links && manager ? ((await supabase.from("campaigns").select("id,name,status").eq("workspace_id", workspace.id)
     .order("name").limit(200)).data ?? []) as { id: string; name: string; status: string }[] : [];
   const campaignName = new Map(campaigns.map((c) => [c.id, c.name]));
+  const margin = open && manager ? await marginOutlook(supabase, workspace.id, { categoryId: open.category_id }) : null;
   const result = open ? await planResult(supabase, workspace.id, open) : null;
   const previous = open ? plans.find((p) => p.event_name === open.event_name && p.edition === open.edition - 1) : undefined;
   const before = previous ? await planResult(supabase, workspace.id, previous) : null;
@@ -91,6 +93,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ p
                     <p><Link className="underline" href={`?plano=${p.id}${icp ? "" : "&icp=1"}`}>
                       {icp ? "Ver só quem já comprou" : "Incluir perfil ideal e sinais no público"}</Link></p>
                   )}
+                  {margin && <p>Antes de propor promoção ou verba: {margin.label}.</p>}
                   {links && links.length > 0 && <PlanLinks links={links} names={campaignName} manager={manager} />}
                   {result && (
                     <p>Resultado: {result.alerts} alerta(s), {result.done} concluído(s); pela página: {result.landing.leads} lead(s), {result.landing.quotes} orçamento(s)

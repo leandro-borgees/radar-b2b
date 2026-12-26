@@ -125,7 +125,7 @@ export function extractFields(text: string, todayIso: string): Values {
   };
 }
 
-export type HandoffKind = "injection" | "complaint" | "discount" | "production" | "complex" | "human" | "unanswered" | "change" | "unavailable";
+export type HandoffKind = "injection" | "complaint" | "discount" | "production" | "complex" | "human" | "unanswered" | "change" | "unavailable" | "no_answer";
 export type Handoff = { kind: HandoffKind; reason: string };
 
 const HANDOFF: [HandoffKind, string, RegExp][] = [
@@ -268,6 +268,19 @@ const QUESTION: Partial<Record<Key, string>> = {
 export const askedBefore = (sent: (string | null)[]): Key[] =>
   (["personalization", "artwork"] as const).filter((k) => sent.some((t) => t?.includes(QUESTION[k]!)));
 
+/** Uma pergunta sem resposta não se repete além disto: o que é essencial vai para uma pessoa. */
+export const ASK_LIMIT = 2;
+const ESSENTIAL: Key[] = ["product", "quantity", "needed_by"];
+/** Quantas vezes cada pergunta já foi enviada. */
+export function askCounts(sent: (string | null)[]): Partial<Record<Key, number>> {
+  const out: Partial<Record<Key, number>> = {};
+  for (const [key, question] of Object.entries(QUESTION) as [Key, string][]) {
+    const n = sent.filter((t) => t?.includes(question)).length;
+    if (n) out[key] = n;
+  }
+  return out;
+}
+
 /** Perguntas que o cliente fez e que a base de conhecimento não cobre. */
 export function unanswered(text: string, matched: Knowledge[]): boolean {
   if (matched.length) return false;
@@ -329,6 +342,10 @@ export type QualifyInput = {
   guidance?: string;
   /** Perguntas já enviadas ao cliente nesta conversa: não se repetem. */
   asked?: Key[];
+  /** Quantas vezes cada pergunta foi enviada antes da última mensagem do cliente. */
+  askCounts?: Partial<Record<Key, number>>;
+  /** Perguntas da última resposta que o cliente teve chance de responder. */
+  lastAsked?: Key[];
   /** Há imagem ou documento recebido: vale mais que o texto e a IA, menos que o operador e o formulário. */
   hasFile?: boolean;
 };
@@ -368,10 +385,17 @@ export async function qualify(i: QualifyInput, ai?: Ai): Promise<Qualification> 
   if (unanswered(text, matched)) handoffs.push({ kind: "unanswered", reason: "Dúvida sem resposta na base de conhecimento" });
   const missingProducts = unavailableProducts(text, i.catalog);
   if (missingProducts.length) handoffs.push({ kind: "unavailable", reason: `Produto fora do catálogo: ${missingProducts.join(", ")}` });
+  const missing = missingFields(fields);
+  const exhausted = missing.filter((k) => (i.askCounts?.[k] ?? 0) >= ASK_LIMIT);
+  // Quem respondeu alguma das últimas perguntas está conversando: os essenciais podem ser pedidos de novo.
+  const progress = (i.lastAsked ?? []).some((k) => !missing.includes(k));
+  const ignored = progress ? [] : exhausted.filter((k) => ESSENTIAL.includes(k));
+  if (ignored.length) {
+    handoffs.push({ kind: "no_answer", reason: `Sem resposta depois de ${ASK_LIMIT} perguntas: ${ignored.map(fieldLabel).join(", ")}` });
+  }
   const reasons = handoffs.map((h) => h.reason);
   if (out?.needs_human && !reasons.length) reasons.push(`Sinalizado pela IA: ${out.reason?.slice(0, 200) || "revisar"}`);
 
-  const missing = missingFields(fields);
   const rec = recommend(i.catalog, i.kits, fields, text);
   const summary = FIELDS.filter(([k]) => fields[k]).map(([k, label]) => `${label}: ${fields[k]!.value}`).join(" | ") || "Nada identificado ainda.";
   const nextAction = reasons.length ? "Assumir o atendimento e responder pessoalmente."
@@ -381,7 +405,7 @@ export async function qualify(i: QualifyInput, ai?: Ai): Promise<Qualification> 
   return {
     intent: classifyIntent(text), fields, missing, recommendations: rec, knowledgeIds: matched.map((k) => k.id), needsHuman: reasons.length > 0,
     handoffReason: reasons.join("; ") || null, summary, nextAction,
-    suggestedReply: composeReply({ name: i.name, handoffs: replyHandoffs, knowledge: matched, rec, missing, asked: i.asked }),
+    suggestedReply: composeReply({ name: i.name, handoffs: replyHandoffs, knowledge: matched, rec, missing, asked: [...i.asked ?? [], ...exhausted.filter((k) => !progress || !ESSENTIAL.includes(k))] }),
     ai: out, source: out ? "ai" : "rules", notice: answer && "error" in answer ? answer.error : null,
   };
 }

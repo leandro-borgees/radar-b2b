@@ -8,6 +8,7 @@ import { done, fail } from "@/lib/flash";
 import { phoneE164 } from "@/lib/format";
 import { must, text } from "@/modules/sales/db";
 import { IMAGE_MIMES, MB, readUpload, storagePath } from "@/modules/sales/files";
+import { privacyUrl } from "@/modules/site/data";
 import { toSlug } from "@/modules/site/form";
 import { missingTable } from "@/modules/reports/sales";
 import { normalizeHost, txtMatches, txtName } from "@/modules/site/hosts";
@@ -25,8 +26,10 @@ export async function saveBrand(form: FormData) {
   if (whatsapp === null) fail("/site", "WhatsApp inválido.");
   const color = text(form, "color");
   if (!/^#[0-9a-f]{6}$/i.test(color)) fail("/site", "Cor inválida.");
+  const policy = text(form, "privacy_url");
+  if (policy && !privacyUrl(policy)) fail("/site", "A política de privacidade precisa ser um endereço https.");
   const brand: Record<string, string> = {
-    ...workspace.brand, name: text(form, "name"), tagline: text(form, "tagline"), intro: text(form, "intro"), color, whatsapp: whatsapp!,
+    ...workspace.brand, privacy_url: policy, name: text(form, "name"), tagline: text(form, "tagline"), intro: text(form, "intro"), color, whatsapp: whatsapp!,
   };
   const file = form.get("logo");
   if (file instanceof File && file.size) {

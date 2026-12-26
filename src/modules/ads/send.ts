@@ -1,6 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { flag } from "@/lib/env";
 import { resolveConnection, type AccountOrigin } from "./account";
+import { conversionBlock } from "./consent";
 import { assertNotStopped } from "@/modules/maintenance/emergency";
 import { getConnection, googleAuth, metaToken } from "./connections";
 import { googleIngest, metaEvent, withinWindow, type Event, type Provider } from "./conversion-payloads";
@@ -38,6 +39,14 @@ export async function sendConversion(db: SupabaseClient, workspaceId: string, id
   if (error) throw new Error(error.message);
   const row = data as Row | null;
   if (!row || row.status !== "pending") return;
+  // Conferido no instante do envio: a pessoa pode ter saído depois de o evento entrar na fila.
+  if (!row.payload.requestId && !row.payload.attemptedAt) {
+    const refused = await conversionBlock(db, workspaceId, row.opportunity_id);
+    if (refused) {
+      await patch(db, row, { status: "skipped", detail: refused });
+      return;
+    }
+  }
   if (!flag("ALLOW_LIVE_CONVERSIONS")) {
     await patch(db, row, { detail: "SIMULAÇÃO: envio real desligado; nada foi enviado." });
     return;

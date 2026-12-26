@@ -19,6 +19,7 @@ import { requestProposalText } from "@/modules/sales/proposal-skill";
 import { approvalReasons, isOption, kitOption, productOption, type Briefing, type Kit } from "@/modules/sales/briefing";
 import { createOptionVersion, marginFloor, writeCosts } from "@/modules/sales/quoting";
 import { followProposal, issueLink } from "@/modules/sales/proposal-link";
+import { copyExternalLogo } from "@/modules/sales/proposal-logo";
 import { must, text } from "@/modules/sales/db";
 import { addDays, fingerprint, forecastDays, money, parseCosts, parseItems, priceQuote, publicItems, withFee, type Costs, type Item } from "@/modules/sales/pricing";
 
@@ -241,6 +242,8 @@ export async function publishVersion(form: FormData) {
     await supabase.from("quote_versions").update({ needs_margin_approval: true }).eq("workspace_id", workspace.id).eq("id", versionId);
     fail(back, `Peça aprovação à gestão: ${reasons.join("; ")}.`);
   }
+  // Logo por endereço externo: a cópia é guardada antes, para a publicação congelá-la.
+  await copyExternalLogo(adminClient, workspace.id, versionId, (workspace.brand as { logo_url?: string } | null)?.logo_url);
   await must(supabase.from("quote_versions")
     .update({ status: "published", supply_confirmed: true, needs_margin_approval: reasons.length > 0, total_cents: priced.total })
     .eq("workspace_id", workspace.id).eq("id", versionId).select("id"), back);

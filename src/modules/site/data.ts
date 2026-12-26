@@ -6,7 +6,17 @@ import { adminClient } from "@/lib/supabase/admin";
 import type { CustomField, Variant } from "./form";
 
 /** Leituras do site público: cliente admin, sempre filtrando pelo workspace resolvido aqui. */
-export type Brand = { name?: string; color?: string; tagline?: string; intro?: string; logo_path?: string; whatsapp?: string };
+export type Brand = { name?: string; color?: string; tagline?: string; intro?: string; logo_path?: string; whatsapp?: string; privacy_url?: string };
+
+/** Só https: o valor vem de um campo livre e vira link em página pública. */
+export function privacyUrl(value: unknown): string | undefined {
+  try {
+    const url = new URL(String(value ?? ""));
+    return url.protocol === "https:" && !url.username ? url.href : undefined;
+  } catch {
+    return undefined;
+  }
+}
 export type Product = {
   id: string; slug: string; code: string | null; name: string; description: string | null; material: string | null;
   variants: Variant[]; engraving_types: string[]; custom_fields: CustomField[]; photos: string[]; min_quantity: number; category_id: string | null;

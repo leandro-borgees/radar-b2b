@@ -4,7 +4,7 @@ import { writeCosts } from "@/modules/sales/quoting";
 import { createHash } from "node:crypto";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { today } from "@/lib/format";
-import { createOpportunity, isProtected, upsertCompany, upsertContact } from "@/modules/crm/service";
+import { advanceStage, createOpportunity, isProtected, upsertCompany, upsertContact } from "@/modules/crm/service";
 import { loadCatalog as loadCommercialCatalog } from "@/modules/kits/catalog";
 import { leadDays, tierPrice, tiersOf } from "@/modules/kits/rules";
 import { chunks, fetchAll } from "@/modules/reports/fetch";
@@ -15,7 +15,7 @@ import { loadEmailSettings } from "@/modules/cadence/settings";
 import { inboundSince, slaState, type SlaState } from "@/modules/scoring/sla";
 import { backfillResponse } from "./response";
 import { activeSkill, traced } from "@/modules/skills/active";
-import { askedBefore, fieldLabel, qualify, type Ai, type CatalogProduct, type AiOutput, type Fields, type Key, type Kit, type Knowledge, type Qualification, type QualifyInput, type Recommendations } from "./rules";
+import { askCounts, askedBefore, fieldLabel, qualify, type Ai, type CatalogProduct, type AiOutput, type Fields, type Key, type Kit, type Knowledge, type Qualification, type QualifyInput, type Recommendations } from "./rules";
 
 const must = <T>(r: { data: T; error: { message: string } | null }) => {
   if (r.error) throw new Error(r.error.message);
@@ -71,14 +71,17 @@ export async function loadLead(db: SupabaseClient, ws: string, opportunityId: st
     ? (must(await db.from("companies").select("name").eq("workspace_id", ws).eq("id", opp.company_id).maybeSingle()) as { name: string } | null)
     : null;
   const sent = conversations.length
-    ? (must(await db.from("messages").select("body").eq("workspace_id", ws).in("conversation_id", conversations.map((c) => c.id))
-        .eq("direction", "out").in("status", SENT).order("created_at", { ascending: false }).limit(20)) as { body: string | null }[])
+    ? (must(await db.from("messages").select("body,created_at").eq("workspace_id", ws).in("conversation_id", conversations.map((c) => c.id))
+        .eq("direction", "out").in("status", SENT).order("created_at", { ascending: false }).limit(20)) as { body: string | null; created_at: string }[])
     : [];
+  // Só conta a pergunta que o cliente já teve chance de responder (lista da mais nova para a mais antiga).
+  const answerable = sent.filter((m) => messages.length && Date.parse(m.created_at) < Date.parse(messages.at(-1)!.created_at)).map((m) => m.body);
   const files = must(await db.from("attachments").select("id").eq("workspace_id", ws).eq("opportunity_id", opp.id).limit(1)) as { id: string }[];
   // Só imagem ou documento contam; o campo `media` também guarda metadados de e-mail.
   const hasFile = files.length > 0 || messages.some((m) => ["image", "document"].includes((m.media as { kind?: string } | null)?.kind ?? ""));
   const texts = [request?.description, ...forms.map((f) => f.body), ...messages.map((m) => m.body)].filter((t): t is string => !!t);
-  return { opp, conversations, messages, request, texts, contact, company, hasFile, asked: askedBefore(sent.map((m) => m.body)) };
+  return { opp, conversations, messages, request, texts, contact, company, hasFile, asked: askedBefore(sent.map((m) => m.body)),
+    askCounts: askCounts(answerable), lastAsked: Object.keys(askCounts(answerable.slice(0, 1))) as Key[] };
 }
 export type Lead = NonNullable<Awaited<ReturnType<typeof loadLead>>>;
 
@@ -116,7 +119,7 @@ export function buildInput(lead: Lead, catalog: CatalogProduct[], kits: Kit[], k
   timezone: string): QualifyInput {
   const r = lead.request;
   return {
-    today: today(timezone), texts: lead.texts, operator, catalog, kits, knowledge, name: r?.name ?? null, asked: lead.asked, hasFile: lead.hasFile,
+    today: today(timezone), texts: lead.texts, operator, catalog, kits, knowledge, name: r?.name ?? null, asked: lead.asked, askCounts: lead.askCounts, lastAsked: lead.lastAsked, hasFile: lead.hasFile,
     form: r ? {
       responsible: r.name, company: r.company_name, quantity: r.quantity ? String(r.quantity) : null, destination: r.city,
       needed_by: day(r.needed_by), product: catalog.find((p) => p.id === r.product_id)?.name ?? null,
@@ -129,7 +132,7 @@ export function buildInput(lead: Lead, catalog: CatalogProduct[], kits: Kit[], k
 }
 
 export async function saveQualification(db: SupabaseClient, ws: string, lead: Lead, q: Qualification,
-  operator: Partial<Record<Key, string>>, crm = true) {
+  operator: Partial<Record<Key, string>>, crm = true, admin: SupabaseClient = db) {
   must(await db.from("lead_qualifications").upsert({
     workspace_id: ws, opportunity_id: lead.opp.id,
     data: { ai: q.ai, skill: q.skill ?? null, intent: q.intent, fields: q.fields, operator, recommendations: q.recommendations, nextAction: q.nextAction, source: q.source, knowledgeIds: q.knowledgeIds },
@@ -142,6 +145,15 @@ export async function saveQualification(db: SupabaseClient, ws: string, lead: Le
   if (!since) return;
   if (!lead.opp.inbound_at) must(await db.from("opportunities").update({ inbound_at: since }).eq("workspace_id", ws).eq("id", lead.opp.id).is("inbound_at", null));
   await backfillResponse(db, ws, lead.opp.id, lead.conversations.map((c) => c.id), since);
+  // Etapa pelo mecanismo do funil: só avança, nunca em oportunidade fechada, em triagem ou protegida.
+  const complete = (["product", "quantity", "needed_by"] as const).every((k) => q.fields[k]?.value);
+  if (complete && !q.needsHuman) {
+    await advanceStage(db, admin, ws, lead.opp.id, "Qualificada");
+    return;
+  }
+  const answered = must(await db.from("opportunities").select("first_response_at").eq("workspace_id", ws).eq("id", lead.opp.id).single()) as
+    { first_response_at: string | null };
+  if (answered.first_response_at) await advanceStage(db, admin, ws, lead.opp.id, "Contato iniciado");
 }
 
 /** Fluxo completo. `step` permite ao agente registrar cada acesso como ferramenta. */
@@ -150,7 +162,7 @@ export async function qualifyLead(db: SupabaseClient, ws: string, opportunityId:
   step?: <T>(tool: string, fn: () => Promise<T>) => Promise<T>;
   /** false = só salva a qualificação, sem tocar na oportunidade. */
   crm?: boolean;
-  /** Cliente de servidor para registrar o uso de Skill (as telas passam o service_role). */
+  /** Cliente de servidor para o uso de Skill e as conversões do funil (as telas passam o service_role). */
   audit?: SupabaseClient;
 }): Promise<Qualification | null> {
   const step = o.step ?? (<T>(_: string, fn: () => Promise<T>) => fn());
@@ -168,7 +180,7 @@ export async function qualifyLead(db: SupabaseClient, ws: string, opportunityId:
   q.skillFresh = !!run.used();
   // Sem resposta nova da IA, a saída guardada continua ligada à versão que a produziu.
   q.skill = run.used() ?? (q.ai ? saved?.data.skill ?? null : null);
-  await step("qualification.save", () => saveQualification(db, ws, lead, q, operator, o.crm ?? true));
+  await step("qualification.save", () => saveQualification(db, ws, lead, q, operator, o.crm ?? true, o.audit ?? db));
   return q;
 }
 

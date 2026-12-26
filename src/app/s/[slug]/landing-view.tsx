@@ -7,7 +7,7 @@ import { QuoteForm } from "./quote-form";
 /** A mesma tela serve o público e a prévia (na prévia o formulário não envia). */
 export function LandingView(props: {
   content: Content; products: Product[]; base: string; slug: string; page: string; formKey: string;
-  variant?: string; versionId?: string; preview?: boolean; today?: string;
+  variant?: string; versionId?: string; preview?: boolean; today?: string; privacyUrl?: string;
 }) {
   const { content: c } = props;
   return (
@@ -34,7 +34,7 @@ export function LandingView(props: {
       <section id="cotar" className="mt-10">
         <h2 className="mb-4 text-2xl font-black">Conte o que você precisa</h2>
         <QuoteForm slug={props.slug} idempotencyKey={props.formKey} page={props.page} variant={props.variant}
-          versionId={props.versionId} preview={props.preview} />
+          versionId={props.versionId} preview={props.preview} privacyUrl={props.privacyUrl} />
       </section>
     </>
   );

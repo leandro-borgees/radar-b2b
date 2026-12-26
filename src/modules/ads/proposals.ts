@@ -17,6 +17,8 @@ export function propose(input: {
   campaigns: CampaignInfo[];
   /** Há peça de texto aprovada no estúdio para usar como variante. */
   hasPiece: boolean;
+  /** Margem do catálogo e campanhas cuja margem não cobre a mídia. Ausente = não informada. */
+  margin?: { label: string; blocked: boolean; losing: Set<string> };
 }): Recommendation[] {
   const out: Recommendation[] = [];
   const real = input.metrics.filter((m) => m.currency === "BRL" && m.source !== "demo");
@@ -70,9 +72,11 @@ export function propose(input: {
             hipotese: "pagar menos por clique sem conversão", limite: "no máximo 20% por vez; o volume de cliques pode cair",
           });
         }
-      } else if (leads >= PROPOSAL.budgetLeads && days >= PROPOSAL.budgetDays && cost >= 0.9 * daily * days) {
+      } else if (leads >= PROPOSAL.budgetLeads && days >= PROPOSAL.budgetDays && cost >= 0.9 * daily * days
+        // Margem conhecida que não paga a mídia: não se propõe gastar mais.
+        && !input.margin?.blocked && !input.margin?.losing.has(id)) {
         push("budget", "up", "avaliar aumento da verba diária", clicks, "high", {
-          ...base, custo_por_lead: money(Math.round(cost / leads)), antes: money(daily), depois: money(Math.round(daily * (1 + PROPOSAL.step))),
+          ...base, margem: input.margin?.label ?? "margem não informada", custo_por_lead: money(Math.round(cost / leads)), antes: money(daily), depois: money(Math.round(daily * (1 + PROPOSAL.step))),
           hipotese: "a verba vem sendo consumida e há leads; mais verba pode trazer mais deles, sem garantia",
           limite: "no máximo 20% por vez, dentro da autorização e do teto mensal",
         });

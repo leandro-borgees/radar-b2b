@@ -19,6 +19,7 @@ export const RULES = {
   campo_vazio: ["Campo do modelo não preenchido", "Preencha o campo antes de enviar."],
   preco: ["Preço sem origem nos dados", "Use o valor de uma proposta publicada ou retire o preço."],
   desconto: ["Desconto ou gratuidade sem origem nos dados", "Retire a promessa ou registre-a numa proposta ou na base aprovada."],
+  margem: ["Desconto sem margem que o sustente", "Retire a promessa ou complete custo e preço dos produtos no catálogo."],
   prazo: ["Prazo sem origem nos dados", "Retire o prazo ou use o da proposta ou da base aprovada."],
   garantia: ["Promessa de garantia ou de menor preço", "Reescreva sem prometer o que não está comprovado."],
   repetida: ["Mensagem repetida para o mesmo destinatário", "Mude o texto ou espere antes de repetir."],
@@ -91,6 +92,22 @@ const DISCOUNT = [/(\d{1,2}(?:,\d)? ?(?:%|por cento) ?(?:de )?(?:desconto|off))/
 const DEADLINE = [/\b(?:entreg\w+|pront\w+|envi\w+|despach\w+|cheg\w+|prazo)\b[^.!?\n]{0,40}?\b((?:\d{1,3}) ?(?:horas?|dias?|semanas?)|hoje|amanha|dia \d{1,2}(?:\/\d{1,2})?|ate \d{1,2}\/\d{1,2})/g,
   /\b(entrega (?:imediata|garantida|expressa))/g];
 const GUARANTEE = /\b(garantimos|garantid[oa]s?|menor preco|melhor preco)\b/g;
+
+// Gratuidade sem percentual possível: o custo (frete, por exemplo) não está no catálogo.
+const FREE = /frete (?:gratis|por nossa conta|cortesia)|(?:sai|vai|fica) de graca|totalmente gratis/;
+const OFFER = /\bdescontos?\b|\bcupo(?:m|ns)\b|\d ?(?:%|por cento) ?off\b|\bem promocao\b|\b(?:super|aproveite a|ganhe a|nossa) promocao\b|\bpromoc(?:ao|oes) (?:de (?:natal|fim de ano|aniversario|lancamento|verao|inverno|black friday)|especia\w+|imperd\w+|exclusiv\w+|relampago|valid\w+)/;
+/** Promessas de desconto no texto; `bps` só quando há percentual na mesma frase, `free` para gratuidade. */
+export function discountClaims(text: string): { evidence: string; bps: number | null; free: boolean }[] {
+  return fold(text.replace(LINK, " ").replace(/\n/g, "; ")).split(/[.!?](?= |$)|;/).flatMap((phrase) => {
+    const free = FREE.exec(phrase), offer = OFFER.exec(phrase.replace(/\bsem (?:descontos?|promocao)\b/g, ""));
+    if (!free && !offer) return [];
+    const percents = [...phrase.matchAll(/(\d{1,2}(?:,\d)?) ?(?:%|por cento)/g)].map((m) => Math.round(Number(m[1].replace(",", ".")) * 100));
+    return [
+      ...free ? [{ evidence: free[0], bps: null, free: true }] : [],
+      ...offer ? [{ evidence: phrase.trim().slice(0, 80), bps: percents.length ? Math.max(...percents) : null, free: false }] : [],
+    ];
+  });
+}
 
 export function checkContent(text: string, o: { origin: Origin; backing?: Backing; trustedHosts?: string[] }): Finding[] {
   const backing = o.backing ?? { amounts: [], texts: [] };

@@ -80,7 +80,10 @@ export async function removePhoto(form: FormData) {
   if (!product?.photos.includes(path)) fail(back, "Foto não encontrada.");
   await must(supabase.from("products").update({ photos: product!.photos.filter((p: string) => p !== path) })
     .eq("workspace_id", workspace.id).eq("id", id).select("id"), back);
-  await supabase.storage.from("catalog").remove([path]);
+  // Foto congelada numa proposta publicada continua guardada (sem a migração 0053 a consulta falha e apaga como antes).
+  const { data: frozen } = await supabase.from("quote_versions").select("id").eq("workspace_id", workspace.id)
+    .contains("public_assets", { items: [{ photo: path }] }).limit(1);
+  if (!frozen?.length) await supabase.storage.from("catalog").remove([path]);
   done(back, "Foto removida.");
 }
 

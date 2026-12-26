@@ -82,6 +82,20 @@ export async function savePurgePolicy(form: FormData) {
   done(PATH, "Prazos salvos. Nada é apagado sem prévia e aprovação.");
 }
 
+export async function saveAdsConsent(form: FormData) {
+  const ctx = await requireContext(["owner"]);
+  const required = form.get("required") === "on";
+  const found = await ctx.supabase.from("radar_settings").select("channels").eq("workspace_id", ctx.workspace.id).maybeSingle();
+  if (found.error) fail(PATH, "Não foi possível salvar.");
+  const current = found.data?.channels as { privacy?: object } | undefined;
+  const { error } = await ctx.supabase.from("radar_settings").upsert(
+    { workspace_id: ctx.workspace.id, channels: { ...(current ?? {}), privacy: { ...current?.privacy, ads_require_marketing: required } } },
+    { onConflict: "workspace_id" });
+  if (error) fail(PATH, "Não foi possível salvar.");
+  await audit(ctx, "privacy_ads_consent", "radar_settings", null, { exige_marketing: required });
+  done(PATH, "Regra de conversões salva.");
+}
+
 export async function previewExpiry() {
   const ctx = await requireContext(["owner"]);
   const found = await ctx.supabase.from("radar_settings").select("channels").eq("workspace_id", ctx.workspace.id).maybeSingle();

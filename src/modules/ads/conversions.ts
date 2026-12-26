@@ -1,6 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Origin } from "@/modules/crm/types";
 import { resolveConnection, type AccountOrigin } from "./account";
+import { conversionBlock } from "./consent";
 import { eventId, route, withinWindow, type Kind } from "./conversion-payloads";
 
 type Input = { workspaceId: string; opportunityId: string; kind: Kind };
@@ -53,6 +54,7 @@ async function register(admin: SupabaseClient, input: Input) {
   const account = target.reason ? null : await resolveConnection(admin, workspaceId, target.provider,
     opp.data.attributed_origin as AccountOrigin);
   const reason = target.reason
+    ?? await conversionBlock(admin, workspaceId, opportunityId)
     ?? (target.provider === "meta" && kind === "sale_won" && value === null
       ? "Venda sem valor aprovado; Purchase exige valor." : undefined)
     ?? (withinWindow(target.provider, occurredAt) ? undefined : "Fora da janela de envio do provedor.");

@@ -13,6 +13,7 @@ import { emergencyReason } from "@/modules/maintenance/emergency";
 import { preflight, type Reviewer } from "@/modules/quality/preflight";
 import { messageReview } from "@/modules/quality/semantic";
 import { stopSequences } from "@/modules/whatsapp/sequences";
+import { startEmailFollowUp } from "@/modules/sales/proposal-followup";
 import { suppress } from "@/modules/contacts/suppression";
 import { zonedToIso, isoToZoned } from "@/modules/crm/util";
 import { isBusinessDay, type Calendar } from "@/modules/scoring/sla";
@@ -198,6 +199,12 @@ export async function sendDraft(db: SupabaseClient, ws: string, messageId: strin
   must(await update({ status: "sent", result: null, context: { ...context, delivery: "sent", provider_id: r.id } }));
   if (m.idempotency_key) must(await db.from("tasks").update({ done_at: now.toISOString() }).eq("workspace_id", ws).eq("dedupe_key", m.idempotency_key));
   await registerContact(db, ws, m.opportunity_id, `E-mail enviado para ${contact.name}: ${m.subject ?? ""}`.slice(0, 500), now);
+  // Proposta que saiu (no automático ou por uma pessoa) começa a ser acompanhada; falha aqui não desfaz o envio.
+  const versionId = !m.enrollment_id && m.context?.purpose === "proposal" ? m.context.quote_version_id : null;
+  if (typeof versionId === "string") {
+    await startEmailFollowUp(db, ws, { opportunityId: m.opportunity_id, contactId: contact.id, versionId, now })
+      .catch((e: Error) => console.error("acompanhamento da proposta", e.message));
+  }
   return { status: "sent" };
 }
 

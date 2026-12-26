@@ -6,6 +6,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { brl, date, today } from "@/lib/format";
 import { renderPdf } from "@/modules/materials/pdf";
 import { catalogUrl, type Brand } from "@/modules/site/data";
+import { pdfImage, type PdfImage } from "./pdf-image";
 import { PUBLIC_VERSION_COLUMNS, publicItems, type Item } from "./pricing";
 import { readLink } from "./proposal-link";
 import { isDeclined } from "./proposal-public";
@@ -17,7 +18,14 @@ type Version = {
 export type Proposal = {
   company: string; quote: { number: number; billed_by: string }; version: Version; items: Item[];
   superseded: boolean; expired: boolean; declined: boolean; logo: string | null; images: (string | null)[];
+  /** Código do produto de cada item, quando cadastrado. */
+  codes: (string | null)[]; subtotal: number; taxes: string;
+  /** Arquivos do armazenamento para o PDF. Só quando a versão foi congelada na publicação. */
+  files: { logo: string | null; images: (string | null)[] };
 };
+
+/** O que a publicação congelou (migração 0053). */
+type Assets = { logo?: { url?: string; path?: string } | null; tax_note?: string | null; items?: { photo?: string | null; code?: string | null }[] };
 
 export async function loadProposal(db: SupabaseClient, token: string, now = new Date()):
   Promise<{ state: "missing" | "closed" | "updating" } | ({ state: "ok" } & Proposal)> {
@@ -39,34 +47,52 @@ export async function loadProposal(db: SupabaseClient, token: string, now = new 
   const decision = version.status === "changes_requested"
     ? (await db.from("proposal_decisions").select("comment").eq("workspace_id", ws).eq("quote_version_id", version.id).maybeSingle()).data
     : null;
-  const brand = (space.data.brand ?? {}) as Brand & { logo_url?: string; display_name?: string };
+  const brand = (space.data.brand ?? {}) as Brand & { logo_url?: string; display_name?: string; tax_note?: string };
   const items = publicItems(version.items);
+  // Consulta à parte: sem a migração 0053 a coluna não existe e a proposta segue o catálogo atual.
+  const stored = await db.from("quote_versions").select("public_assets").eq("workspace_id", ws).eq("id", version.id).maybeSingle();
+  const saved = (stored.data as { public_assets?: Assets | null } | null)?.public_assets;
+  const frozen = saved?.items ? saved : null;
+  const live = frozen ? null : await catalogAssets(db, ws, items);
+  const extras = items.map((_, n) => (frozen ? frozen.items![n] : live![n]) ?? {});
+  const logo = frozen ? frozen.logo : brand.logo_url?.startsWith("https://") ? { url: brand.logo_url } : brand.logo_path ? { path: brand.logo_path } : null;
   return {
     state: "ok", company: brand.display_name || brand.name || (space.data.name as string), quote: quote.data as Proposal["quote"], version: { ...version, items }, items,
     superseded: version.id !== (newest.data as Version | null)?.id,
     expired: isoDay(version.valid_until) < today(space.data.timezone as string, now),
     declined: isDeclined(decision?.comment as string | undefined),
-    logo: brand.logo_url?.startsWith("https://") ? brand.logo_url : brand.logo_path ? catalogUrl(brand.logo_path) : null,
-    images: await productImages(db, ws, items),
+    logo: logo?.url ?? (logo?.path ? catalogUrl(logo.path) : null),
+    images: extras.map((x) => (x.photo ? catalogUrl(x.photo) : null)),
+    codes: extras.map((x) => x.code ?? null),
+    subtotal: items.reduce((s, i) => s + i.quantity * i.unit_price_cents, 0),
+    taxes: (frozen ? frozen.tax_note : brand.tax_note?.trim()) || "não informado",
+    files: { logo: frozen?.logo?.path ?? null, images: items.map((_, n) => (frozen ? extras[n].photo ?? null : null)) },
   };
 }
 
 const isoDay = (d: unknown) => (d instanceof Date ? d.toISOString() : String(d)).slice(0, 10);
 
-/** Primeira foto do catálogo de cada item: o produto com o nome do item; sem nome igual, o vinculado. Falha só tira a imagem. */
-async function productImages(db: SupabaseClient, ws: string, items: Item[]) {
+/** Foto e código atuais de cada item: o produto com o nome do item; sem nome igual, o vinculado. Falha só tira os dois. */
+async function catalogAssets(db: SupabaseClient, ws: string, items: Item[]) {
   if (!items.length) return [];
-  const { data } = await db.from("products").select("id,name,photos").eq("workspace_id", ws).limit(1000);
-  const products = (data ?? []) as { id: string; name: string; photos: string[] | null }[];
+  const { data } = await db.from("products").select("id,name,code,photos").eq("workspace_id", ws).limit(1000);
+  const products = (data ?? []) as { id: string; name: string; code: string | null; photos: string[] | null }[];
   return items.map((i) => {
     // Texto trocado para outro produto do catálogo não pode mostrar a foto do anterior.
     const product = products.find((p) => p.name.trim().toLowerCase() === i.description.trim().toLowerCase())
       ?? products.find((p) => p.id === i.product_id);
-    return product?.photos?.[0] ? catalogUrl(product.photos[0]) : null;
+    return { photo: product?.photos?.[0] ?? null, code: product?.code?.trim() || null };
   });
 }
 
-export function proposalPdf(p: Proposal) {
+/** Lê um arquivo do catálogo. Só armazenamento próprio: o PDF nunca busca endereço externo. */
+export type LoadImage = (path: string) => Promise<Uint8Array | null>;
+const fromStorage = (db: SupabaseClient): LoadImage => async (path) => {
+  const { data } = await db.storage.from("catalog").download(path);
+  return data ? new Uint8Array(await data.arrayBuffer()) : null;
+};
+
+export function proposalPdf(p: Proposal, pictures: { logo?: PdfImage | null; items?: (PdfImage | null)[] } = {}) {
   const v = p.version;
   const notes = [
     v.status === "approved" ? "Proposta aprovada."
@@ -80,16 +106,39 @@ export function proposalPdf(p: Proposal) {
     title: `Proposta ${p.quote.number}, versão ${v.version}`,
     intro: `${p.company}. Faturamento: ${p.quote.billed_by}. Válida até ${date(v.valid_until)}. Previsão de entrega: ${date(v.delivery_estimate)}.`,
     sections: [
-      { heading: "Itens", items: p.items.map((i) => `${[i.description, i.variant, i.engraving].filter(Boolean).join(" · ")}: ${i.quantity} × ${brl(i.unit_price_cents)} = ${brl(i.quantity * i.unit_price_cents)}`) },
-      { heading: "Valores", items: [`Frete: ${brl(v.freight_cents)}`, ...(v.discount_cents > 0 ? [`Desconto: ${brl(v.discount_cents)}`] : []), `Total: ${brl(v.total_cents)}`] },
+      { heading: "Itens", items: p.items.map((i, n) => `${[p.codes[n] && `Cód. ${p.codes[n]}`, i.description, i.variant, i.engraving].filter(Boolean).join(" · ")}: ${i.quantity} un. × ${brl(i.unit_price_cents)} = ${brl(i.quantity * i.unit_price_cents)}`) },
+      { heading: "Valores", items: [`Subtotal: ${brl(p.subtotal)}`, `Frete: ${brl(v.freight_cents)}`, ...(v.discount_cents > 0 ? [`Desconto: ${brl(v.discount_cents)}`] : []), `Impostos: ${p.taxes}`, `Total: ${brl(v.total_cents)}`] },
       ...(v.scope ? [{ heading: "Escopo e condições", items: v.scope.split("\n").map((l) => l.trim()).filter(Boolean) }] : []),
     ],
     notes,
-  });
+  }, { logo: pictures.logo, images: [pictures.items ?? []] });
 }
 
-export async function proposalFile(db: SupabaseClient, token: string) {
+const IMAGE_BUDGET = 3_000_000;
+
+export async function proposalFile(db: SupabaseClient, token: string, load: LoadImage = fromStorage(db)) {
   const p = await loadProposal(db, token);
   if (p.state !== "ok") return null;
-  return { name: `proposta-${p.quote.number}-v${p.version.version}.pdf`, bytes: proposalPdf(p) };
+  const seen = new Map<string, Promise<PdfImage | null>>();
+  // Imagem que não abre só some do PDF.
+  const picture = (path: string | null) => {
+    if (!path) return Promise.resolve(null);
+    if (!seen.has(path)) seen.set(path, load(path).then((b) => (b ? pdfImage(b) : null)).catch(() => null));
+    return seen.get(path)!;
+  };
+  const [logo, ...items] = await Promise.all([picture(p.files.logo), ...p.files.images.slice(0, 30).map(picture)]);
+  // A resposta do servidor tem limite de tamanho: logo primeiro, depois os itens; o que não couber fica de fora.
+  const fits = new Map<PdfImage, boolean>();
+  let left = IMAGE_BUDGET;
+  const within = (image: PdfImage | null) => {
+    if (!image) return null;
+    if (!fits.has(image)) {
+      const size = image.data.length + (image.mask?.length ?? 0);
+      fits.set(image, size <= left);
+      if (size <= left) left -= size;
+    }
+    return fits.get(image) ? image : null;
+  };
+  const kept = { logo: within(logo), items: items.map(within) };
+  return { name: `proposta-${p.quote.number}-v${p.version.version}.pdf`, bytes: proposalPdf(p, kept) };
 }

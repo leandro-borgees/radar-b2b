@@ -5,7 +5,8 @@ import { saveOperation } from "./actions";
 import { SiteProfile } from "./site-profile";
 
 const BRAND = [["display_name", "Nome exibido"], ["primary_color", "Cor principal (#RRGGBB)"], ["logo_url", "Endereço do logo (https)"],
-  ["contact_email", "E-mail de contato"], ["contact_phone", "Telefone de contato"], ["website", "Site"]];
+  ["contact_email", "E-mail de contato"], ["contact_phone", "Telefone de contato"], ["website", "Site"],
+  ["tax_note", "Impostos na proposta (texto mostrado ao cliente)"]];
 const RULES = [["quote_days", "Dias para cotação"], ["art_days", "Dias para arte"], ["supply_days", "Dias de insumo"],
   ["personalization_days", "Dias de personalização"], ["shipping_days", "Dias de envio"], ["buffer_days", "Folga em dias"]];
 

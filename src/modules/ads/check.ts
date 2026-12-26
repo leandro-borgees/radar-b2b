@@ -1,7 +1,8 @@
 /** Fiscal do anúncio antes de publicar ou reativar, e conferência do estado na plataforma depois. */
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { sha256 } from "@/lib/crypto";
-import { finding } from "@/modules/quality/rules";
+import { marginOutlook } from "@/modules/kits/margin-outlook";
+import { discountClaims, finding } from "@/modules/quality/rules";
 import { preflightContent, type Reviewer } from "@/modules/quality/preflight";
 import { contentLines, type AdAdapter, type AdContent } from "./adapter";
 import { googleSpecSchema, instagramSpecSchema, type Channel } from "./spec";
@@ -49,8 +50,16 @@ export async function preflightAd(admin: SupabaseClient, ws: string, c: { id: st
     .select("price_tiers,supplier_lead_days,art_days,personalization_days").eq("workspace_id", ws);
   if (error) throw new Error(error.message);
   const rows = (data ?? []) as Prices[];
+  const text = adText(c.channel, c.spec);
+  // Desconto só passa com margem conhecida que o comporte; a origem da promessa continua conferida à parte.
+  const claims = discountClaims(text);
+  const margin = claims.length
+    ? await marginOutlook(admin, ws, { slugs: [...text.matchAll(/\/produto\/([a-z0-9-]+)/g)].map((m) => m[1]) }) : null;
+  // Sem percentual (ou valor em reais), basta haver folga conhecida; o fiscal ainda avisa se a promessa não tem origem.
+  const refused = claims.find((d) => d.free || !margin!.maxDiscountBps || (d.bps ?? 0) > margin!.maxDiscountBps);
   return preflightContent(admin, ws, {
-    channel: "ad", subjectId: c.id, text: adText(c.channel, c.spec), review,
+    channel: "ad", subjectId: c.id, text, review,
+    findings: refused ? [finding("margem", "hard", `${refused.evidence}: ${margin!.label}`)] : [],
     backing: {
       amounts: rows.flatMap((r) => (r.price_tiers ?? []).map((t) => t.unit_price_cents)),
       texts: rows.flatMap((r) => [r.supplier_lead_days, r.art_days, r.personalization_days].filter((d) => d !== null).map((d) => `${d} dias`)),

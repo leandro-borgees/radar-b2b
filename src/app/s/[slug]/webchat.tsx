@@ -1,5 +1,6 @@
 "use client";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { PrivacyNotice } from "./privacy-notice";
 import { readTracking } from "./tracking";
 
 type Msg = { from: "visitor" | "assistant" | "person"; text: string; at: string };
@@ -8,7 +9,7 @@ const WHO = { visitor: "Você", assistant: "Assistente automático", person: "Eq
 const field = "w-full border border-stone-400 bg-white px-2 py-2 text-base";
 
 /** Chat discreto no canto: só abre quando o visitante pede. */
-export function Webchat({ slug, name }: { slug: string; name: string }) {
+export function Webchat({ slug, name, privacyUrl }: { slug: string; name: string; privacyUrl?: string }) {
   const store = `radar-webchat:${slug}`;
   const [open, setOpen] = useState(false);
   const [state, setState] = useState<State | null>(null);
@@ -90,10 +91,11 @@ export function Webchat({ slug, name }: { slug: string; name: string }) {
             <h2 className="font-bold">Atendimento {name}</h2>
             <button type="button" onClick={close} className="min-h-11 px-2 underline">Fechar</button>
           </header>
-          <p className="bg-stone-100 px-3 py-2 text-xs">
+          <PrivacyNotice url={privacyUrl} className="bg-stone-100 px-3 py-2 text-xs">
             Este é um assistente automático, não uma pessoa. O que você escrever é usado só para atender o seu pedido.
+            Guardamos as mensagens e, se você deixar, nome, empresa, telefone ou e-mail para retornar o contato.
             Não envie documentos, senhas ou dados sensíveis.
-          </p>
+          </PrivacyNotice>
           <div role="log" aria-live="polite" className="min-h-24 flex-1 space-y-2 overflow-y-auto px-3 py-2 text-sm">
             {!state?.messages.length && <p>Conte o que você precisa: produto, quantidade e data.</p>}
             {state?.messages.map((m, i) => (

@@ -74,4 +74,5 @@ export const brandSchema = z.object({
   display_name: text(80), primary_color: z.union([z.literal(""), z.string().regex(/^#[0-9a-fA-F]{6}$/, "Cor no formato #RRGGBB.")]),
   logo_url: z.union([z.literal(""), z.url({ protocol: /^https$/, message: "Logo deve ser um endereço https." })]),
   contact_email: z.union([z.literal(""), z.email("E-mail inválido.")]), contact_phone: text(30), website: text(120),
+  tax_note: text(200).default(""),
 });

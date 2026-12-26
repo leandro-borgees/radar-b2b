@@ -20,7 +20,7 @@ import { messageReview } from "@/modules/quality/semantic";
 import { must } from "@/modules/whatsapp/context";
 import { parsePolicy } from "./policy";
 import { activeSkill, holdReason, traced } from "@/modules/skills/active";
-import { askedBefore, qualify, type Ai } from "./rules";
+import { askCounts, askedBefore, qualify, type Ai, type Key } from "./rules";
 import { handOff } from "./handoff";
 import { createQuoteDraft, loadCatalog, loadKnowledge, qualifyLead, SENT } from "./service";
 
@@ -173,12 +173,14 @@ async function answer(db: SupabaseClient, ws: Workspace, conv: Conv, key: string
   const meta = conv.referral;
   const skill = ai ? await activeSkill(db, ws.id, "qualificar-inbound") : null;
   const run = traced(db, ws.id, skill, "attendance", ai);
+  // Aqui todas as respostas anteriores vêm antes da mensagem que está sendo respondida.
   const sent = must(await db.from("messages").select("body").eq("workspace_id", ws.id).eq("conversation_id", conv.id)
-    .eq("direction", "out").in("status", SENT).limit(MAX_MESSAGES)) as { body: string | null }[];
+    .eq("direction", "out").in("status", SENT).order("created_at", { ascending: false }).limit(MAX_MESSAGES)) as { body: string | null }[];
   const q = await qualify({
     today: today(ws.timezone), texts, form: { responsible: meta.name, company: meta.company }, record: {}, operator: {},
     name: meta.name ?? null, catalog, kits, knowledge, guidance: await promptGuidance(db, ws.id, "attendance") + (skill?.guidance ?? ""),
-    asked: askedBefore(sent.map((m) => m.body)),
+    asked: askedBefore(sent.map((m) => m.body)), askCounts: askCounts(sent.map((m) => m.body)),
+    lastAsked: Object.keys(askCounts(sent.slice(0, 1).map((m) => m.body))) as Key[],
   }, run.fn);
   // Skill em SUGESTÃO ou APROVAÇÃO: a resposta espera uma pessoa.
   const held = await holdReason(db, ws.id, run.used());

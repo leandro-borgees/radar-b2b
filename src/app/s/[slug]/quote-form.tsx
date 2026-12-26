@@ -2,6 +2,7 @@
 import { useRef, useState } from "react";
 import { createClient } from "@supabase/supabase-js";
 import type { CustomField, Variant } from "@/modules/site/form";
+import { PrivacyNotice } from "./privacy-notice";
 import { readTracking } from "./tracking";
 
 const input = "w-full border-2 border-stone-900 bg-white px-3 py-3 text-base";
@@ -10,6 +11,7 @@ function L({ label, children }: { label: string; children: React.ReactNode }) {
 }
 
 export function QuoteForm(props: {
+  privacyUrl?: string;
   slug: string; idempotencyKey: string; product?: string; page?: string; variants?: Variant[]; fields?: CustomField[]; minQuantity?: number;
   variant?: string; versionId?: string; preview?: boolean;
 }) {
@@ -128,9 +130,9 @@ export function QuoteForm(props: {
       </label>
       <L label="CPF ou CNPJ (opcional)"><input className={input} name="document" inputMode="numeric" /></L>
       <L label="Anexo (opcional, PNG/JPG/WEBP/PDF até 8 MB)"><input className={input} name="attachment" type="file" accept="image/png,image/jpeg,image/webp,application/pdf" /></L>
-      <p className="text-sm text-stone-600 sm:col-span-2">
+      <PrivacyNotice url={props.privacyUrl} className="text-sm text-stone-600 sm:col-span-2">
         Seus dados são usados para responder este pedido e preparar o orçamento, junto com a origem da visita. Para pedir acesso, correção ou exclusão, fale com a empresa pelo mesmo canal.
-      </p>
+      </PrivacyNotice>
       {error && <p role="alert" className="bg-red-100 p-3 text-red-900 sm:col-span-2">{error}</p>}
       <button disabled={sending || props.preview} className="bg-[var(--brand)] px-4 py-4 text-lg font-bold text-white disabled:opacity-60 sm:col-span-2">{sending ? "Enviando..." : "Enviar pedido"}</button>
     </form>

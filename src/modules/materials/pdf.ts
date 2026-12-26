@@ -2,6 +2,7 @@
  * PDF mínimo (A4, Helvetica, WinAnsi), sem dependência. Puro: o mesmo conteúdo gera os mesmos bytes.
  * Com marcação estrutural básica; a versão em HTML segue como alternativa.
  */
+import type { PdfImage } from "@/modules/sales/pdf-image";
 import type { MaterialContent } from "./templates";
 
 const W = 595, H = 842, MARGIN = 56;
@@ -52,7 +53,9 @@ const URL_RE = /https:\/\/[^\s<>"']*[^\s<>"'.,;:!?)\]]/g;
  * sem pretender conformidade PDF/UA. `links` torna clicáveis os endereços https do texto.
  */
 export function renderPdf(doc: Partial<MaterialContent> & Pick<MaterialContent, "title" | "intro" | "sections" | "notes">,
-  options: { links?: boolean } = {}): Uint8Array {
+  options: { links?: boolean; logo?: PdfImage | null; images?: (PdfImage | null | undefined)[][] } = {}): Uint8Array {
+  // Imagens (decorativas) usadas, na ordem em que viram objetos do arquivo.
+  const used: PdfImage[] = [];
   const pages: string[] = [], blocks: Block[] = [], links: Link[] = [];
   let ops = "", y = H - MARGIN, mcid = 0;
   const flush = () => { if (ops) pages.push(ops); ops = ""; y = H - MARGIN; mcid = 0; };
@@ -85,13 +88,31 @@ export function renderPdf(doc: Partial<MaterialContent> & Pick<MaterialContent, 
     });
     y -= gap;
   };
+  const draw = (image: PdfImage, x: number, maxW: number, maxH: number) => {
+    const turned = (image.turn ?? 1) >= 5;
+    const iw = turned ? image.height : image.width, ih = turned ? image.width : image.height;
+    const scale = Math.min(maxW / iw, maxH / ih), w = iw * scale, h = ih * scale;
+    if (y - h - 24 < MARGIN) flush();
+    y -= h;
+    if (!used.includes(image)) used.push(image);
+    // Fotos de celular guardam a rotação no EXIF: a matriz desfaz (1, 3, 6 e 8).
+    const m = image.turn === 3 ? [-w, 0, 0, -h, x + w, y + h] : image.turn === 6 ? [0, -h, w, 0, x, y + h]
+      : image.turn === 8 ? [0, h, -w, 0, x + w, y] : [w, 0, 0, h, x, y];
+    ops += `/Artifact BMC q ${m.map((v) => v.toFixed(2)).join(" ")} cm /Im${used.indexOf(image)} Do Q EMC\n`;
+    y -= 4;
+  };
+  if (options.logo) draw(options.logo, MARGIN, 180, 48);
   write(doc.title, 22, "H1", true, 0, 10);
   write(doc.intro, 11, "P", false, 0, 10);
-  for (const section of doc.sections) {
+  for (const [at, section] of doc.sections.entries()) {
     if (y < MARGIN + 60) flush(); // título não fica sozinho no fim da página
     write(section.heading, 14, "H2", true, 0, 6);
     if (section.text) write(section.text, 11, "P", false, 0, 6);
-    for (const item of section.items) write(item, 11, "LI", false, 14, 3);
+    section.items.forEach((item, n) => {
+      const image = options.images?.[at]?.[n];
+      if (image) draw(image, MARGIN + 14, 64, 64);
+      write(item, 11, "LI", false, 14, 3);
+    });
     y -= 8;
   }
   for (const note of doc.notes) write(note, 9, "P", false, 0, 3);
@@ -138,6 +159,13 @@ export function renderPdf(doc: Partial<MaterialContent> & Pick<MaterialContent, 
     ...linkOwners.map((id, i) => `${pages.length + i} ${id} 0 R`),
   ].join(" ");
 
+  // Objetos de imagem vêm depois da estrutura; a máscara de transparência logo após a sua imagem.
+  const imageIds: number[] = [];
+  let nextId = parentTreeId + 1 + elements.length;
+  for (const image of used) { imageIds.push(nextId); nextId += image.mask ? 2 : 1; }
+  const xobjects = used.length ? ` /XObject << ${imageIds.map((id, i) => `/Im${i} ${id} 0 R`).join(" ")} >>` : "";
+  const stream = (dict: string, data: Buffer) => `<< /Type /XObject /Subtype /Image ${dict} /Length ${data.length} >>\nstream\n${data.toString("latin1")}\nendstream`;
+
   const objects = [
     `<< /Type /Catalog /Pages 2 0 R /Lang (pt-BR) /ViewerPreferences << /DisplayDocTitle true >> /MarkInfo << /Marked true >> /StructTreeRoot ${rootId} 0 R >>`,
     `<< /Type /Pages /Kids [${kids}] /Count ${pages.length} >>`,
@@ -147,7 +175,7 @@ export function renderPdf(doc: Partial<MaterialContent> & Pick<MaterialContent, 
       const stream = `${body}/Artifact BMC\nBT /F1 8 Tf ${W - MARGIN - 40} 30 Td (${i + 1}/${pages.length}) Tj ET\nEMC\n`;
       const annots = links.flatMap((l, n) => (l.page === i ? [`${linkId(n)} 0 R`] : []));
       return [
-        `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${W} ${H}] /Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> /Contents ${pageId(i) + 1} 0 R /StructParents ${i}${annots.length ? ` /Tabs /S /Annots [${annots.join(" ")}]` : ""} >>`,
+        `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${W} ${H}] /Resources << /Font << /F1 3 0 R /F2 4 0 R >>${xobjects} >> /Contents ${pageId(i) + 1} 0 R /StructParents ${i}${annots.length ? ` /Tabs /S /Annots [${annots.join(" ")}]` : ""} >>`,
         `<< /Length ${stream.length} >>\nstream\n${stream}endstream`,
       ];
     }),
@@ -159,6 +187,13 @@ export function renderPdf(doc: Partial<MaterialContent> & Pick<MaterialContent, 
     `<< /Type /StructElem /S /Document /P ${rootId} 0 R /K [${top.map((id) => `${id} 0 R`).join(" ")}] >>`,
     `<< /Nums [${nums}] >>`,
     ...elements,
+    ...used.flatMap((image, i) => {
+      const size = `/Width ${image.width} /Height ${image.height}`;
+      return [
+        stream(`${size} ${image.dict}${image.mask ? ` /SMask ${imageIds[i] + 1} 0 R` : ""}`, image.data),
+        ...(image.mask ? [stream(`${size} /ColorSpace /DeviceGray /BitsPerComponent 8 /Filter /FlateDecode`, image.mask)] : []),
+      ];
+    }),
   ];
   // Cada caractere é um byte (latin1), então o comprimento da string é o deslocamento.
   let out = "%PDF-1.7\n%\xe2\xe3\xcf\xd3\n";

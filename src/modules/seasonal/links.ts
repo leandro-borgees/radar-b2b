@@ -6,6 +6,7 @@
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { initialSpec } from "@/modules/ads/form";
+import { marginOutlook } from "@/modules/kits/margin-outlook";
 import { pauseCampaigns, type PauseOptions } from "@/modules/ads/emergency-pause";
 import { specHash } from "@/modules/ads/spec";
 import { stopEnrollments } from "@/modules/cadence/service";
@@ -24,7 +25,7 @@ export const LINKS_UNAVAILABLE = "Aplique a migração 0047 para preparar rascun
 export type AdPauser = PauseOptions & { owner: SupabaseClient; userId: string };
 export type LinkedPlan = {
   id: string; calendar_event_id: string | null; event_name: string; edition: number; windows: Windows;
-  budget_cents: number | null; landing_slug: string | null;
+  budget_cents: number | null; landing_slug: string | null; category_id?: string | null;
 };
 export type Link = {
   id: string; plan_id: string; kind: "campaign" | "brief" | "material" | "publication" | "landing"; key: string; ref_id: string | null;
@@ -110,16 +111,20 @@ export async function prepareDrafts(db: SupabaseClient, ws: string, plan: Linked
   };
 
   await attempt("Anúncio", async () => {
+    const margin = await marginOutlook(db, ws, { categoryId: plan.category_id });
     const days = Math.max(1, plan.windows.campaign);
     const daily = Math.floor(Number(plan.budget_cents ?? 0) / days);
     if (daily <= 0) return links.some((l) => l.kind === "campaign") ? null
       : "Anúncio não preparado: a campanha não tem orçamento informado.";
+    if (margin.blocked && !links.some((l) => l.kind === "campaign")) {
+      return `Anúncio não preparado: ${margin.label}. Revise preço ou custo antes de investir verba.`;
+    }
     const made = await once(db, ws, plan.id, "campaign", links, async () => {
       const row = { channel: "google_search" as const, name: title, connection_id: null, daily_budget_cents: daily, spec: initialSpec("google_search") };
       return (must(await db.from("campaigns").insert({ ...row, workspace_id: ws, spec_hash: specHash(row) })
         .select("id").single()) as { id: string }).id;
     });
-    return made ? `Anúncio em rascunho: ${brl(daily)} por dia (${brl(Number(plan.budget_cents))} em ${days} dias).` : null;
+    return made ? `Anúncio em rascunho: ${brl(daily)} por dia (${brl(Number(plan.budget_cents))} em ${days} dias). ${margin.maxDiscountBps === null ? `Atenção, ${margin.label}: não prometa desconto.` : ""}`.trim() : null;
   });
 
   await attempt("Peças", async () => {

@@ -72,7 +72,7 @@ export async function saveFields(f: FormData) {
     if (operator.quantity && !/^[1-9]\d{0,8}$/.test(operator.quantity)) throw new Error("Quantidade: use só números.");
     if (operator.budget && !(Number(operator.budget) > 0)) throw new Error("Orçamento: informe o valor em reais, só números.");
     // Sem IA: a correção do operador não gasta orçamento de modelo.
-    const q = await qualifyLead(supabase, workspace.id, id, { timezone: workspace.timezone, rules: workspace.commercial_rules, operator });
+    const q = await qualifyLead(supabase, workspace.id, id, { timezone: workspace.timezone, rules: workspace.commercial_rules, operator, audit: adminClient() });
     if (!q) throw new Error("Lead não encontrado.");
     for (const [column, value] of [["quantity", Number(operator.quantity) || null], ["occasion", operator.occasion ?? null]] as const) {
       if (!value) continue;
@@ -128,7 +128,7 @@ export async function openLead(f: FormData) {
     id = text(f, "type") === "request"
       ? await openFromRequest(supabase, workspace.id, text(f, "id"))
       : await openFromConversation(supabase, workspace.id, text(f, "id"));
-    await qualifyLead(supabase, workspace.id, id, { timezone: workspace.timezone });
+    await qualifyLead(supabase, workspace.id, id, { timezone: workspace.timezone, audit: adminClient() });
   } catch (e) {
     return fail("/atendimento", message(e));
   }

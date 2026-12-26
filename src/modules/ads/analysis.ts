@@ -1,6 +1,7 @@
 /** Carrega métricas, termos e leads e grava as recomendações. */
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { today } from "@/lib/format";
+import { marginOutlook } from "@/modules/kits/margin-outlook";
 import { fetchAll } from "@/modules/reports/fetch";
 import { loadExclusions } from "@/modules/reports/sales";
 import { fillCampaigns } from "./account";
@@ -36,12 +37,18 @@ export async function analyze(db: SupabaseClient, workspaceId: string, timeZone:
   const list = recommend({ metrics, terms, leads, names, gaps }).filter((r) => r.kind !== "landing_page");
   const pieces = await table("creative_assets", "id").in("kind", ["ad_text", "post", "banner"]).in("status", ["approved", "exported"]).limit(1);
   if (pieces.error) throw new Error(pieces.error.message);
+  // Etapas depois do clique (CRM até o pedido), lidas antes: verba só se propõe olhando a margem.
+  const funnel = await loadFunnel(db, workspaceId, "owner", { from: since, to: today(timeZone, now) }, timeZone, "first", now);
+  const outlook = await marginOutlook(db, workspaceId);
   list.push(...propose({
+    margin: {
+      label: outlook.label, blocked: outlook.blocked,
+      losing: new Set(funnel.rows.filter((r) => r.diagnoses.some((d) => d.kind === "margin")).map((r) => r.campaign)),
+    },
     metrics, terms, leads, gaps, hasPiece: !!pieces.data?.length,
     campaigns: campaigns.flatMap((c) => (c.external_id ? [{ ...c, external_id: c.external_id }] : [])),
   }));
-  // Etapas depois do clique (CRM até o pedido). Entram na mesma lista: o que fica de fora é removido ao salvar.
-  const funnel = await loadFunnel(db, workspaceId, "owner", { from: since, to: today(timeZone, now) }, timeZone, "first", now);
+  // Os diagnósticos do funil entram na mesma lista: o que fica de fora é removido ao salvar.
   for (const row of funnel.rows) {
     for (const d of row.diagnoses) {
       // Amostra e falta de rastreamento já saem das regras de mídia acima.

@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import { cookies, headers } from "next/headers";
 import { notFound, permanentRedirect, redirect } from "next/navigation";
 import { appUrl } from "@/lib/env";
-import { catalogUrl, getSite, publishedProducts } from "@/modules/site/data";
+import { catalogUrl, getSite, privacyUrl, publishedProducts } from "@/modules/site/data";
 import { liveLanding, redirectFor } from "@/modules/site/landing";
 import { TRACKING_KEYS } from "@/modules/site/origin";
 import { today } from "@/lib/format";
@@ -46,13 +46,13 @@ export async function generateMetadata(props: Props): Promise<Metadata> {
 }
 
 export default async function CampaignPage(props: Props) {
-  const { slug, live, ws, base } = await load(props);
+  const { slug, live, ws, base, brand } = await load(props);
   // Sem categoria a página não mostra vitrine: nada de produto que não foi escolhido.
   const products = live.content.category_id ? await publishedProducts(ws.id, live.content.category_id) : [];
   return (
     <>
       <LandingView today={today(ws.timezone)} content={live.content} products={products} base={base} slug={slug} page={live.page.slug} formKey={randomUUID()}
-        variant={live.experiment ? live.variant : undefined} versionId={live.versionId || undefined} />
+        variant={live.experiment ? live.variant : undefined} versionId={live.versionId || undefined} privacyUrl={privacyUrl(brand.privacy_url)} />
       <ViewBeacon slug={slug} page={live.page.slug} />
     </>
   );

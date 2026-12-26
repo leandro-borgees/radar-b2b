@@ -8,6 +8,7 @@ import { today } from "@/lib/format";
 import { zonedToIso } from "@/modules/crm/util";
 import { must } from "@/modules/whatsapp/context";
 import { startSequence } from "@/modules/whatsapp/sequences";
+import { stopEnrollments } from "@/modules/cadence/service";
 import { linkCheck } from "./proposal-check";
 
 const noColumn = (e: { code?: string } | null) => !!e && ["42703", "PGRST204"].includes(e.code ?? "");
@@ -55,6 +56,13 @@ export async function followProposal(admin: SupabaseClient, ws: string, o: {
   const key = `proposal:${o.quoteId}:${o.versionId}`;
   const open = must(await admin.from("sequences").select("id,dedupe_key").eq("workspace_id", ws)
     .eq("opportunity_id", o.opportunityId).in("status", ["active", "paused"])) as { id: string; dedupe_key: string }[];
+  // Proposta enviada por e-mail já está numa cadência: não abre um segundo acompanhamento.
+  const mailed = must(await admin.from("cadence_enrollments").select("id,dedupe_key").eq("workspace_id", ws)
+    .eq("opportunity_id", o.opportunityId).in("status", ["active", "paused"])) as { id: string; dedupe_key: string }[];
+  if (mailed.some((e) => e.dedupe_key === key)) return;
+  for (const e of mailed.filter((e) => e.dedupe_key.startsWith(`proposal:${o.quoteId}:`))) {
+    await stopEnrollments(admin, ws, { id: e.id }, "Nova versão da proposta");
+  }
   // Sequência antiga, sem versão na chave, continua valendo: não abre uma segunda.
   if (open.some((s) => s.dedupe_key === `proposal:${o.quoteId}`)) return;
   for (const s of open.filter((s) => s.dedupe_key.startsWith(`proposal:${o.quoteId}:`) && s.dedupe_key !== key)) {
@@ -84,7 +92,7 @@ export async function followUpStop(db: SupabaseClient, ws: string, o: {
     { created_at: string | Date }[])[0];
   if (!live) return "Link da proposta expirado ou revogado";
   // Escreveu depois de receber o link: a conversa segue, o acompanhamento não.
-  const replied = must(await db.from("conversations").select("id").eq("workspace_id", ws).eq("contact_id", o.contactId)
-    .gt("last_inbound_at", new Date(live.created_at).toISOString()).limit(1)) as unknown[];
+  const replied = o.contactId ? must(await db.from("conversations").select("id").eq("workspace_id", ws).eq("contact_id", o.contactId)
+    .gt("last_inbound_at", new Date(live.created_at).toISOString()).limit(1)) as unknown[] : [];
   return replied.length ? "Contato respondeu" : null;
 }

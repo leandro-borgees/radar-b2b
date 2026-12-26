@@ -5,7 +5,7 @@ import { pageNumber, searchTerm } from "@/modules/crm/util";
 import { CATEGORIES, CATEGORY_KEYS, PURGE_KIND, purgePolicy, type PurgeContent } from "@/modules/privacy/retention";
 import { retentionCandidates, retentionMonths } from "@/modules/privacy/service";
 import { Back } from "../back";
-import { approveExpiry, previewExpiry, savePurgePolicy, saveRetention } from "./actions";
+import { approveExpiry, previewExpiry, saveAdsConsent, savePurgePolicy, saveRetention } from "./actions";
 
 export default async function Page({ searchParams }: { searchParams: Promise<Record<string, string | undefined>> }) {
   const { supabase, workspace } = await requireContext(["owner"]);
@@ -52,6 +52,15 @@ export default async function Page({ searchParams }: { searchParams: Promise<Rec
             ))}</ul>
           ))}
           {review && <Pagination page={page} hasNext={review.hasNext} base="/configuracoes/privacidade" />}
+        </Card>
+        <Card title="Conversões enviadas a anúncios">
+          <p className="mb-3 text-sm text-stone-600">Contato descadastrado ou na lista de supressão nunca é informado à plataforma de anúncios.</p>
+          <form action={saveAdsConsent} className="space-y-2">
+            <label className="flex gap-2 text-sm"><input type="checkbox" name="required"
+              defaultChecked={(settings.data?.channels as { privacy?: { ads_require_marketing?: boolean } } | null)?.privacy?.ads_require_marketing === true} />
+              Só enviar quando o contato tiver &quot;Marketing autorizado&quot; registrado</label>
+            <button className={buttonCls}>Salvar</button>
+          </form>
         </Card>
         <Card title="Expurgo de registros">
           <p className="mb-3 text-sm text-stone-600">Desligado por padrão. Com um prazo definido, você gera uma prévia, confere e aprova: só então

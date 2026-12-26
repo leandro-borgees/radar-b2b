@@ -228,6 +228,8 @@ export function qualitySummary(q: { note: string; findings?: Finding[] }) {
 }
 
 export type Content = {
+  /** Achados conferidos por quem chama (ex.: margem). */
+  findings?: Finding[];
   channel: ContentChannel; subjectId: string; text: string; backing?: Backing; review?: Reviewer; now?: Date;
 };
 /**
@@ -238,7 +240,7 @@ export async function preflightContent(db: SupabaseClient, ws: string, c: Conten
   const now = c.now ?? new Date();
   const base = await backingFor(db, ws, { channel: "email", origin: "human", subjectId: "", to: "", text: "" }, now);
   const backing = { amounts: [...base.amounts, ...c.backing?.amounts ?? []], texts: [...base.texts, ...c.backing?.texts ?? []] };
-  const findings = checkContent(c.text, { origin: "human", backing, trustedHosts: appHosts() });
+  const findings = [...checkContent(c.text, { origin: "human", backing, trustedHosts: appHosts() }), ...c.findings ?? []];
   let note = "";
   if (c.review && !findings.some((f) => f.severity === "hard")) {
     const review = await c.review(c.text).catch((): Review => ({ status: "indisponivel", issues: [] }));

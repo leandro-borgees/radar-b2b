@@ -1,12 +1,12 @@
 /* eslint-disable @next/next/no-img-element */
 import { randomUUID } from "node:crypto";
 import { notFound } from "next/navigation";
-import { catalogUrl, getSite, publishedProduct } from "@/modules/site/data";
+import { privacyUrl, catalogUrl, getSite, publishedProduct } from "@/modules/site/data";
 import { QuoteForm } from "../../quote-form";
 
 export default async function ProductPage({ params }: { params: Promise<{ slug: string; product: string }> }) {
   const { slug, product } = await params;
-  const { ws } = await getSite(slug);
+  const { ws, brand } = await getSite(slug);
   const p = await publishedProduct(ws.id, product);
   if (!p) notFound();
   const facts: [string, string | null][] = [
@@ -30,7 +30,7 @@ export default async function ProductPage({ params }: { params: Promise<{ slug: 
       </div>
       <section id="cotar" className="md:col-span-2">
         <h2 className="mb-4 text-2xl font-black">Cotar este modelo</h2>
-        <QuoteForm slug={slug} idempotencyKey={randomUUID()} product={p.slug} variants={p.variants} fields={p.custom_fields} minQuantity={p.min_quantity} />
+        <QuoteForm slug={slug} idempotencyKey={randomUUID()} product={p.slug} variants={p.variants} fields={p.custom_fields} minQuantity={p.min_quantity} privacyUrl={privacyUrl(brand.privacy_url)} />
       </section>
     </article>
   );
