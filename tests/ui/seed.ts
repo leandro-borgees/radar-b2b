@@ -4,7 +4,7 @@ import { createHash } from "node:crypto";
 import { DEFAULT_STAGES } from "../../src/modules/crm/types";
 import { USER } from "./fake-supabase";
 
-export const TOKENS = { proposal: "token-ficticio-proposta-0000000000", art: "token-ficticio-arte-0000000000000", invite: "token-ficticio-convite-000000000000" };
+export const TOKENS = { proposal: "token-ficticio-proposta-00000000", art: "token-ficticio-arte-000000000000", invite: "token-ficticio-convite-000000000000" };
 const sha = (v: string) => createHash("sha256").update(v).digest("hex");
 const day = (offset = 0) => new Date(Date.now() + offset * 86_400_000).toISOString().slice(0, 10);
 const at = (offset = 0) => new Date(Date.now() + offset * 86_400_000).toISOString();

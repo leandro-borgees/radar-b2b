@@ -1,7 +1,9 @@
 /**
  * Abre todas as telas do app (build de produção) contra o Supabase falso, num Chrome já instalado
- * dirigido por DevTools Protocol, em desktop e 375px. Uso (depois de `npm run build`):
+ * dirigido por DevTools Protocol, em desktop e 375px. Sai com código 1 em regressão crítica
+ * (lista em EXCEPTIONS o que é esperado). Uso (depois de `npm run build`):
  *   bash -c ". tests/ui/env.sh && npx tsx tests/ui/crawl.ts [pasta-das-capturas]"
+ * Verificação completa (build, telas, acessibilidade e formulários): npm run test:ui
  */
 import { spawn } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
@@ -17,6 +19,15 @@ const CHROME = [process.env.CHROME_PATH, "C:/Program Files/Google/Chrome/Applica
   "C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe", "/usr/bin/google-chrome"].find((p) => p && existsSync(p));
 const SHOTS = process.argv[2];
 const SHOOT = new Set(["/inicio", "/hoje", "/funil", "/funil/{opp}", "/empresas", "/cotacoes/{quote}", "/whatsapp/{conv}", "/comando", "/p/{token}", "/s/ficticia-cheia"]);
+/** O que aparece e não é regressão: cada exceção diz em que fase vale e por quê. */
+const EXCEPTIONS: { phase: RegExp; problem: RegExp; why: string }[] = [
+  { phase: /^inexistente$/, problem: /^(status 404|página não encontrada|HTTP 404 )/,
+    why: "a fase abre ids que não existem: 404 é o resultado esperado" },
+  { phase: /^inexistente$/, problem: /^400 GET 22P02:/,
+    why: "id que não é UUID: o banco recusa e a tela mostra 'não encontrada' (o status continua conferido)" },
+  { phase: /./, problem: /^(console\.warning|não estabilizou)/,
+    why: "aviso ou rede lenta na máquina do CI: fica no relatório, não reprova" },
+];
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 /* eslint-disable @typescript-eslint/no-explicit-any -- mensagens do DevTools Protocol */
 const need = (name: string) => { if (process.env[name] === undefined) throw new Error("carregue tests/ui/env.sh antes"); };
@@ -35,8 +46,12 @@ async function main() {
   const profile = mkdtempSync(join(tmpdir(), "radar-ui-"));
   const chrome = spawn(CHROME, ["--headless=new", "--remote-debugging-port=9333", `--user-data-dir=${profile}`, "--no-first-run",
     "--disable-background-networking", "--disable-component-update", "--disable-sync",
+    // O runner do CI não permite a sandbox do Chrome; ele só abre o app local com dados fictícios.
+    ...(process.env.CI ? ["--no-sandbox"] : []),
     "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE localhost, EXCLUDE 127.0.0.1", "about:blank"], { stdio: "ignore" });
   const report = { push: (line: string) => console.log(line) };
+  const failures: string[] = [];
+  const fail = (line: string) => { failures.push(line); report.push(`FALHA ${line}`); };
   try {
     for (let i = 0; !serverLog.includes("Ready"); i++) { if (i > 100) throw new Error("app não subiu: " + serverLog); await sleep(200); }
     let target: { webSocketDebuggerUrl: string } | undefined;
@@ -110,7 +125,7 @@ async function main() {
       "/", "/operacoes", "/inicio", "/hoje", "/agentes", `/agentes/{task}`, "/anuncios", "/anuncios/autorizacoes", "/anuncios/conexoes", "/anuncios/metricas",
       "/anuncios/recomendacoes", "/anuncios/{campaign}", "/artes", "/artes/{quote}", "/assistente", "/atendimento", "/atendimento/conhecimento", "/atendimento/{opp}",
       "/cadencias", "/calendario", "/carteira", "/catalogo", "/catalogo/pendencias", "/catalogo/{product}", "/comando", "/comando/aprovacoes", "/concorrencia",
-      "/configuracoes", "/configuracoes/auditoria", "/configuracoes/carteira", "/configuracoes/conexoes", "/configuracoes/equipe", "/configuracoes/etapas",
+      "/configuracoes", "/configuracoes/auditoria", "/configuracoes/carteira", "/configuracoes/conexoes", "/configuracoes/provedores", "/configuracoes/equipe", "/configuracoes/etapas",
       "/configuracoes/operacao", "/configuracoes/radar", "/configuracoes/tarefas", "/cotacoes", "/cotacoes/financeiro", "/cotacoes/gerar", "/cotacoes/pedido/{request}",
       "/cotacoes/{quote}", "/empresas", "/empresas/contatos", "/empresas/contatos/{contact}", "/empresas/localizar", "/empresas/qualidade", "/empresas/{company}",
       "/estudio", "/estudio/briefing/{brief}", "/estudio/{asset}", "/funil", "/funil/triagem", "/funil/{opp}", "/kits", "/licitacoes", "/licitacoes/{tender}",
@@ -138,7 +153,7 @@ async function main() {
       const logFrom = serverLog.length, errFrom = fake.errors.length;
       await go(url);
       opened++;
-      const info = await js<{ path: string; title: string; error: boolean; wide: number; offenders: string[]; clipped: string[]; links: string[] }>(`(() => {
+      const info = await js<{ path: string; title: string; error: boolean; missing: boolean; wide: number; offenders: string[]; clipped: string[]; links: string[] }>(`(() => {
         const vw = document.documentElement.clientWidth;
         const scrolls = (e) => { for (let p = e.parentElement; p && p !== document.body; p = p.parentElement) if (/(auto|scroll|hidden|clip)/.test(getComputedStyle(p).overflowX)) return true; return false; };
         const name = (e) => e.tagName.toLowerCase() + '.' + String(e.className).split(' ').slice(0,4).join('.') + ' "' + (e.textContent||'').trim().slice(0,40) + '"';
@@ -147,7 +162,8 @@ async function main() {
         const clipped = all.filter((e) => { const s = getComputedStyle(e); return !/^(INPUT|SELECT|TEXTAREA)$/.test(e.tagName) && /(hidden|clip)/.test(s.overflowX) && e.scrollWidth > e.clientWidth + 2 && e.clientWidth > 2 && s.textOverflow !== 'ellipsis'; });
         const text = document.body.innerText;
         return { path: location.pathname, title: (document.querySelector('h1')?.textContent || text.slice(0, 60)).trim(),
-          error: /Não foi possível carregar|Application error|Internal Server Error|Algo deu errado|This page could not be found/.test(text),
+          error: /Não foi possível carregar|Application error|Internal Server Error|Algo deu errado/.test(text),
+          missing: /This page could not be found/.test(text),
           wide: document.documentElement.scrollWidth - vw, offenders: out.slice(0, 4).map(name), clipped: clipped.slice(0, 3).map(name),
           links: [...document.querySelectorAll('a[href^="/"]')].map((a) => a.getAttribute('href')) };
       })()`);
@@ -155,13 +171,15 @@ async function main() {
       const server = serverLog.slice(logFrom).trim();
       const db = fake.errors.slice(errFrom).map((e) => `${e.status} ${e.method} ${e.message} <= ${e.path.slice(0, 200)}`);
       const problems = [
-        docStatus >= 400 ? `status ${docStatus}` : "", info.error ? "tela de erro/404" : "",
+        docStatus >= 400 ? `status ${docStatus}` : "", info.error ? "tela de erro" : "", info.missing ? "página não encontrada" : "",
         info.wide > 1 ? `rolagem horizontal +${info.wide}px: ${info.offenders.join("; ")}` : "",
         info.clipped.length ? `cortado: ${info.clipped.join("; ")}` : "",
         ...events.filter((e) => !e.includes(":54321/favicon.ico")), ...db, server ? `servidor: ${server.slice(0, 600)}` : "",
       ].filter(Boolean);
       const moved = info.path !== url.split("?")[0] ? ` -> ${info.path}` : "";
       report.push(`${phase} ${mobile ? "375" : "1280"} ${label}${moved} [${info.title.slice(0, 40)}]${problems.length ? "\n    " + problems.join("\n    ") : ""}`);
+      const critical = problems.filter((p) => !EXCEPTIONS.some((e) => e.phase.test(phase) && e.problem.test(p)));
+      if (critical.length) failures.push(`${phase} ${mobile ? "375" : "1280"} ${label}: ${critical.join(" | ").slice(0, 600)}`);
       if (SHOTS && phase === "cheia" && SHOOT.has(label)) {
         mkdirSync(SHOTS, { recursive: true });
         const shot = await cdp("Page.captureScreenshot", { format: "jpeg", quality: 60 });
@@ -190,9 +208,9 @@ async function main() {
       }
     }
 
-    // UI_SCRIPT=caminho: roteiro extra (envio de formulários) com o navegador já logado.
-    if (process.env.UI_SCRIPT) {
-      await (await import(pathToFileURL(process.env.UI_SCRIPT).href)).default({ fake, go, js, size, settle, events, report, cdp, APP, serverLog: () => serverLog, status: () => docStatus, arm: () => { loaded = false; events.length = 0; } });
+    // UI_SCRIPT=a.ts,b.ts: roteiros extras, em ordem, com o navegador já logado.
+    for (const script of process.env.UI_SCRIPT?.split(",") ?? []) {
+      await (await import(pathToFileURL(script).href)).default({ fake, go, js, size, settle, events, report, fail, cdp, APP, serverLog: () => serverLog, status: () => docStatus, arm: () => { loaded = false; events.length = 0; } });
     }
     if (only) return;
 
@@ -214,13 +232,16 @@ async function main() {
       const res = await fetch(APP + path, { headers: { cookie }, redirect: "manual" });
       await res.arrayBuffer();
       const extra = [...fake.errors.slice(errFrom).map((e) => e.message), serverLog.slice(logFrom).trim().slice(0, 500)].filter(Boolean);
+      if (res.status >= 500) failures.push(`rota ${res.status} ${path}`);
       report.push(`rota ${res.status} ${path} ${res.headers.get("location") ?? res.headers.get("content-type") ?? ""}${extra.length ? "\n    " + extra.join("\n    ") : ""}`);
     }
     report.push(`aberturas de tela: ${opened}`);
   } finally {
+    report.push(failures.length ? `\nREPROVADO: ${failures.length} regressão(ões)\n- ${failures.join("\n- ")}` : "\nAPROVADO: nenhuma regressão crítica");
+    if (failures.length) process.exitCode = 1;
     chrome.kill(); app.kill(); fake.server.close();
     await sleep(1000);
     rmSync(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 500 });
   }
 }
-main().then(() => process.exit(0), (e) => { console.error(e); process.exit(1); });
+main().then(() => process.exit(process.exitCode ?? 0), (e) => { console.error(e); process.exit(1); });

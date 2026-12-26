@@ -29,3 +29,23 @@ jobs:
       - run: npm run typecheck
       - run: npm test
       - run: npm run build
+
+  # Navegador sobre o Supabase FALSO (tests/ui): telas, acessibilidade e formulários. Não é homologação.
+  navegador:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      # O ambiente fictício vem de tests/ui/env.sh; as variáveis NEXT_PUBLIC entram no build.
+      - run: set -o pipefail; npm run test:ui 2>&1 | tee relatorio-ui.txt
+        shell: bash
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: relatorio-ui
+          path: relatorio-ui.txt

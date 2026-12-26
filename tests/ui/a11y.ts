@@ -12,7 +12,7 @@ const ROUTES = [
   "/anuncios/recomendacoes", "/anuncios/{campaign}", "/artes", "/artes/{quote}", "/assistente", "/atendimento", "/atendimento/conhecimento",
   "/atendimento/webchat", "/atendimento/{opp}", "/cadencias", "/calendario", "/carteira", "/catalogo", "/catalogo/pendencias", "/catalogo/{product}",
   "/comando", "/comando/aprovacoes", "/concorrencia", "/concorrencia/coleta", "/configuracoes", "/configuracoes/auditoria", "/configuracoes/carteira",
-  "/configuracoes/conexoes", "/configuracoes/equipe", "/configuracoes/etapas", "/configuracoes/operacao", "/configuracoes/radar", "/configuracoes/tarefas",
+  "/configuracoes/conexoes", "/configuracoes/provedores", "/configuracoes/equipe", "/configuracoes/etapas", "/configuracoes/operacao", "/configuracoes/radar", "/configuracoes/tarefas",
   "/configuracoes/email", "/configuracoes/saude", "/configuracoes/privacidade", "/configuracoes/privacidade/{contact}", "/cotacoes",
   "/cotacoes/financeiro", "/cotacoes/gerar", "/cotacoes/pedido/{request}", "/cotacoes/{quote}", "/empresas", "/empresas/contatos",
   "/empresas/contatos/{contact}", "/empresas/localizar", "/empresas/qualidade", "/empresas/{company}", "/estudio", "/estudio/briefing/{brief}",
@@ -30,7 +30,7 @@ const CHAIN = new Set(["/sinais", "/radar/eventos/{event}", "/empresas/{company}
   "/cotacoes/{quote}", "/producao/{order}", "/whatsapp/{conv}", "/artes/{quote}"]);
 
 /* eslint-disable @typescript-eslint/no-explicit-any -- contexto do crawl */
-export default async function audit({ fake, go, js, size, cdp, report, APP }: any) {
+export default async function audit({ fake, go, js, size, cdp, report, fail, APP }: any) {
   const axe = readFileSync("node_modules/axe-core/axe.min.js", "utf8");
   const ids: Record<string, string> = { ...fake.ids, token: TOKENS.proposal, arttoken: TOKENS.art, invite: TOKENS.invite,
     request: (await fake.pg.query("select id from quote_requests")).rows[0].id };
@@ -75,5 +75,7 @@ export default async function audit({ fake, go, js, size, cdp, report, APP }: an
   report.push(`\nauditoria: ${opened} aberturas, ${found.size} regra(s) com violação`);
   for (const [rule, v] of [...found].sort((a, b) => b[1].nodes - a[1].nodes)) {
     report.push(`- ${rule}: ${v.nodes} elemento(s) em ${v.pages.size} tela(s): ${[...v.pages].slice(0, 6).join(", ")}\n    ${v.sample}`);
+    // Reprovam: axe sério ou crítico, tela de erro, rolagem horizontal e foco invisível. O resto só aparece no relatório.
+    if (!/^(minor|moderate) /.test(rule)) fail(`acessibilidade ${rule} em ${[...v.pages].slice(0, 6).join(", ")}`);
   }
 }

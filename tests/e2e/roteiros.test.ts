@@ -810,5 +810,6 @@ describe("14. configuração de agente, autonomia, pausa, cancelamento e logs", 
 });
 
 describe("15. uso em celular e computador das telas principais", () => {
-  it.todo("não executado: exige o app no ar com um projeto Supabase (login e PostgREST), que não existe");
+  // Desktop e 375px com Supabase falso rodam no CI (tests/ui). Falta o uso no app publicado (H26).
+  it.todo("não executado: exige o app no ar com um projeto Supabase de teste (login e PostgREST reais)");
 });

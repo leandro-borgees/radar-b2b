@@ -314,7 +314,10 @@ export async function fakeSupabase(pg: PGlite) {
     try { sub = JSON.parse(Buffer.from(token.split(".")[1], "base64url").toString()).sub ?? ""; } catch { /* chave */ }
 
     if (path === "/auth/v1/user") return sub ? { status: 200, body: authUser } : { status: 401, body: { code: "no_authorization", msg: "sem sessão" } };
-    if (path === "/auth/v1/token") return { status: 200, body: session() };
+    // Só esta senha é recusada, para o roteiro conferir a tela de erro do login.
+    if (path === "/auth/v1/token") return (body as { password?: string } | undefined)?.password === "senha-errada"
+      ? { status: 400, body: { code: "invalid_credentials", error_code: "invalid_credentials", msg: "Invalid login credentials" } }
+      : { status: 200, body: session() };
     if (path === "/auth/v1/logout") return { status: 204 };
     if (path.startsWith("/auth/v1/admin/users/")) return { status: 200, body: { ...authUser, id: path.split("/").pop() } };
     if (path.startsWith("/auth/")) return { status: 200, body: {} };
