@@ -81,8 +81,8 @@ describe("calendário e entradas", () => {
   it("não inventa preço e avisa sobre observação antiga", () => {
     const list = recommendations([{ competitor_id: "a", kind: "product", price_cents: null, observed_at: "2026-12-20" },
       { competitor_id: "a", kind: "ad", price_cents: null, observed_at: "2026-01-01" }], "2026-12-25");
-    expect(list.join(" ")).toContain("não estime");
-    expect(list.join(" ")).toContain("mais de 90 dias");
+    expect(list.map((r) => r.text).join(" ")).toContain("não estime");
+    expect(list.map((r) => r.text).join(" ")).toContain("mais de 90 dias");
     expect(recommendations([], "2026-12-25")).toEqual([]);
   });
 });

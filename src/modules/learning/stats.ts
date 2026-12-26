@@ -122,3 +122,36 @@ export function simulate(s: Scenario) {
   const acquisition = sales * s.cac;
   return { qualified, proposals, sales, revenue, contribution, acquisition, profit: contribution - acquisition - s.expenses };
 }
+
+const RATES = ["qualification", "proposal", "close"] as const;
+export type Rate = (typeof RATES)[number];
+export type HistoryRate = { value: number; n: number; interval: [number, number] };
+
+/** Taxas do histórico, em %. null quando a etapa não tem a amostra mínima. */
+export function historyRates(facts: Fact[]): Record<Rate, HistoryRate | null> {
+  const rate = (base: Fact[], hit: (f: Fact) => boolean): HistoryRate | null => {
+    if (base.length < MIN_SAMPLE) return null;
+    const k = base.filter(hit).length, [lo, hi] = wilson(k, base.length)!;
+    return { value: (k / base.length) * 100, n: base.length, interval: [lo * 100, hi * 100] };
+  };
+  return {
+    qualification: rate(facts, (f) => f.qualified),
+    proposal: rate(facts.filter((f) => f.qualified), (f) => f.proposal),
+    close: rate(facts.filter((f) => f.proposal), (f) => f.won),
+  };
+}
+
+/** Sensibilidade: lucro com as três taxas juntas no limite inferior, na premissa e no superior. */
+export function sensitivity(s: Scenario, history: Partial<Record<Rate, HistoryRate | null>> = {}) {
+  const at = (side: 0 | 1) => {
+    const out = { ...s };
+    for (const k of RATES) {
+      const h = history[k];
+      // Com histórico, a amplitude do intervalo de 95%; sem ele, variação arbitrária de 20%.
+      const spread = h ? h.interval[side] - h.value : s[k] * (side ? 0.2 : -0.2);
+      out[k] = Math.min(100, Math.max(0, s[k] + spread));
+    }
+    return simulate(out);
+  };
+  return { low: at(0), base: simulate(s), high: at(1) };
+}

@@ -2,7 +2,7 @@ import Link from "next/link";
 import { Badge, buttonCls, Card, Empty, Field, Flash, ghostCls, inputCls, PageHeader, Pagination, Table } from "@/components/ui";
 import { requireContext } from "@/lib/auth";
 import { PAGE_SIZE, pageNumber } from "@/modules/crm/util";
-import { EXPERIMENT_COLS, measureExperiment, METRIC_LABEL, type Experiment } from "@/modules/learning/experiments";
+import { configOf, DEFAULT_CONFIG, EXPERIMENT_COLS, measureExperiment, METRIC_LABEL, type Experiment } from "@/modules/learning/experiments";
 import { createExperiment, runExperiment } from "../actions";
 import { pct } from "../view";
 
@@ -11,6 +11,13 @@ const STEPS: Record<Experiment["status"], [string, string][]> = {
   draft: [["start", "Iniciar"]], running: [["assign", "Atribuir novas oportunidades"], ["conclude", "Concluir"], ["stop", "Interromper"]],
   stopped: [], concluded: [],
 };
+
+function rules(e: Experiment) {
+  const c = configOf(e);
+  return [c.variable && `Variável: ${c.variable}`, c.days && `Período: ${c.days} dias`, c.maxAssignments && `Até ${c.maxAssignments} atribuições`,
+    `Para acima de ${c.maxOptOutPct}% de descadastros`, c.segments?.length && `Segmentos: ${c.segments.join(", ")}`,
+    c.scoreClasses?.length && `Classes: ${c.scoreClasses.join(", ")}`, "Descadastrados e suprimidos ficam de fora"].filter(Boolean).join(" · ");
+}
 
 export default async function Page({ searchParams }: { searchParams: Promise<{ p?: string; ok?: string; erro?: string }> }) {
   const params = await searchParams;
@@ -21,7 +28,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ p
   if (error) throw new Error(error.message);
   const list = (data as Experiment[]).slice(0, PAGE_SIZE);
   const results = await Promise.all(list.map(async (e) =>
-    e.status === "concluded" && e.result ? e.result as Awaited<ReturnType<typeof measureExperiment>>
+    e.status === "concluded" && (e.result as { rows?: unknown } | null)?.rows ? e.result as Awaited<ReturnType<typeof measureExperiment>>
       : e.status === "draft" ? null : measureExperiment(supabase, workspace.id, e)));
 
   return (
@@ -39,6 +46,14 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ p
           <Field label="Hipótese (ainda não é fato)"><textarea name="hypothesis" required rows={3} className={inputCls} /></Field>
           <Field label="Variantes (uma por linha)"><textarea name="variants" required rows={3} className={inputCls} /></Field>
           <Field label="Mínimo por variante"><input type="number" name="min_sample" min={1} defaultValue={30} className={inputCls} /></Field>
+          <Field label="Variável testada (uma só)"><input name="variable" maxLength={200} className={inputCls} /></Field>
+          <Field label="Período (dias)"><input type="number" name="days" min={1} max={365} defaultValue={DEFAULT_CONFIG.days} className={inputCls} /></Field>
+          <Field label="Máximo de atribuições"><input type="number" name="maxAssignments" min={1} defaultValue={DEFAULT_CONFIG.maxAssignments} className={inputCls} /></Field>
+          <Field label="Parar se descadastros passarem de (%)"><input type="number" name="maxOptOutPct" min={1} max={100} defaultValue={DEFAULT_CONFIG.maxOptOutPct} className={inputCls} /></Field>
+          <Field label="Só estes segmentos (vírgula; vazio = todos)"><input name="segments" className={inputCls} /></Field>
+          <fieldset className="text-sm"><legend>Só estas classes (nenhuma = todas)</legend>
+            {["A", "B", "C"].map((c) => <label key={c} className="mr-3"><input type="checkbox" name="scoreClasses" value={c} /> {c}</label>)}
+          </fieldset>
           <div className="self-end"><button className={buttonCls}>Criar</button></div>
         </form>
       </Card>
@@ -47,6 +62,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ p
         {list.map((e, i) => (
           <Card key={e.id} title={`${e.name} (versão ${e.version})`}>
             <p className="text-sm"><Badge>{STATUS[e.status]}</Badge> {METRIC_LABEL[e.metric]}. Hipótese: {e.hypothesis}</p>
+            <p className="text-xs text-stone-600">{rules(e)}</p>
             {results[i] ? (
               <>
                 <Table head={["Variante", "Atribuídas", "Sucessos", "Taxa", "Intervalo 95%"]}>

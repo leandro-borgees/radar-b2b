@@ -3,7 +3,7 @@ import { requireContext } from "@/lib/auth";
 import { brl, date, today } from "@/lib/format";
 import { COMMERCIAL } from "@/lib/roles";
 import { PAGE_SIZE, pageNumber, searchTerm } from "@/modules/crm/util";
-import { OBSERVATION_KINDS, OBSERVATION_LABEL, recommendations, type Observation, type ObservationKind } from "@/modules/intel/competitors";
+import { changes, changeText, OBSERVATION_KINDS, OBSERVATION_LABEL, recommendations, type Observation, type ObservationKind } from "@/modules/intel/competitors";
 import { addCompetitor, addObservation, removeObservation, toggleCompetitor } from "./actions";
 
 type Competitor = { id: string; name: string; site_url: string | null; notes: string | null; active: boolean };
@@ -32,16 +32,24 @@ export default async function Page({ searchParams }: { searchParams: Promise<Par
   if (term) query = query.ilike("title", `%${term}%`);
   const [found, recent] = await Promise.all([
     query.order("observed_at", { ascending: false }).order("id").range((page - 1) * PAGE_SIZE, page * PAGE_SIZE),
-    supabase.from("competitor_observations").select("competitor_id,kind,price_cents,observed_at")
+    supabase.from("competitor_observations").select("id,competitor_id,kind,title,price_cents,source_url,observed_at")
       .eq("workspace_id", workspace.id).order("observed_at", { ascending: false }).limit(500),
   ]);
   if (found.error || recent.error) throw new Error((found.error ?? recent.error)!.message);
   const rows = found.data as Row[];
   const active = new Set(competitors.filter((c) => c.active).map((c) => c.id));
-  const advice = recommendations((recent.data as Observation[]).filter((o) => active.has(o.competitor_id)), day);
+  const watched = (recent.data as Observation[]).filter((o) => active.has(o.competitor_id));
+  const advice = recommendations(watched, day);
+  const history = changes(watched).slice(0, 15);
   const name = new Map(competitors.map((c) => [c.id, c.name]));
   const base = `/concorrencia?${new URLSearchParams(Object.entries({ concorrente: chosen?.id, tipo: kind, q: params.q })
     .filter((e): e is [string, string] => Boolean(e[1])))}`;
+
+  const source = (o: Observation) => (
+    <a key={o.id} className="underline" href={o.source_url} target="_blank" rel="noreferrer">
+      {name.get(o.competitor_id) ?? "Concorrente"}, {date(o.observed_at, tz)}
+    </a>
+  );
 
   return (
     <>
@@ -50,7 +58,25 @@ export default async function Page({ searchParams }: { searchParams: Promise<Par
       {advice.length > 0 && (
         <div className="mb-4">
           <Card title="Recomendações (geradas por regras a partir das observações)">
-            <ul className="list-disc space-y-1 pl-5 text-sm">{advice.map((a) => <li key={a}>{a}</li>)}</ul>
+            <ul className="list-disc space-y-1 pl-5 text-sm">
+              {advice.map((a) => (
+                <li key={a.text}>
+                  {a.text}
+                  <span className="flex flex-wrap gap-2 text-xs text-stone-600">Base: {a.basis.slice(0, 4).map(source)}{a.basis.length > 4 && ` e mais ${a.basis.length - 4}`}</span>
+                </li>
+              ))}
+            </ul>
+          </Card>
+        </div>
+      )}
+      {history.length > 0 && (
+        <div className="mb-4">
+          <Card title="Mudanças no histórico (mesmo concorrente, tipo e título)">
+            <ul className="space-y-1 text-sm">
+              {history.map((c) => (
+                <li key={c.after.id}>{changeText(c)} <span className="text-xs text-stone-600">{c.before && <>{source(c.before)} · </>}{source(c.after)}</span></li>
+              ))}
+            </ul>
           </Card>
         </div>
       )}

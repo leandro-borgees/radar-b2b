@@ -2,8 +2,8 @@
 import { requireContext } from "@/lib/auth";
 import { done, fail } from "@/lib/flash";
 import { adminClient } from "@/lib/supabase/admin";
-import { assignOpportunities, EXPERIMENT_COLS, measureExperiment, METRIC_LABEL, type Experiment } from "@/modules/learning/experiments";
-import { decideChange, proposeChanges } from "@/modules/learning/suggestions";
+import { assignOpportunities, configOf, DEFAULT_CONFIG, EXPERIMENT_COLS, measureExperiment, METRIC_LABEL, type Experiment } from "@/modules/learning/experiments";
+import { decideChange, proposeChanges, restoreVersion } from "@/modules/learning/suggestions";
 
 const MANAGE = ["owner", "commercial_manager"] as const;
 const EXPERIMENTS = "/resultados/experimentos", STRATEGY = "/resultados/estrategia";
@@ -18,10 +18,21 @@ export async function createExperiment(form: FormData) {
   if (!name || !hypothesis || !Object.hasOwn(METRIC_LABEL, metric)) fail(EXPERIMENTS, "Preencha nome, hipótese e métrica.");
   if (variants.length < 2) fail(EXPERIMENTS, "Informe pelo menos duas variantes, uma por linha.");
   if (!Number.isInteger(min) || min < 1) fail(EXPERIMENTS, "Mínimo de amostra inválido.");
+  const limit = (k: "days" | "maxAssignments" | "maxOptOutPct", max: number) => {
+    const v = Number(text(form, k) || DEFAULT_CONFIG[k]);
+    return Number.isInteger(v) && v >= 1 && v <= max ? v : fail(EXPERIMENTS, "Período ou limite inválido.");
+  };
+  const list = (k: string) => text(form, k).split(",").map((v) => v.trim()).filter(Boolean).slice(0, 20);
+  const config = {
+    variable: text(form, "variable").slice(0, 200), days: limit("days", 365), maxAssignments: limit("maxAssignments", 100_000),
+    maxOptOutPct: limit("maxOptOutPct", 100), segments: list("segments"),
+    scoreClasses: form.getAll("scoreClasses").map(String).filter((c) => ["A", "B", "C"].includes(c)),
+  };
   const same = await supabase.from("experiments").select("version").eq("workspace_id", workspace.id).eq("name", name)
     .order("version", { ascending: false }).limit(1);
   const { error } = await supabase.from("experiments").insert({
     workspace_id: workspace.id, name, hypothesis, metric, variants, min_sample: min, version: (same.data?.[0]?.version ?? 0) + 1,
+    result: { config },
   });
   if (error) fail(EXPERIMENTS, error.message);
   done(EXPERIMENTS, "Experimento criado em rascunho.");
@@ -45,7 +56,7 @@ export async function runExperiment(form: FormData) {
     else if (step === "stop") { await save("running", { status: "stopped", ended_at: now }); note = "Experimento interrompido."; }
     else if (step === "conclude") {
       const result = await measureExperiment(supabase, workspace.id, { ...e!, ended_at: now });
-      await save("running", { status: "concluded", ended_at: now, result });
+      await save("running", { status: "concluded", ended_at: now, result: { ...result, config: configOf(e!) } });
       note = result.verdict;
     } else throw new Error("Ação inválida.");
   } catch (x) { problem = message(x); }
@@ -91,4 +102,13 @@ export async function decide(form: FormData) {
   } catch (e) { problem = message(e); }
   if (problem) fail(STRATEGY, problem);
   done(STRATEGY, note);
+}
+
+export async function restore(form: FormData) {
+  const { supabase, workspace, user } = await requireContext(["owner"]);
+  let problem = "";
+  try { await restoreVersion(supabase, workspace.id, text(form, "id"), user.id, user.email ?? "proprietário"); }
+  catch (e) { problem = message(e); }
+  if (problem) fail(STRATEGY, problem);
+  done(STRATEGY, "Versão restaurada como nova versão vigente.");
 }

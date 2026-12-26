@@ -124,3 +124,12 @@ export function computeScore(input: ScoreInput, settings: ScoreSettings, rules: 
   if (input.desiredDelivery && input.desiredDelivery.slice(0, 10) < today) blocks.push("Prazo de entrega já passou");
   return { score, scoreClass: blocks.length ? null : classOf(score), coverage, blocks, lines };
 }
+
+/** Reaplica outros pesos sobre as linhas já gravadas (offline, sem banco): mesma fração de atendimento por critério. */
+export function rescoreLines(lines: Line[], raw: Record<string, unknown>): number | null {
+  const w = weights(raw);
+  // Critério que tinha peso zero não guardou a fração: não há como recalcular com peso novo.
+  if (lines.some((l) => !l.weight && w[l.key] > 0 && l.points !== null)) return null;
+  const total = lines.reduce((a, l) => a + w[l.key], 0);
+  return total ? Math.round((lines.reduce((a, l) => a + (l.weight && l.points !== null ? (l.points / l.weight) * w[l.key] : 0), 0) / total) * 100) : null;
+}

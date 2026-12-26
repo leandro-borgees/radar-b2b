@@ -1,7 +1,9 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { today } from "@/lib/format";
+import { fetchAll } from "@/modules/reports/fetch";
+import { classOf, rescoreLines, type Line } from "@/modules/scoring/score";
 import { loadFacts } from "./data";
-import { suggest } from "./stats";
+import { MIN_SAMPLE, suggest, wilson } from "./stats";
 
 /** Registra sugestões como 'proposed' (nunca aplica). `db` com permissão de escrita; filtrado pela operação. */
 export async function proposeChanges(db: SupabaseClient, ws: string, timezone: string, proposedBy: string) {
@@ -51,4 +53,76 @@ export async function decideChange(db: SupabaseClient, ws: string, id: string, d
     .eq("workspace_id", ws).eq("id", id).select("id");
   if (done.error || !done.data?.length) throw new Error(done.error?.message ?? "Sem permissão para decidir.");
   return { automatic };
+}
+
+/**
+ * Versões de regras e pesos. Não há tabela própria: cada linha de strategy_changes já aplicada é uma versão
+ * (rascunho = proposta; vigente = igual à configuração atual; substituída = aplicada e trocada depois).
+ */
+export type ChangeRow = { id: string; area: string; before: unknown; after: unknown; status: string; created_at: string };
+export type Version = ChangeRow & { number: number; state: "rascunho" | "vigente" | "substituída" | "revertida" | "recusada" };
+
+export function versions(changes: ChangeRow[], current: Record<string, unknown>): Version[] {
+  const counter = new Map<string, number>(), live = new Set<string>();
+  const sorted = [...changes].filter((c) => COLUMN[c.area]).sort((a, b) => Date.parse(a.created_at) - Date.parse(b.created_at));
+  const numbered = sorted.map((c) => {
+    counter.set(c.area, (counter.get(c.area) ?? 0) + 1);
+    return { ...c, number: counter.get(c.area)! };
+  });
+  // Do mais novo para o mais antigo: só uma versão por área pode ser a vigente.
+  return numbered.reverse().map((c): Version => {
+    const column = COLUMN[c.area];
+    let state: Version["state"] = c.status === "proposed" ? "rascunho" : c.status === "rejected" ? "recusada"
+      : c.status === "reverted" ? "revertida" : "substituída";
+    if (c.status === "applied" && !live.has(c.area) && same((c.after as Record<string, unknown>)?.[column], current[column])) {
+      state = "vigente";
+      live.add(c.area);
+    }
+    return { ...c, state };
+  });
+}
+
+/** Volta a configuração de uma versão antiga criando uma nova versão: a trilha nunca é reescrita. */
+export async function restoreVersion(db: SupabaseClient, ws: string, id: string, userId: string, by: string) {
+  const found = await db.from("strategy_changes").select("area,after,status,created_at").eq("workspace_id", ws).eq("id", id).maybeSingle();
+  const old = found.data;
+  if (!old || !["applied", "reverted"].includes(old.status as string)) throw new Error(found.error?.message ?? "Só versões que já vigoraram podem ser restauradas.");
+  const column = COLUMN[old.area as string];
+  const target = (old.after as Record<string, unknown> | null)?.[column ?? ""];
+  if (!column || target === undefined) throw new Error("Esta mudança não altera configuração.");
+  const current = await db.from("radar_settings").select(column).eq("workspace_id", ws).maybeSingle();
+  const now = (current.data as Record<string, unknown> | null)?.[column];
+  if (current.error || !current.data) throw new Error(current.error?.message ?? "Estratégia não configurada.");
+  if (same(now, target)) throw new Error("Essa versão já é a configuração atual.");
+  const created = await db.from("strategy_changes").insert({
+    workspace_id: ws, area: old.area, before: { [column]: now }, after: { [column]: target },
+    reason: `Restaurar a versão registrada em ${new Date(old.created_at as string).toISOString().slice(0, 10)}`, proposed_by: by,
+  }).select("id").single();
+  if (created.error) throw new Error(created.error.message);
+  await decideChange(db, ws, created.data.id as string, "applied", userId);
+  return created.data.id as string;
+}
+
+/**
+ * Simulação offline de pesos sobre o histórico pontuado: quantas mudariam de classe e a taxa de ganho
+ * por classe nas já decididas. Não grava nada e não é previsão.
+ */
+export async function simulateWeights(db: SupabaseClient, ws: string, proposed: Record<string, unknown>) {
+  const rows = await fetchAll<{ score_class: string | null; score_detail: { lines?: Line[] } | null; won_at: string | null; loss_reason: string | null }>(
+    (a, b) => db.from("opportunities").select("score_class,score_detail,won_at,loss_reason").eq("workspace_id", ws).order("id").range(a, b));
+  const scored = rows.flatMap((r) => {
+    const score = r.score_class && r.score_detail?.lines?.length ? rescoreLines(r.score_detail.lines, proposed) : null;
+    return score === null ? [] : [{ now: r.score_class!, next: classOf(score), won: !!r.won_at, decided: !!r.won_at || !!r.loss_reason }];
+  });
+  const rate = (list: typeof scored) => {
+    const decided = list.filter((x) => x.decided), won = decided.filter((x) => x.won).length;
+    return { n: decided.length, won, interval: wilson(won, decided.length), insufficient: decided.length < MIN_SAMPLE };
+  };
+  return {
+    sample: scored.length, ignored: rows.length - scored.length, changed: scored.filter((x) => x.now !== x.next).length,
+    classes: (["A", "B", "C"] as const).map((k) => {
+      const current = scored.filter((x) => x.now === k), next = scored.filter((x) => x.next === k);
+      return { class: k, current: current.length, proposed: next.length, currentRate: rate(current), proposedRate: rate(next) };
+    }),
+  };
 }

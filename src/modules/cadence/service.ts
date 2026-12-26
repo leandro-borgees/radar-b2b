@@ -6,6 +6,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { fetchAll } from "@/modules/reports/fetch";
 import { renderApproach } from "@/modules/crm/approach";
 import { loadContext, must, purposeOf, type Context } from "./context";
+import { openFlows } from "./flows";
 import { channelBlock, contactValues, isHardBlock, type Channel, type Purpose } from "./eligibility";
 import { DEFAULT_CADENCES, firstAt, nextAt, parseSteps, REEVALUATE_MAX, REEVALUATE_MIN, REEVALUATION, stopReason, type Step } from "./rules";
 
@@ -47,6 +48,13 @@ export async function enroll(db: SupabaseClient, ws: string,
   const key = i.dedupeKey ?? `${i.opportunityId}:${cadence.id}`;
   if (previous.some((p) => p.dedupe_key === key)) return no("Esta oportunidade já passou por esta cadência: não há reinício.");
   if (previous.some((p) => p.status === "active" || p.status === "paused")) return no("Já existe uma cadência em andamento nesta oportunidade.");
+
+  // Vale para a oportunidade inteira: a mesma pessoa não entra em dois acompanhamentos de origens diferentes.
+  if (ctx.contact) {
+    const open = await openFlows(db, ws, ctx.contact.id);
+    if (open.reactivation) return no("Este contato está numa reativação em andamento.");
+    if (cadence.purpose === "proposal" && open.proposalFollowup) return no("A proposta já tem acompanhamento automático no WhatsApp.");
+  }
 
   const start = i.startAt ?? now;
   const { data, error } = await db.from("cadence_enrollments").insert({
@@ -227,6 +235,8 @@ export async function advanceDue(db: SupabaseClient, ws: string, now = now_()): 
 async function advanceOne(db: SupabaseClient, ws: string, workspaceName: string, e: Enrollment, now: Date, stats: AdvanceStats) {
   const cadence = await cadenceById(db, ws, e.cadence_id);
   if (!cadence?.active) { stats.waiting++; return; }
+  // Reativação retomada depois da inscrição: a cadência espera em vez de abordar em dobro.
+  if (e.contact_id && (await openFlows(db, ws, e.contact_id)).reactivation) { stats.waiting++; return; }
   const steps = parseSteps(cadence.steps);
   const step: Step | undefined = steps[e.step];
   const finish = () => db.from("cadence_enrollments").update({ status: "done", next_at: null })
