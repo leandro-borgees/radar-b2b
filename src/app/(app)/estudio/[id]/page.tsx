@@ -20,7 +20,7 @@ export default async function AssetPage({ params, searchParams }: { params: Prom
   const metrics = await pieceMetrics(supabase, workspace.id, id);
   // O RLS já decidiu que o usuário vê a peça; o servidor só então assina a URL.
   const image = a.storage_path ? (await adminClient().storage.from("private-files").createSignedUrl(a.storage_path, 300)).data?.signedUrl : null;
-  const editable = a.brief_id && a.kind !== "image" && a.kind !== "mockup";
+  const editable = a.brief_id && !["image", "video", "mockup"].includes(a.kind);
   const approver = role !== "sales";
   const move = (to: string, label: string, cls = ghostCls) => (
     <form action={changeStatus}>
@@ -31,7 +31,7 @@ export default async function AssetPage({ params, searchParams }: { params: Prom
   const history: [string, string | null][] = [
     ["Origem", a.source === "ai" ? "IA" : a.source === "rules" ? "Regras (modelo fixo com dados do catálogo)" : "Envio"],
     ["Provedor", a.provider], ["Modelo", a.model],
-    ["Custo estimado", a.cost_micros == null ? null : `US$ ${(a.cost_micros / 1e6).toFixed(4)}`],
+    ["Custo", a.cost_micros == null ? null : `US$ ${(a.cost_micros / 1e6).toFixed(4)}`],
     ["Licença", a.license_note], ["Produto de referência", refs.productId ?? null],
     ["Criado em", new Date(a.created_at).toLocaleString("pt-BR", { timeZone: workspace.timezone })],
   ];
@@ -54,7 +54,8 @@ export default async function AssetPage({ params, searchParams }: { params: Prom
         </div>
       )}
       <Card title="Conteúdo">
-        {image && (
+        {image && a.kind === "video" && <video src={image} controls className="max-h-[32rem] rounded-md" />}
+        {image && a.kind !== "video" && (
           // eslint-disable-next-line @next/next/no-img-element -- URL assinada e temporária
           <img src={image} alt="Imagem do material" className="max-h-[32rem] rounded-md" />
         )}

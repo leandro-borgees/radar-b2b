@@ -106,7 +106,7 @@ async function assetFlags(db: SupabaseClient, ws: string, a: AssetRow) {
 /** Edição nunca sobrescreve: cria a próxima versão como rascunho. */
 export async function newVersion(db: SupabaseClient, ws: string, id: string, body: string) {
   const a = await loadAsset(db, ws, id);
-  if (!a || !a.brief_id || a.kind === "image" || a.kind === "mockup") throw new Error("Esta peça não aceita edição de texto.");
+  if (!a || !a.brief_id || ["image", "video", "mockup"].includes(a.kind)) throw new Error("Esta peça não aceita edição de texto.");
   const siblings = must(await db.from("creative_assets").select("version").eq("workspace_id", ws).eq("brief_id", a.brief_id)
     .eq("kind", a.kind).order("version", { ascending: false }).limit(1)) as { version: number }[];
   const flags = await assetFlags(db, ws, { ...a, body });
@@ -124,6 +124,7 @@ export async function setStatus(db: SupabaseClient, ws: string, id: string, to: 
   const a = await loadAsset(db, ws, id);
   if (!a || !FROM[to].includes(a.status)) return { error: "Situação da peça não permite esta ação." };
   if (to !== "rejected") {
+    if ((a.kind === "image" || a.kind === "video") && !a.storage_path) return { error: "O arquivo ainda não foi gerado." };
     const flags = await assetFlags(db, ws, a);
     if (flags.length) return { error: `Corrija antes: ${flags.map((f) => `${f.label} ("${f.excerpt}")`).join("; ")}.` };
   }

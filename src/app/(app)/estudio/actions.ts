@@ -10,6 +10,7 @@ import { askJson } from "@/modules/ai/client";
 import { asData } from "@/modules/ai/mask";
 import { aiDeps } from "@/modules/ai/service";
 import { requestImage } from "@/modules/studio/image";
+import { requestVideo } from "@/modules/studio/video";
 import { FORMATS, TEXT_KINDS, type Format } from "@/modules/studio/rules";
 import { copySchema, draftText, newVersion, setStatus, type Writer } from "@/modules/studio/service";
 
@@ -90,4 +91,31 @@ export async function runImage(form: FormData) {
   await enqueue(db, { workspaceId: workspace.id, kind: "studio.image", payload: { approvalId, briefId },
     dedupeKey: `studio.image:${approvalId}:${today(workspace.timezone)}` });
   done(back, "Na fila. A imagem aparece aqui quando o processamento terminar.");
+}
+
+export async function askVideo(form: FormData) {
+  const { workspace } = await requireContext(APPROVERS);
+  const briefId = id.parse(text(form, "brief_id"));
+  const back = `/estudio/briefing/${briefId}`;
+  if (form.get("cost") !== "on") fail(back, "Confirme que a geração é cobrada pelo provedor.");
+  const res = await requestVideo(adminClient(), workspace.id, briefId, {
+    format: text(form, "format"), duration: Number(text(form, "duration")), usePhoto: form.get("photo") === "on",
+  }, process.env);
+  if ("error" in res) fail(back, res.error!);
+  done(back, "Pedido criado. O proprietário precisa aprovar na Central de comando.");
+}
+
+/** Também serve para "verificar de novo": o job só consulta quando o pedido já foi enviado. */
+export async function runVideo(form: FormData) {
+  const { workspace } = await requireContext(APPROVERS);
+  const briefId = id.parse(text(form, "brief_id"));
+  const approvalId = id.parse(text(form, "approval_id"));
+  const back = `/estudio/briefing/${briefId}`;
+  const db = adminClient();
+  const { data } = await db.from("approvals").select("id").eq("workspace_id", workspace.id).eq("id", approvalId)
+    .in("status", ["approved", "used"]).eq("action_kind", "media.generate").maybeSingle();
+  if (!data) fail(back, "Aprovação não encontrada.");
+  await enqueue(db, { workspaceId: workspace.id, kind: "studio.video", payload: { approvalId, briefId },
+    dedupeKey: `studio.video:${approvalId}:${Math.floor(Date.now() / 60_000)}` });
+  done(back, "Na fila. O andamento aparece nesta página.");
 }

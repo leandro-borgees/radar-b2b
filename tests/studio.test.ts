@@ -4,6 +4,7 @@ import type { Job } from "@/lib/jobs";
 import { imageConfig, requestImage, runImageJob, sizeFor, generateImage, type ImageDeps } from "@/modules/studio/image";
 import { template, TEXT_KINDS, verify, type Facts } from "@/modules/studio/rules";
 import { draftText, markExported, newVersion, pieceMetrics, setStatus } from "@/modules/studio/service";
+import { createVideoTask, downloadVideo, requestVideo, runVideoJob, videoConfig, VideoRefused, type VideoDeps, type VideoTask } from "@/modules/studio/video";
 import { freshDb, seedWorkspace } from "./db-harness";
 import { pgClient } from "./pg-client";
 
@@ -95,5 +96,85 @@ describe("fluxo no banco", () => {
     await runImageJob(db, { ...blocked, payload: { approvalId: next.id } }, { ...deps, env: { ...env, STUDIO_IMAGE_DAILY_LIMIT: "1" } });
     expect(generate).toHaveBeenCalledTimes(1);
     expect((await one("select status from approvals where id=$1", [next.id])).status).toBe("approved");
+  });
+
+  it("vídeo: aprovação, um único pedido pago, polling, Storage e custo do provedor", async () => {
+    const env = { VIDEO_PROVIDER: "runway", RUNWAYML_API_SECRET: "teste", ALLOW_LIVE_MEDIA: "true", STUDIO_VIDEO_DAILY_LIMIT: "5" };
+    const base = pgClient(pg);
+    let types = ["image/png"];
+    const db = Object.assign(base, {
+      storage: { getBucket: async () => ({ data: { allowed_mime_types: types }, error: null }) },
+    }) as typeof base;
+    const ask = () => requestVideo(db, ws, briefId, { format: "9:16", duration: 5, usePhoto: false }, env);
+    expect((await ask() as { error: string }).error).toContain("video/mp4");
+    types = ["video/mp4"];
+    const approve = async () => {
+      const { id } = await ask() as { id: string };
+      await pg.query("update approvals set status='approved', decided_by=$2 where id=$1", [id, user]);
+      return id;
+    };
+    const job = async (approvalId: string, poll = 0) => {
+      const row = await one("insert into jobs (workspace_id,kind,status) values ($1,'studio.video','running') returning id", [ws]);
+      return { id: row.id, workspace_id: ws, kind: "studio.video", payload: { approvalId, poll }, attempts: 1, max_attempts: 5 } as Job;
+    };
+    let task: VideoTask = { status: "RUNNING" };
+    let uploadError: { message: string } | null = null;
+    const deps: VideoDeps = {
+      env, bucketProblem: async () => null, create: vi.fn(async () => "t1"), task: vi.fn(async () => task),
+      download: vi.fn(async () => new Uint8Array([0, 0, 0, 0, 0x66, 0x74, 0x79, 0x70])), upload: vi.fn(async () => ({ error: uploadError })),
+    };
+    const asset = async (approvalId: string) => one(
+      "select storage_path, cost_micros::text, refs->'video'->>'state' state, id from creative_assets where refs->>'approvalId'=$1", [approvalId]);
+
+    const first = await approve();
+    await runVideoJob(db, await job(first), deps);
+    expect(await asset(first)).toMatchObject({ state: "running", storage_path: null });
+    expect(await setStatus(db, ws, (await asset(first)).id, "in_review")).toHaveProperty("error");
+    await runVideoJob(db, await job(first), deps);
+    task = { status: "SUCCEEDED", output: ["https://exemplo.invalid/v.mp4"], cost: { credits: 60 } };
+    uploadError = { message: "cheio" };
+    await expect(runVideoJob(db, await job(first), deps)).rejects.toThrow("não armazenado");
+    uploadError = null;
+    await runVideoJob(db, await job(first), deps);
+    await runVideoJob(db, await job(first), deps);
+    expect(deps.create).toHaveBeenCalledTimes(1);
+    expect(await asset(first)).toMatchObject({ state: "done", cost_micros: "600000" });
+    expect((await asset(first)).storage_path).toContain(".mp4");
+
+    // Sem custo informado: null, nunca zero.
+    task = { status: "SUCCEEDED", output: ["https://exemplo.invalid/v.mp4"] };
+    const second = await approve();
+    await runVideoJob(db, await job(second), deps);
+    await runVideoJob(db, await job(second), deps);
+    expect(await asset(second)).toMatchObject({ state: "done", cost_micros: null });
+
+    // Resposta incerta não é reenviada; recusa não vira "desconhecido".
+    for (const [error, state] of [[new Error("tempo esgotado"), "unknown"], [new VideoRefused("HTTP 400"), "failed"]] as const) {
+      const id = await approve();
+      const create = vi.fn(async () => { throw error; });
+      await runVideoJob(db, await job(id), { ...deps, create });
+      await runVideoJob(db, await job(id), { ...deps, create });
+      expect(create).toHaveBeenCalledTimes(1);
+      expect((await asset(id)).state).toBe(state);
+    }
+  });
+});
+
+describe("vídeo por HTTP", () => {
+  it("fica desligado sem provedor e chave", () =>
+    expect(videoConfig({}).missing).toEqual(["VIDEO_PROVIDER=runway", "RUNWAYML_API_SECRET", "ALLOW_LIVE_MEDIA=true"]));
+  it("pede text_to_video ou image_to_video com a versão da API", async () => {
+    const f = vi.fn(async () => Response.json({ id: "t9" }));
+    const c = { briefId: "b", format: "9:16" as const, duration: 5, model: "gen4.5" as const, prompt: "x", referenceUrl: null };
+    expect(await createVideoTask("k", c, f as never)).toBe("t9");
+    await createVideoTask("k", { ...c, format: "1:1", referenceUrl: "https://exemplo.invalid/a.png" }, f as never);
+    const calls = f.mock.calls as unknown as [string, RequestInit][];
+    expect(calls.map((x) => x[0].split("/v1/")[1])).toEqual(["text_to_video", "image_to_video"]);
+    expect(calls[0][1].headers).toMatchObject({ "X-Runway-Version": "2024-11-06" });
+    expect(JSON.parse(String(calls[1][1].body))).toMatchObject({ ratio: "960:960", promptImage: [{ position: "first" }] });
+  });
+  it("recusa download que não é MP4", async () => {
+    await expect(downloadVideo("https://exemplo.invalid/v", (async () => new Response("<html>")) as never)).rejects.toThrow("MP4");
+    await expect(downloadVideo("http://exemplo.invalid/v")).rejects.toThrow("inválido");
   });
 });

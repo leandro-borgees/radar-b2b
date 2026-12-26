@@ -4,12 +4,14 @@ import { Badge, buttonCls, Card, Empty, Field, Flash, ghostCls, inputCls, PageHe
 import { requireContext } from "@/lib/auth";
 import { adminClient } from "@/lib/supabase/admin";
 import { imageConfig } from "@/modules/studio/image";
+import { estimatedUsd, VIDEO_DURATIONS, VIDEO_FORMATS, videoConfig, type VideoState } from "@/modules/studio/video";
 import { FORMATS, KINDS, kindOf, STATUS, TEXT_KINDS } from "@/modules/studio/rules";
 import { ASSET_COLS, loadBrief, loadFacts, type AssetRow } from "@/modules/studio/service";
-import { askImage, createPiece, runImage } from "../../actions";
+import { askImage, askVideo, createPiece, runImage, runVideo } from "../../actions";
 
 const ROLES = ["owner", "commercial_manager", "media", "sales"] as const;
-type Approval = { id: string; status: string; content: { briefId?: string; format?: string; prompt?: string }; expires_at: string };
+type Approval = { id: string; status: string; content: { briefId?: string; format?: string; prompt?: string; duration?: number }; expires_at: string };
+const VIDEO_STATE = { submitting: "enviando ao provedor", running: "gerando", done: "pronto", failed: "falhou", unknown: "resultado desconhecido" };
 
 export default async function BriefPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ ok?: string; erro?: string }> }) {
   const { id } = await params;
@@ -22,20 +24,26 @@ export default async function BriefPage({ params, searchParams }: { params: Prom
     .order("created_at", { ascending: false }).limit(50);
   const canImage = role !== "sales";
   const cfg = imageConfig(process.env);
+  const video = videoConfig(process.env);
   let approvals: Approval[] = [], failures: { id: string; last_error: string | null }[] = [];
   if (canImage) {
     const db = adminClient();
     const [a, j] = await Promise.all([
       db.from("approvals").select("id,status,content,expires_at").eq("workspace_id", workspace.id).eq("action_kind", "media.generate")
         .order("created_at", { ascending: false }).limit(100),
-      db.from("jobs").select("id,last_error,payload").eq("workspace_id", workspace.id).eq("kind", "studio.image").eq("status", "failed")
+      db.from("jobs").select("id,last_error,payload").eq("workspace_id", workspace.id).in("kind", ["studio.image", "studio.video"]).eq("status", "failed")
         .order("created_at", { ascending: false }).limit(50),
     ]);
-    approvals = ((a.data ?? []) as Approval[]).filter((x) => x.content.briefId === id).slice(0, 10);
+    approvals = ((a.data ?? []) as Approval[]).filter((x) => x.content.briefId === id).slice(0, 20);
     failures = ((j.data ?? []) as { id: string; last_error: string | null; payload: { briefId?: string } }[])
       .filter((x) => x.payload.briefId === id).slice(0, 5);
   }
   const rows = (assets.data ?? []) as AssetRow[];
+  // Os dois tipos usam a mesma ação de aprovação; só o pedido de vídeo tem duração.
+  const imageApprovals = approvals.filter((a) => !a.content.duration);
+  const videoApprovals = approvals.filter((a) => a.content.duration);
+  const videoStates = new Map(rows.filter((a) => a.kind === "video")
+    .map((a) => [(a.refs as { approvalId?: string }).approvalId, (a.refs as { video?: VideoState }).video]));
 
   return (
     <>
@@ -68,7 +76,7 @@ export default async function BriefPage({ params, searchParams }: { params: Prom
               <button className={buttonCls}>Pedir aprovação</button>
             </form>
           )}
-          {approvals.map((a) => (
+          {imageApprovals.map((a) => (
             <div key={a.id} className="mt-3 border-t border-stone-100 pt-2 text-sm">
               <p>{a.content.format}: {{ pending: "aguardando o proprietário", approved: "aprovado", rejected: "recusado", revoked: "substituído", used: "executado" }[a.status]}</p>
               {a.status === "pending" && <Link className="underline" href="/comando">Ver na Central de comando</Link>}
@@ -81,6 +89,39 @@ export default async function BriefPage({ params, searchParams }: { params: Prom
             </div>
           ))}
           {failures.map((f) => <p key={f.id} className="mt-2 text-sm text-red-900">Falha: {f.last_error}</p>)}
+        </Card>
+        <Card title="Vídeo">
+          {!video.ready ? (
+            <p className="text-sm text-stone-600"><Badge tone="warn">Desligado</Badge> Para ligar, defina no servidor: {video.missing.join(", ")}.</p>
+          ) : !canImage ? <p className="text-sm text-stone-600">Seu papel não solicita geração paga.</p> : (
+            <form action={askVideo} className="grid gap-3">
+              <input type="hidden" name="brief_id" value={id} />
+              <Field label="Formato"><select name="format" className={inputCls}>{VIDEO_FORMATS.map((f) => <option key={f}>{f}</option>)}</select></Field>
+              <Field label="Duração"><select name="duration" className={inputCls}>{VIDEO_DURATIONS.map((d) => <option key={d} value={d}>{d} s (estimado US$ {estimatedUsd(d).toFixed(2)})</option>)}</select></Field>
+              <label className="flex gap-2 text-sm"><input type="checkbox" name="photo" /> Partir da foto do produto (obrigatório para 1:1).</label>
+              <p className="text-sm text-stone-600">Runway, cobrado em créditos; impostos à parte. Limite: {video.dailyLimit} por dia.</p>
+              <label className="flex gap-2 text-sm"><input type="checkbox" name="cost" required /> Confirmo que é uma chamada paga.</label>
+              <button className={buttonCls}>Pedir aprovação</button>
+            </form>
+          )}
+          {videoApprovals.map((a) => {
+            const state = videoStates.get(a.id);
+            const pending = a.status === "approved" || (state && state.state !== "done" && state.state !== "failed" && state.state !== "unknown");
+            return (
+              <div key={a.id} className="mt-3 border-t border-stone-100 pt-2 text-sm">
+                <p>{a.content.format}, {a.content.duration} s: {state ? VIDEO_STATE[state.state]
+                  : { pending: "aguardando o proprietário", approved: "aprovado", rejected: "recusado", revoked: "substituído", used: "executado" }[a.status]}</p>
+                {state?.message && <p className="text-red-900">{state.message}</p>}
+                {a.status === "pending" && <Link className="underline" href="/comando">Ver na Central de comando</Link>}
+                {canImage && pending && (
+                  <form action={runVideo}>
+                    <input type="hidden" name="brief_id" value={id} /><input type="hidden" name="approval_id" value={a.id} />
+                    <button className={ghostCls}>{state ? "Verificar de novo" : "Gerar agora"}</button>
+                  </form>
+                )}
+              </div>
+            );
+          })}
         </Card>
       </div>
 
