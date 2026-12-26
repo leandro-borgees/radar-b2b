@@ -1,5 +1,7 @@
 /** Leituras que uma Skill pode pedir. O nome escolhe uma consulta fixa; o modelo nunca escolhe nem parametriza. */
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { recall } from "@/modules/companies/memory";
+import { today } from "@/lib/format";
 import { SKILL_TOOLS } from "./contract";
 
 type Query = { table: string; columns: string; order: string; only?: Record<string, unknown> };
@@ -30,5 +32,15 @@ export async function readTool(db: SupabaseClient, ws: string, name: string, sub
   }
   const { data, error } = await q.order(query.order, { ascending: false }).limit(SAMPLE);
   if (error) throw new Error(error.message);
-  return data as unknown as Record<string, unknown>[];
+  const rows = data as unknown as Record<string, unknown>[];
+  // Uma única empresa identificada: junta os poucos fatos vigentes dela, com fonte (memória R3-09).
+  if (like && name === "companies.read" && rows.length === 1) {
+    const found = await db.from("companies").select("id").eq("workspace_id", ws).ilike("name", `%${like}%`).limit(2);
+    if (found.error) throw new Error(found.error.message);
+    if (found.data.length === 1) {
+      const facts = await recall(db, ws, found.data[0].id as string, "prospecting", today());
+      if (facts.length) return [{ ...rows[0], memoria: facts.map((f) => ({ kind: f.kind, key: f.key, value: f.value, confidence: f.confidence, source: f.source })) }];
+    }
+  }
+  return rows;
 }

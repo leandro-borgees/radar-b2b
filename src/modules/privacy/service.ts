@@ -39,6 +39,12 @@ async function contactOf(db: SupabaseClient, ws: string, id: string) {
   return c;
 }
 
+async function hasTable(db: SupabaseClient, table: string) {
+  const probe = await db.from(table).select("id").limit(1);
+  if (probe.error && !["42P01", "PGRST205"].includes(probe.error.code ?? "")) throw new Error(probe.error.message);
+  return !probe.error;
+}
+
 /** Tudo que se liga ao titular. Telefone compartilhado com outro contato não arrasta dados dele. */
 async function linked(db: SupabaseClient, ws: string, c: Contact) {
   const by = (table: string, column: string, values: string[]) => values.length
@@ -76,6 +82,11 @@ async function linked(db: SupabaseClient, ws: string, c: Contact) {
     activities: await by("activities", "opportunity_id", oppIds),
     qualifications: await by("lead_qualifications", "opportunity_id", oppIds),
     conversions: await by("conversion_events", "opportunity_id", oppIds),
+    // Memória da empresa e recomendações de kit (0036). Sem as tabelas, não há o que tratar.
+    ...(await hasTable(db, "company_memory")
+      ? { companyMemory: await by("company_memory", "contact_id", [c.id]),
+        kitRecommendations: merge(await by("kit_recommendations", "contact_id", [c.id]), await by("kit_recommendations", "opportunity_id", oppIds)) }
+      : { companyMemory: [] as Row[], kitRecommendations: [] as Row[] }),
   };
 }
 
@@ -226,6 +237,11 @@ export async function anonymizeSubject(
   const now = new Date().toISOString();
   await patch("proposal_links", ids(d.proposalLinks.filter((l) => !l.revoked_at)), { revoked_at: now });
   await patch("art_versions", ids(d.artDecisions.filter((a) => a.token_hash)), { token_hash: null, token_expires_at: null });
+  // O que foi aprendido sobre a pessoa é apagado; o pedido livre das recomendações também.
+  if (d.companyMemory.length) {
+    for (const part of chunks(ids(d.companyMemory) as string[])) ok(await db.from("company_memory").delete().eq("workspace_id", ws).in("id", part));
+  }
+  await patch("kit_recommendations", ids(d.kitRecommendations), { brief: {} });
   // Antes de apagar o contato: se falhar aqui, ele ainda identifica o que falta.
   await scrubMentions(db, ws, c, d.sharedPhone);
   if (c.company_id) ok(await db.from("reactivation_drafts").delete().eq("workspace_id", ws).eq("company_id", c.company_id));
@@ -309,6 +325,11 @@ async function scrubMentions(db: SupabaseClient, ws: string, c: Contact, sharedP
       await write("process_versions", [r], { content: deep(r.content), content_hash: `anonimizado:${r.content_hash}` });
     }
   } else if (!["42P01", "PGRST205"].includes(processes.error.code ?? "")) throw new Error(processes.error.message);
+  // Memória e recomendações (0036): texto escrito por pessoas pode citar o titular.
+  if (await hasTable(db, "company_memory")) {
+    for (const column of ["key", "value", "source_url"]) await rewrite("company_memory", column);
+    await rewrite("kit_recommendations", "brief");
+  }
   // Fila: só o que já terminou.
   const jobs = await find("jobs", ["status", "payload", "last_error"], (r) => !["done", "failed", "cancelled"].includes(String(r.status)));
   await write("jobs", jobs, { payload: {}, last_error: null });

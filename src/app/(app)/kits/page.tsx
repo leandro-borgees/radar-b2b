@@ -28,7 +28,9 @@ export default async function Kits({ searchParams }: { searchParams: Promise<Par
 
   return (
     <>
-      <PageHeader title="Kits" hint="Por ocasião e faixa. A viabilidade é recalculada com os dados atuais do catálogo." />
+      <PageHeader title="Kits" hint="Por ocasião e faixa. A viabilidade é recalculada com os dados atuais do catálogo.">
+        {commercial && <Link className={ghostCls} href="/kits/configurar">Configurar kit para um pedido</Link>}
+      </PageHeader>
       <Flash params={sp} />
       {!commercial && <p className="mb-4 rounded-md bg-amber-50 p-3 text-sm">Seu papel não tem acesso a preços e prazos; a viabilidade não é calculada.</p>}
       {commercial && (

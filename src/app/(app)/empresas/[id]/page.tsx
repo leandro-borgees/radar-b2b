@@ -91,6 +91,10 @@ export default async function Page({ params, searchParams }:
             </div>
           </div>
         </Card>
+        <Card title="Memória comercial">
+          <p className="text-sm">Linha do tempo, fatos com fonte, objeções e alertas de recompra.</p>
+          <Link className="text-sm underline" href={`/empresas/${c.id}/memoria`}>Abrir memória da empresa</Link>
+        </Card>
         <Card title="Contatos">
           {!contacts.length ? <Empty>Nenhum contato.</Empty> : (
             <ul className="space-y-3 text-sm">{contacts.map((p) => {

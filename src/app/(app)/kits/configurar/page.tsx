@@ -1,0 +1,162 @@
+import Link from "next/link";
+import { Badge, buttonCls, Card, Empty, Field, Flash, ghostCls, inputCls, PageHeader } from "@/components/ui";
+import { requireContext } from "@/lib/auth";
+import { brl, date, today } from "@/lib/format";
+import { COMMERCIAL } from "@/lib/roles";
+import { loadCatalog } from "@/modules/kits/catalog";
+import { buildOptions, evaluateKit, MAX_ITEMS, parseRequest, type Evaluated, type KitRequest } from "@/modules/kits/configure";
+import { loadKitMetrics } from "@/modules/kits/recommendations";
+import type { KitItem } from "@/modules/kits/rules";
+import type { Kit } from "@/modules/sales/briefing";
+import { createKit, quoteKit, saveKitRecommendation } from "../actions";
+
+type Params = Record<string, string | undefined>;
+const pct = (bps: number) => `${(bps / 100).toFixed(1)}%`;
+
+export default async function Configure({ searchParams }: { searchParams: Promise<Params> }) {
+  const { supabase, workspace } = await requireContext(COMMERCIAL);
+  const sp = await searchParams;
+  const [products, { data: kits }, { data: categories }, { data: opportunities }, metrics] = await Promise.all([
+    loadCatalog(supabase, workspace.id),
+    supabase.from("kits").select("id,name,occasion,tier,items,active").eq("workspace_id", workspace.id).eq("active", true).order("name"),
+    supabase.from("categories").select("id,name").eq("workspace_id", workspace.id).order("name"),
+    supabase.from("opportunities").select("id,title").eq("workspace_id", workspace.id).order("created_at", { ascending: false }).limit(100),
+    loadKitMetrics(supabase, workspace.id),
+  ]);
+  const custom: KitItem[] = Array.from({ length: MAX_ITEMS }, (_, i) => ({ product_id: sp[`item_${i}`] ?? "", per_kit: Number(sp[`qty_${i}`] || 1) }))
+    .filter((i) => i.product_id);
+  const params = Object.entries(sp).filter(([k, v]) => v && k !== "ok" && k !== "erro") as [string, string][];
+  const query = new URLSearchParams(params).toString();
+
+  let request: KitRequest | null = null, problem = "";
+  if (sp.quantity) {
+    try {
+      request = parseRequest((k) => sp[k] ?? "", today(workspace.timezone), workspace.commercial_rules);
+    } catch (e) {
+      problem = (e as Error).message;
+    }
+  }
+  const built = request ? buildOptions(products, (kits ?? []) as Kit[], request) : null;
+  const mine = request && custom.length ? evaluateKit(custom, products, request) : null;
+  const nameOf = (id: string) => products.find((p) => p.id === id)?.name ?? "produto removido";
+
+  const adjust = (items: KitItem[]) => {
+    const next = new URLSearchParams(params.filter(([k]) => !k.startsWith("item_") && !k.startsWith("qty_")));
+    items.forEach((i, n) => { next.set(`item_${n}`, i.product_id); next.set(`qty_${n}`, String(i.per_kit)); });
+    return `/kits/configurar?${next}`;
+  };
+  const hidden = (items: KitItem[]) => items.map((i, n) => (
+    <span key={i.product_id}><input type="hidden" name={`product_${n}`} value={i.product_id} /><input type="hidden" name={`per_kit_${n}`} value={i.per_kit} /></span>
+  ));
+
+  const card = (label: string, e: Evaluated, key: string) => (
+    <Card key={key} title={`${label}: ${e.option.title}`}>
+      <ul className="text-sm">
+        {e.option.items.map((i, n) => (
+          <li key={i.description}>{e.items[n].per_kit} × {i.description} a {brl(i.unit_price_cents)}
+            {(i.variant || i.engraving) && ` (${[i.variant, i.engraving].filter(Boolean).join(", ")})`}</li>
+        ))}
+      </ul>
+      <p className="mt-2 text-sm"><strong>{brl(e.perKitCents)}</strong> por kit · total <strong>{brl(e.option.totalCents)}</strong></p>
+      <p className="text-sm">Custo interno {brl(e.option.costCents)} · margem {pct(e.option.marginBps)} (mínimo {pct(e.option.minMarginBps)})</p>
+      <p className="text-sm">Entrega estimada em {date(e.option.deliveryEstimate)} ({e.option.leadDays} dias)</p>
+      {!!e.overBudgetCents && <p className="text-sm"><Badge tone="bad">Acima do orçamento</Badge> {brl(e.overBudgetCents)} no total</p>}
+      {!!e.option.reasons.length && <p className="my-1 text-sm"><Badge tone="warn">Exige aprovação da gestão</Badge> {e.option.reasons.join("; ")}</p>}
+      {!!e.notes.length && <ul className="mt-1 list-disc pl-5 text-sm text-stone-600">{e.notes.map((n) => <li key={n}>{n}</li>)}</ul>}
+      <p className="mt-2 text-sm"><Link className="underline" href={adjust(e.items)}>Ajustar itens</Link></p>
+      <form className="mt-2 flex flex-wrap gap-2">
+        <input type="hidden" name="query" value={query} />{hidden(e.items)}
+        <select className={`${inputCls} max-w-xs`} name="opportunity_id" required aria-label="Oportunidade">
+          <option value="">Oportunidade</option>{opportunities?.map((x) => <option key={x.id} value={x.id}>{x.title}</option>)}
+        </select>
+        <input className={`${inputCls} max-w-48`} name="billed_by" required defaultValue={workspace.name} aria-label="Quem fatura" />
+        <button className={ghostCls} formAction={saveKitRecommendation}>Salvar no CRM</button>
+        <button className={buttonCls} formAction={quoteKit}>Criar cotação</button>
+      </form>
+      <details className="mt-2"><summary className="cursor-pointer text-sm">Salvar como kit (fica disponível no atendimento)</summary>
+        <form action={createKit} className="mt-2 flex flex-wrap gap-2">
+          {hidden(e.items)}<input type="hidden" name="tier" value={label === "Econômica" ? "economy" : label === "Premium" ? "premium" : "intermediate"} />
+          <input className={`${inputCls} max-w-48`} name="name" required placeholder="Nome do kit" aria-label="Nome do kit" />
+          <input className={`${inputCls} max-w-48`} name="occasion" required defaultValue={request?.purpose} placeholder="Ocasião" aria-label="Ocasião" />
+          <button className={ghostCls}>Salvar kit</button>
+        </form>
+      </details>
+    </Card>
+  );
+
+  const text = (name: string, label: string, mode?: "decimal") => (
+    <Field label={label}><input className={inputCls} name={name} defaultValue={sp[name]} inputMode={mode} /></Field>
+  );
+
+  return (
+    <>
+      <PageHeader title="Configurar kit" hint="Só produtos reais do catálogo. Preço, custo, margem e prazo seguem as mesmas regras das cotações.">
+        <Link className={ghostCls} href="/kits">Kits salvos</Link>
+      </PageHeader>
+      <Flash params={{ ok: sp.ok, erro: problem || sp.erro }} />
+      <form className="space-y-4">
+        <Card title="Pedido">
+          <div className="grid gap-3 sm:grid-cols-3">
+            {text("purpose", "Evento ou finalidade")}
+            {text("audience", "Público")}
+            <Field label="Número de kits"><input className={inputCls} name="quantity" type="number" min={1} required defaultValue={sp.quantity} /></Field>
+            {text("budget_unit", "Orçamento por kit", "decimal")}
+            {text("budget_total", "Orçamento total", "decimal")}
+            <Field label="Data de entrega"><input className={inputCls} name="needed_by" type="date" defaultValue={sp.needed_by} /></Field>
+            <Field label="Categoria"><select className={inputCls} name="category" defaultValue={sp.category ?? ""}>
+              <option value="">Combinar categorias</option>{categories?.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select></Field>
+            <Field label="Itens por kit"><input className={inputCls} name="size" type="number" min={1} max={MAX_ITEMS} defaultValue={sp.size ?? "3"} /></Field>
+            {text("engraving", "Personalização (gravação)")}
+            {text("variant", "Preferência de variante")}
+            {text("freight", "Frete cobrado", "decimal")}
+            {text("engraving_cost", "Custo de gravação (total)", "decimal")}
+            {text("packaging_cost", "Custo de embalagem (total)", "decimal")}
+            {text("freight_cost", "Custo de frete (total)", "decimal")}
+          </div>
+        </Card>
+        <Card title="Itens da sua configuração (opcional)">
+          <div className="space-y-2">
+            {Array.from({ length: MAX_ITEMS }, (_, i) => (
+              <div key={`${i}-${sp[`item_${i}`] ?? ""}`} className="flex gap-2">
+                <select className={inputCls} name={`item_${i}`} defaultValue={sp[`item_${i}`] ?? ""} aria-label={`Produto ${i + 1}`}>
+                  <option value="">Sem item</option>{products.filter((p) => p.available).map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+                </select>
+                <input className={`${inputCls} max-w-28`} name={`qty_${i}`} type="number" min={1} defaultValue={sp[`qty_${i}`] ?? "1"} aria-label={`Unidades do produto ${i + 1} por kit`} />
+              </div>
+            ))}
+          </div>
+          <button className={`${buttonCls} mt-3`}>Calcular opções</button>
+        </Card>
+      </form>
+
+      {built && (
+        <div className="mt-4 space-y-3">
+          {built.notes.map((n) => <p key={n} className="rounded-md bg-amber-50 p-3 text-sm">{n}</p>)}
+          <div className="grid gap-3 md:grid-cols-2">
+            {mine && (mine.ok ? card("Sua escolha", mine.value, "mine")
+              : <Empty>Sua configuração ({custom.map((i) => nameOf(i.product_id)).join(", ")}): {mine.problems.join(", ")}</Empty>)}
+            {built.options.map((o) => card((o as Evaluated & { label: string }).label, o, o.option.key + o.option.title))}
+            {built.alternatives.map((o, n) => card("Alternativa fora do orçamento", o, `alt${n}`))}
+          </div>
+          {!!built.excluded.length && (
+            <Card title="Fora das opções">
+              <ul className="text-sm">{built.excluded.map((e, i) => <li key={i}>{e.title}: {e.problems.join(", ")}</li>)}</ul>
+            </Card>
+          )}
+        </div>
+      )}
+      {metrics && (
+        <div className="mt-4">
+          <Card title="Recomendações e vendas">
+            <p className="text-sm">{metrics.recommended} recomendação(ões) salvas, {metrics.quoted} viraram orçamento, {metrics.sold} venda(s) aceita(s).</p>
+            {!!metrics.sold && (
+              <p className="text-sm">Aceitação {pct(metrics.acceptanceBps ?? 0)} · ticket {brl(metrics.ticketCents ?? 0)} · {metrics.itemsPerOrder?.toFixed(1)} itens por pedido
+                · margem {metrics.marginBps === null ? "sem custo" : pct(metrics.marginBps)} · {metrics.repeatCustomers} cliente(s) com recompra</p>
+            )}
+            {!!metrics.combos.length && <ul className="list-disc pl-5 text-sm">{metrics.combos.map(([name, n]) => <li key={name}>{name}: {n} venda(s)</li>)}</ul>}
+          </Card>
+        </div>
+      )}
+    </>
+  );
+}

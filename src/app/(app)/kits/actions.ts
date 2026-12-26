@@ -2,6 +2,11 @@
 import { requireContext } from "@/lib/auth";
 import { done, fail } from "@/lib/flash";
 import { COMMERCIAL } from "@/lib/roles";
+import { today } from "@/lib/format";
+import { advanceStage } from "@/modules/crm/service";
+import { adminClient } from "@/lib/supabase/admin";
+import { parseRequest } from "@/modules/kits/configure";
+import { convertRecommendation, saveRecommendation, type Choice } from "@/modules/kits/recommendations";
 import { loadCatalog } from "@/modules/kits/catalog";
 import { kitViability, TIERS, type KitItem } from "@/modules/kits/rules";
 import { must, text } from "@/modules/sales/db";
@@ -38,4 +43,50 @@ export async function toggleKit(form: FormData) {
   await must(supabase.from("kits").update({ active: text(form, "active") === "true" })
     .eq("workspace_id", workspace.id).eq("id", text(form, "id")).select("id"), "/kits");
   done("/kits", "Kit atualizado.");
+}
+
+/** O navegador só manda o pedido e os identificadores; o servidor recalcula preço, custo, margem e prazo. */
+async function choiceOf(form: FormData) {
+  const { supabase, workspace } = await requireContext(COMMERCIAL);
+  const query = new URLSearchParams(text(form, "query"));
+  const back = `/kits/configurar?${query}`;
+  const opportunityId = text(form, "opportunity_id"), billedBy = text(form, "billed_by");
+  if (!opportunityId) fail(back, "Escolha a oportunidade.");
+  const items: KitItem[] = [];
+  for (let i = 0; i < 6; i++) {
+    const product_id = text(form, `product_${i}`);
+    if (product_id) items.push({ product_id, per_kit: Number(text(form, `per_kit_${i}`)) || 0 });
+  }
+  if (items.some((i) => !Number.isInteger(i.per_kit) || i.per_kit < 1)) fail(back, "Quantidade por kit inválida.");
+  let request;
+  try {
+    request = parseRequest((k) => query.get(k) ?? "", today(workspace.timezone), workspace.commercial_rules);
+  } catch (e) {
+    return fail(back, (e as Error).message);
+  }
+  const choice: Choice = {
+    workspaceId: workspace.id, opportunityId, items, request, billedBy: billedBy || workspace.name,
+    quoteDays: workspace.commercial_rules.quote_days ?? 2,
+  };
+  return { supabase, workspace, back, choice };
+}
+
+export async function saveKitRecommendation(form: FormData) {
+  const { supabase, back, choice } = await choiceOf(form);
+  const result = await saveRecommendation(supabase, choice);
+  if ("error" in result) fail(back, result.error);
+  done(back, "Recomendação salva no CRM.");
+}
+
+export async function quoteKit(form: FormData) {
+  const { supabase, workspace, back, choice } = await choiceOf(form);
+  const result = await convertRecommendation(supabase, choice);
+  if ("error" in result) return fail(result.quoteId ? `/cotacoes/${result.quoteId}` : back, result.error);
+  if (result.already) done(`/cotacoes/${result.quoteId}`, "Esta recomendação já tinha virado orçamento.");
+  try {
+    await advanceStage(supabase, adminClient(), workspace.id, choice.opportunityId, "Cotação");
+  } catch (e) {
+    console.error("avanço do funil Cotação", (e as Error).message);
+  }
+  done(`/cotacoes/${result.quoteId}`, "Rascunho gerado a partir do kit. Confira insumo, prazo e custos antes de publicar.");
 }
