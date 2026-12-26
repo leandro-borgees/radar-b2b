@@ -1,6 +1,6 @@
 # Operação, publicação e rollback
 
-Estado em 25/12/2026. **As migrações 0011 a 0019 foram aplicadas no Supabase de produção. O branch `main` não foi alterado: o que está no ar é o código anterior.** O esquema real foi comparado com um banco local montado pelos mesmos arquivos: colunas, restrições, índices, políticas e gatilhos iguais; só a função `private.bind_art_version` (0007) difere num comentário. A `0020_tighten_permissions` foi aplicada em 26/12/2026. Não reaplique as migrações 0011 a 0019; os passos de aplicação abaixo ficam como registro.
+Estado em 25/12/2026. **As migrações 0011 a 0019 foram aplicadas no Supabase de produção. O Radar 2.0 foi publicado no `main` em 26/12/2026 e está no ar; segue sem homologação com os serviços reais.** O esquema real foi comparado com um banco local montado pelos mesmos arquivos: colunas, restrições, índices, políticas e gatilhos iguais; só a função `private.bind_art_version` (0007) difere num comentário. A `0020_tighten_permissions` foi aplicada em 26/12/2026. Não reaplique as migrações 0011 a 0019; os passos de aplicação abaixo ficam como registro.
 
 Documentos relacionados: `docs/operacao.md` (operação do dia a dia, anterior ao 2.0), `docs/publicacao-vercel.md` e `docs/publicacao-vps.md` (passos de hospedagem), `SEGURANCA.md` (travas e riscos).
 

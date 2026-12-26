@@ -13,7 +13,7 @@ Branch `radar-2.0` (local). `main` publica em produção; não enviar sem autori
 | Verificação | 44 arquivos de teste, 474 passaram, 1 todo. Lint e typecheck sem erro. Build não reexecutado nesta documentação. |
 | Documentação do 2.0 | `ARQUITETURA.md`, `AGENTES.md`, `INTEGRACOES.md`, `SEGURANCA.md`, `OPERACAO.md`, `HOMOLOGACAO.md`, `INVENTARIO.md`, `ROADMAP.md`. |
 
-No Supabase: 0011 a 0019 aplicadas. `main` sem alteração.
+No Supabase: 0011 a 0019 aplicadas. O Radar 2.0 foi publicado no `main` em 26/12/2026 e está no ar; segue sem homologação com os serviços reais.
 
 ## Bloqueios externos
 
