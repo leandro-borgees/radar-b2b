@@ -126,22 +126,25 @@ export const hasInternalTerms = (text: string) =>
 
 export type CatalogProduct = {
   id: string; name: string; category_id: string | null; description: string | null; min_quantity: number;
+  /** Prazo cadastrado em dias corridos; ausente = não informado. */
+  lead_days?: number | null;
   /** Faixas de preço de venda. Custo e margem nunca são carregados. */
   price_tiers: { min_quantity: number; unit_price_cents: number }[];
 };
 export type Kit = { id: string; name: string; occasion: string; tier: Tier; items: { product_id: string; per_kit: number }[] };
 export type Tier = "economy" | "intermediate" | "premium";
 export const TIER_LABEL: Record<Tier, string> = { economy: "Econômico", intermediate: "Intermediário", premium: "Premium" };
-export type Suggestion = { productId: string; name: string; unitPriceCents: number | null; fitsBudget: boolean | null; belowMinimum: boolean };
+export type Suggestion = { productId: string; name: string; unitPriceCents: number | null; fitsBudget: boolean | null; belowMinimum: boolean; leadDays?: number | null };
 export type Recommendations = {
   products: Suggestion[];
-  tiers: { tier: Tier; label: string; from: "kit" | "preço"; items: { productId: string; name: string; perKit: number }[] }[];
+  tiers: { tier: Tier; label: string; from: "kit" | "preço"; name?: string; items: { productId: string; name: string; perKit: number }[] }[];
 };
 
 export function unitPrice(p: CatalogProduct, quantity: number | null): number | null {
   const tiers = [...p.price_tiers].filter((t) => t.unit_price_cents > 0).sort((a, b) => a.min_quantity - b.min_quantity);
   if (!tiers.length) return null;
-  return (tiers.filter((t) => t.min_quantity <= (quantity ?? tiers[0].min_quantity)).at(-1) ?? tiers[0]).unit_price_cents;
+  // Abaixo da primeira faixa não há preço cadastrado.
+  return tiers.filter((t) => t.min_quantity <= (quantity ?? tiers[0].min_quantity)).at(-1)?.unit_price_cents ?? null;
 }
 
 export function recommend(catalog: CatalogProduct[], kits: Kit[], f: Fields, text: string): Recommendations {
@@ -156,7 +159,7 @@ export function recommend(catalog: CatalogProduct[], kits: Kit[], f: Fields, tex
   })).filter((x) => x.score >= 3).sort((a, b) => b.score - a.score || a.p.name.localeCompare(b.p.name)).map((x) => x.p);
   const suggest = (p: CatalogProduct): Suggestion => {
     const price = unitPrice(p, quantity);
-    return { productId: p.id, name: p.name, unitPriceCents: price, belowMinimum: !!quantity && quantity < p.min_quantity,
+    return { productId: p.id, name: p.name, unitPriceCents: price, belowMinimum: !!quantity && quantity < p.min_quantity, leadDays: p.lead_days ?? null,
       fitsBudget: price && quantity && budget ? price * quantity <= budget : null };
   };
 
@@ -166,7 +169,7 @@ export function recommend(catalog: CatalogProduct[], kits: Kit[], f: Fields, tex
   for (const tier of ["economy", "intermediate", "premium"] as const) {
     const kit = kits.find((k) => k.tier === tier && [...words(k.occasion)].some((w) => occasion.has(w))
       && k.items.length && k.items.every((i) => byId.has(i.product_id)));
-    if (kit) tiers.push({ tier, label: TIER_LABEL[tier], from: "kit",
+    if (kit) tiers.push({ tier, label: TIER_LABEL[tier], from: "kit", name: kit.name,
       items: kit.items.map((i) => ({ productId: i.product_id, name: byId.get(i.product_id)!.name, perKit: i.per_kit })) });
   }
   if (!tiers.length) {
@@ -205,6 +208,8 @@ export function composeReply(o: { name: string | null; handoffs: Handoff[]; know
   for (const k of o.knowledge) if (!hasInternalTerms(k.answer)) parts.push(k.answer);
   const names = o.rec.products.filter((p) => !p.belowMinimum).slice(0, 3).map((p) => p.name);
   if (names.length) parts.push(`Temos no catálogo opções como: ${names.join(", ")}.`);
+  const kits = o.rec.tiers.flatMap((t) => (t.from === "kit" && t.name && !hasInternalTerms(t.name) ? [`${t.name} (${t.label.toLowerCase()})`] : []));
+  if (kits.length) parts.push(`Também montamos kits: ${kits.join(", ")}.`);
   if (o.handoffs.length) parts.push("Vou confirmar a sua dúvida com a equipe e retorno por aqui.");
   const order: Key[] = ["product", "quantity", "needed_by", "destination", "occasion", "company", "restrictions"];
   const ask = order.filter((k) => o.missing.includes(k)).slice(0, 3).map((k) => `- ${QUESTION[k]}`);

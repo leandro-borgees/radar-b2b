@@ -1,8 +1,12 @@
 /** Leitura e gravação do atendimento. Sem select embutido (testável) e sempre filtrado por workspace. */
+import { createHash } from "node:crypto";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { today } from "@/lib/format";
 import { createOpportunity, isProtected, upsertCompany, upsertContact } from "@/modules/crm/service";
+import { loadCatalog as loadCommercialCatalog } from "@/modules/kits/catalog";
+import { leadDays, tierPrice, tiersOf } from "@/modules/kits/rules";
 import { chunks, fetchAll } from "@/modules/reports/fetch";
+import { isOption, NO_EXTRAS, productOption, type Option } from "@/modules/sales/briefing";
 import { addDays, forecastDays } from "@/modules/sales/pricing";
 import { inboundSince, slaState, type SlaState } from "@/modules/scoring/sla";
 import { backfillResponse } from "./response";
@@ -65,14 +69,18 @@ export async function loadLead(db: SupabaseClient, ws: string, opportunityId: st
 export type Lead = NonNullable<Awaited<ReturnType<typeof loadLead>>>;
 
 /** Só colunas que podem chegar ao comprador ou ajudar o operador: custo e margem nunca são lidos. */
-export async function loadCatalog(db: SupabaseClient, ws: string): Promise<{ catalog: CatalogProduct[]; kits: Kit[] }> {
+export async function loadCatalog(db: SupabaseClient, ws: string, rules: Record<string, number> = {}): Promise<{ catalog: CatalogProduct[]; kits: Kit[] }> {
   const products = must(await db.from("products").select("id,name,category_id,description,min_quantity")
     .eq("workspace_id", ws).eq("published", true).eq("available", true).order("name").limit(500)) as Omit<CatalogProduct, "price_tiers">[];
-  const prices = must(await db.from("product_commercials").select("product_id,price_tiers").eq("workspace_id", ws).limit(1000)) as
-    { product_id: string; price_tiers: CatalogProduct["price_tiers"] }[];
+  const prices = must(await db.from("product_commercials").select("product_id,price_tiers,supplier_lead_days,art_days,personalization_days")
+    .eq("workspace_id", ws).limit(1000)) as
+    { product_id: string; price_tiers: unknown; supplier_lead_days: number | null; art_days: number | null; personalization_days: number | null }[];
   const kits = must(await db.from("kits").select("id,name,occasion,tier,items").eq("workspace_id", ws).eq("active", true).order("name").limit(200)) as Kit[];
-  const byProduct = new Map(prices.map((p) => [p.product_id, p.price_tiers]));
-  return { catalog: products.map((p) => ({ ...p, price_tiers: byProduct.get(p.id) ?? [] })), kits };
+  const byProduct = new Map(prices.map((p) => [p.product_id, p]));
+  return { catalog: products.map((p) => {
+    const c = byProduct.get(p.id);
+    return { ...p, price_tiers: tiersOf(c?.price_tiers), lead_days: c ? leadDays(c as never, rules) : null };
+  }), kits };
 }
 
 /** Só o que é público e aprovado. */
@@ -120,7 +128,7 @@ export async function saveQualification(db: SupabaseClient, ws: string, lead: Le
 
 /** Fluxo completo. `step` permite ao agente registrar cada acesso como ferramenta. */
 export async function qualifyLead(db: SupabaseClient, ws: string, opportunityId: string, o: {
-  timezone: string; ai?: Ai; operator?: Partial<Record<Key, string>>;
+  timezone: string; rules?: Record<string, number>; ai?: Ai; operator?: Partial<Record<Key, string>>;
   step?: <T>(tool: string, fn: () => Promise<T>) => Promise<T>;
   /** false = só salva a qualificação, sem tocar na oportunidade. */
   crm?: boolean;
@@ -128,7 +136,7 @@ export async function qualifyLead(db: SupabaseClient, ws: string, opportunityId:
   const step = o.step ?? (<T>(_: string, fn: () => Promise<T>) => fn());
   const lead = await step("crm.read", () => loadLead(db, ws, opportunityId));
   if (!lead) return null;
-  const { catalog, kits } = await step("catalog.read", () => loadCatalog(db, ws));
+  const { catalog, kits } = await step("catalog.read", () => loadCatalog(db, ws, o.rules));
   const knowledge = await step("knowledge.read", () => loadKnowledge(db, ws));
   // Correções do operador sobrevivem a novas execuções; campo apagado por ele volta a ser automático.
   const saved = await step("crm.read", () => loadSaved(db, ws, opportunityId));
@@ -264,7 +272,16 @@ export async function openFromRequest(db: SupabaseClient, ws: string, requestId:
   return created.id;
 }
 
-/** Rascunho sem preço, com os mesmos padrões da tela de cotações. Não publica nem envia nada. */
+/** Id derivado da oportunidade: duas execuções simultâneas colidem na chave primária em vez de duplicar. */
+export function draftQuoteId(ws: string, opportunityId: string) {
+  const h = createHash("sha256").update(`attendance-quote:${ws}:${opportunityId}`).digest("hex");
+  return `${h.slice(0, 8)}-${h.slice(8, 12)}-5${h.slice(13, 16)}-8${h.slice(17, 20)}-${h.slice(20, 32)}`;
+}
+
+/**
+ * Rascunho calculado no servidor a partir do catálogo: preço só de faixa cadastrada (senão 0),
+ * sempre pendente de revisão. Não publica nem envia nada.
+ */
 export async function createQuoteDraft(db: SupabaseClient, ws: string, o: {
   opportunityId: string; billedBy: string; productIds: string[]; timezone: string; rules: Record<string, number>;
 }): Promise<{ quoteId: string; created: boolean }> {
@@ -272,21 +289,57 @@ export async function createQuoteDraft(db: SupabaseClient, ws: string, o: {
     { id: string; company_id: string | null } | null;
   if (!opp) throw new Error("Oportunidade não encontrada.");
   if (opp.company_id && await isProtected(db, ws, opp.company_id)) throw new Error("Carteira protegida: cotação bloqueada até a gestão liberar.");
+  const derived = draftQuoteId(ws, opp.id);
   const existing = must(await db.from("quotes").select("id").eq("workspace_id", ws).eq("opportunity_id", opp.id).limit(1)) as { id: string }[];
-  if (existing[0]) return { quoteId: existing[0].id, created: false };
-  if (!o.billedBy.trim()) throw new Error("Informe quem fatura.");
+  // Um rascunho próprio interrompido antes da versão é completado; qualquer outro orçamento é reaproveitado.
+  if (existing[0] && existing[0].id !== derived) return { quoteId: existing[0].id, created: false };
+  if (existing[0]) {
+    const versions = must(await db.from("quote_versions").select("id").eq("workspace_id", ws).eq("quote_id", derived).limit(1)) as { id: string }[];
+    if (versions.length) return { quoteId: derived, created: false };
+  } else if (!o.billedBy.trim()) throw new Error("Informe quem fatura.");
+
   const saved = await loadSaved(db, ws, opp.id);
   const fields = saved?.data.fields ?? {};
-  const names = o.productIds.length
-    ? (must(await db.from("products").select("name").eq("workspace_id", ws).in("id", o.productIds)) as { name: string }[]).map((p) => p.name)
-    : fields.product ? [fields.product.value] : [];
-  const items = names.map((description) => ({ description, variant: "", engraving: "", quantity: Number(fields.quantity?.value) || 1, unit_price_cents: 0 }));
-  const quote = must(await db.from("quotes").insert({ workspace_id: ws, opportunity_id: opp.id, billed_by: o.billedBy.trim().slice(0, 160) })
-    .select("id").single()) as { id: string };
+  const all = await loadCommercialCatalog(db, ws);
+  const wanted = fields.product?.value.trim().toLowerCase();
+  const chosen = o.productIds.length ? all.filter((p) => o.productIds.includes(p.id))
+    : all.filter((p) => p.name.trim().toLowerCase() === wanted).slice(0, 1);
+  const asked = Number(fields.quantity?.value) || null;
+  const quantity = asked ?? 1;
   const start = today(o.timezone);
-  must(await db.from("quote_versions").insert({
-    workspace_id: ws, quote_id: quote.id, version: 1, items, valid_until: addDays(start, o.rules.quote_days ?? 2),
-    delivery_estimate: addDays(start, forecastDays(o.rules)), needs_margin_approval: true,
+  let option: Option | null = null;
+  if (chosen.length === 1 && asked) {
+    const built = productOption(chosen[0], { quantity, today: start, neededBy: fields.needed_by?.value ?? null, rules: o.rules, extras: NO_EXTRAS }, "");
+    if (isOption(built)) option = built;
+  }
+  const lines = chosen.map((p) => ({
+    description: p.name, variant: "", engraving: "", quantity,
+    unit_price_cents: (asked && p.available && asked >= p.min_quantity ? tierPrice(tiersOf(p.commercial?.price_tiers), asked) : null) ?? 0,
   }));
-  return { quoteId: quote.id, created: true };
+  // Produto fora do catálogo entra só pelo texto, sem preço.
+  const items = option?.items ?? (lines.length || !fields.product ? lines
+    : [{ description: fields.product.value, variant: "", engraving: "", quantity, unit_price_cents: 0 }]);
+
+  if (!existing[0]) {
+    const quote = await db.from("quotes").insert({ id: derived, workspace_id: ws, opportunity_id: opp.id, billed_by: o.billedBy.trim().slice(0, 160) });
+    // Outra execução criou no mesmo instante: ela grava a versão.
+    if (quote.error?.code === "23505") return { quoteId: derived, created: false };
+    if (quote.error) throw new Error(quote.error.message);
+  }
+  const version = await db.from("quote_versions").insert({
+    workspace_id: ws, quote_id: derived, version: 1, items, total_cents: items.reduce((s, i) => s + i.quantity * i.unit_price_cents, 0),
+    valid_until: addDays(start, o.rules.quote_days ?? 2),
+    delivery_estimate: option?.deliveryEstimate ?? addDays(start, forecastDays(o.rules)),
+    // Frete e custos extras não informados: uma pessoa revisa antes de publicar.
+    needs_margin_approval: true,
+  }).select("id").single();
+  if (version.error?.code === "23505") return { quoteId: derived, created: false };
+  if (version.error) throw new Error(version.error.message);
+  if (option) {
+    must(await db.from("quote_version_costs").insert({
+      quote_version_id: version.data.id, workspace_id: ws, ...option.costs, margin_bps: option.marginBps,
+      min_margin_bps: option.minMarginBps, needed_by: fields.needed_by?.value ?? null, lead_days: option.leadDays,
+    }));
+  }
+  return { quoteId: derived, created: true };
 }

@@ -116,6 +116,7 @@ export default async function Page({ params, searchParams }: {
                   {rec.products.map((p) => (
                     <li key={p.productId}>
                       {p.name} · {p.unitPriceCents == null ? "preço não informado" : `${brl(p.unitPriceCents)} por unidade`}
+                      {p.leadDays != null ? ` · prazo estimado ${p.leadDays} dias` : " · prazo não informado"}
                       {p.belowMinimum && " · quantidade abaixo do mínimo"}
                       {p.fitsBudget != null && (p.fitsBudget ? " · cabe no orçamento" : " · acima do orçamento")}
                     </li>
@@ -135,7 +136,7 @@ export default async function Page({ params, searchParams }: {
                   <label key={p.productId} className="flex gap-2 text-sm"><input type="checkbox" name="product" value={p.productId} /> {p.name}</label>
                 ))}
                 <Field label="Quem fatura"><input name="billed_by" required maxLength={160} className={inputCls} /></Field>
-                <button className={buttonCls}>Criar rascunho (sem preços)</button>
+                <button className={buttonCls}>Criar rascunho para revisão</button>
               </form>
             )}
           </Card>

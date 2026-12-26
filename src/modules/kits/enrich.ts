@@ -60,6 +60,8 @@ export const IMPORT_COLUMNS: Column[] = [
   { key: "description", label: "Descrição", names: ["descricao"], target: "product", parse: asText },
   { key: "material", label: "Material", names: ["material"], target: "product", parse: asText },
   { key: "variants", label: "Variações", names: ["variacoes"], target: "product", parse: (s) => parseVariants(s.split(";").join("\n")) },
+  { key: "engraving_types", label: "Personalização", names: ["personalizacao", "gravacoes"], target: "product",
+    parse: (s) => s.split(";").map((v) => v.trim().slice(0, 80)).filter(Boolean).slice(0, 20) },
   { key: "min_quantity", label: "Quantidade mínima", names: ["quantidade minima", "minimo"], target: "product", parse: (s, l) => optionalInt(s, l, 1) },
   { key: "available", label: "Disponível", names: ["disponivel"], target: "product", parse: (s, l) => {
     const v = fold(s);
@@ -90,6 +92,7 @@ export type Change = {
 function show(key: string, value: unknown): string {
   if (value === null || value === undefined || value === "" || (Array.isArray(value) && !value.length)) return "não informado";
   if (key === "price_tiers") return formatTiers(tiersOf(value));
+  if (key === "engraving_types") return (value as string[]).join(", ");
   if (key === "variants") return (value as { name: string }[]).map((v) => v.name).join(", ");
   if (key === "cost_cents" || key === "min_margin_bps") return (Number(value) / 100).toFixed(2).replace(".", ",");
   if (typeof value === "boolean") return value ? "sim" : "não";

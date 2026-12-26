@@ -5,10 +5,11 @@ import { flag } from "@/lib/env";
 import { date } from "@/lib/format";
 import { COMMERCIAL } from "@/lib/roles";
 import { adminClient } from "@/lib/supabase/admin";
+import { parsePolicy } from "@/modules/attendance/policy";
 import { listInbox, type InboxRow } from "@/modules/attendance/service";
 import { PAGE_SIZE, pageNumber } from "@/modules/crm/util";
 import { getConnection } from "@/modules/whatsapp/meta";
-import { openLead } from "./actions";
+import { openLead, savePolicy } from "./actions";
 import { Simulator } from "./simulator";
 
 const SLA = { pending: ["No prazo", "neutral"], overdue: ["Atrasado", "bad"], met: ["Respondido no prazo", "good"], late: ["Respondido com atraso", "warn"] } as const;
@@ -23,12 +24,15 @@ type Params = { ok?: string; erro?: string; q?: string; ver?: string; canal?: st
 
 export default async function Page({ searchParams }: { searchParams: Promise<Params> }) {
   const sp = await searchParams;
-  const { supabase, workspace } = await requireContext(COMMERCIAL);
+  const { supabase, workspace, role } = await requireContext(COMMERCIAL);
+  const canConfigure = role === "owner" || role === "commercial_manager";
   const now = new Date();
-  const [rows, connection] = await Promise.all([
+  const [rows, connection, settings] = await Promise.all([
     listInbox(supabase, workspace.id, workspace.timezone, now),
     getConnection(adminClient(), workspace.id),
+    supabase.from("radar_settings").select("channels").eq("workspace_id", workspace.id).maybeSingle(),
   ]);
+  const policy = parsePolicy(settings.data?.channels);
   const live = connection?.status === "connected" && flag("ALLOW_LIVE_SEND");
   const view = sp.ver && sp.ver in VIEWS ? (sp.ver as keyof typeof VIEWS) : "aguardando";
   const active = rows.filter((r) => !r.closed);
@@ -51,7 +55,8 @@ export default async function Page({ searchParams }: { searchParams: Promise<Par
       </PageHeader>
       <Flash params={sp} />
       <p className="mb-4 flex flex-wrap gap-2 text-sm">
-        <Badge tone={live ? "good" : "warn"}>{live ? "WhatsApp: envio real, feito por você" : "WhatsApp sem envio real: envios simulados"}</Badge>
+        <Badge tone={live ? "good" : "warn"}>{live ? "WhatsApp: envio real ativo" : "WhatsApp sem envio real: envios simulados"}</Badge>
+        <Badge tone={policy.autoReply ? "warn" : "neutral"}>Resposta automática: {policy.autoReply ? "ligada" : "desligada"}</Badge>
         <Badge>Aguardando: {active.filter((r) => !r.respondedAt).length}</Badge>
         <Badge tone="bad">Atrasados: {active.filter((r) => r.sla === "overdue").length}</Badge>
         <Badge tone="warn">Precisa de pessoa: {active.filter((r) => r.needsHuman).length}</Badge>
@@ -104,6 +109,23 @@ export default async function Page({ searchParams }: { searchParams: Promise<Par
       )}
       <Pagination page={page} hasNext={filtered.length > page * PAGE_SIZE}
         base={`/atendimento?${new URLSearchParams({ ver: view, ...(sp.q ? { q: sp.q } : {}), ...(sp.canal ? { canal: sp.canal } : {}) })}`} />
+      {canConfigure && (
+        <div className="mt-6">
+          <Card title="Resposta automática no WhatsApp">
+            <p className="mb-2 text-sm text-stone-600">
+              Só responde com o agente Atendimento ligado em autonomia de execução, contato com permissão registrada, janela de 24h,
+              horário comercial e sem pessoa na conversa. Reclamação, desconto, produção ou dúvida sem resposta vão para uma pessoa.
+              Não envia preço, prazo nem cotação.
+            </p>
+            <form action={savePolicy} className="flex flex-wrap items-center gap-2 text-sm">
+              <label className="flex gap-2"><input type="checkbox" name="auto_reply" defaultChecked={policy.autoReply} /> Ligar</label>
+              <input name="billed_by" defaultValue={policy.billedBy} maxLength={160} aria-label="Quem fatura os rascunhos automáticos"
+                placeholder="Quem fatura (para criar rascunho)" className={`${inputCls} max-w-xs`} />
+              <button className={buttonCls}>Salvar</button>
+            </form>
+          </Card>
+        </div>
+      )}
       <div className="mt-6">
         <Card title="Simulador de atendimento (teste)"><Simulator /></Card>
       </div>

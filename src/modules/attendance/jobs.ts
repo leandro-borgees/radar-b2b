@@ -2,6 +2,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import type { ModuleJobs } from "@/lib/jobs";
 import { createTask } from "@/modules/agents/runtime";
 import { chunks } from "@/modules/reports/fetch";
+import { parsePolicy } from "./policy";
 
 /** Só leads recentes: ligar o agente não dispara o processamento do histórico. */
 const WINDOW_MS = 3 * 86400_000;
@@ -37,4 +38,33 @@ export async function enqueueNewLeads(db: SupabaseClient, now = new Date()) {
   }
 }
 
-export const jobs: ModuleJobs = { handlers: {}, schedule: (db) => enqueueNewLeads(db) };
+/** Só mensagens da última hora: ligar a política não responde o histórico. */
+const REPLY_WINDOW_MS = 3600_000;
+
+/** Uma tarefa por última mensagem recebida; a própria tarefa revalida tudo antes de responder. */
+export async function enqueueReplies(db: SupabaseClient, now = new Date()) {
+  const on = await db.from("agent_configs").select("workspace_id").eq("agent", "attendance").eq("enabled", true).eq("autonomy", "execute");
+  if (on.error) throw new Error(on.error.message);
+  for (const { workspace_id } of on.data ?? []) {
+    const settings = await db.from("radar_settings").select("channels,automations_paused").eq("workspace_id", workspace_id).maybeSingle();
+    if (settings.error) throw new Error(settings.error.message);
+    if (settings.data?.automations_paused || !parsePolicy(settings.data?.channels).autoReply) continue;
+    const since = new Date(now.getTime() - REPLY_WINDOW_MS).toISOString();
+    const convs = await db.from("conversations").select("id").eq("workspace_id", workspace_id).eq("status", "open")
+      .gte("last_inbound_at", since).order("last_inbound_at").limit(PER_TICK * 5);
+    if (convs.error) throw new Error(convs.error.message);
+    for (const c of convs.data ?? []) {
+      const last = await db.from("messages").select("id").eq("workspace_id", workspace_id).eq("conversation_id", c.id)
+        .eq("direction", "in").gte("created_at", since).order("created_at", { ascending: false }).limit(1);
+      if (last.error) throw new Error(last.error.message);
+      const id = last.data?.[0]?.id as string | undefined;
+      if (!id) continue;
+      await createTask(db, workspace_id, {
+        agent: "attendance", kind: "attendance.reply", title: "Responder cliente",
+        input: { conversationId: c.id, messageId: id }, dedupeKey: `reply:${id}`,
+      });
+    }
+  }
+}
+
+export const jobs: ModuleJobs = { handlers: {}, schedule: async (db) => { await enqueueNewLeads(db); await enqueueReplies(db); } };

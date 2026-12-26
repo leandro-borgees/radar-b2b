@@ -147,7 +147,8 @@ describe("fluxo com banco", { timeout: 60_000 }, () => {
     const version = (await pg.query<{ items: { quantity: number; unit_price_cents: number }[]; status: string }>(
       "select items,status from quote_versions where quote_id=$1", [first.quoteId])).rows[0];
     expect(version.status).toBe("draft");
-    expect(version.items[0]).toMatchObject({ quantity: 45, unit_price_cents: 0 });
+    // Preço da faixa cadastrada, calculado no servidor.
+    expect(version.items[0]).toMatchObject({ quantity: 45, unit_price_cents: 2500 });
   });
 
   it("job só age com o agente ligado, sem pausa e em lead recente", async () => {

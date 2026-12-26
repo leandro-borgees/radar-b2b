@@ -35,7 +35,7 @@ export async function qualifyNow(f: FormData) {
   const path = `/atendimento/${id}`;
   let notice: string | null = null;
   try {
-    const q = await qualifyLead(supabase, workspace.id, id, { timezone: workspace.timezone, ai: aiFor(workspace.id) });
+    const q = await qualifyLead(supabase, workspace.id, id, { timezone: workspace.timezone, rules: workspace.commercial_rules, ai: aiFor(workspace.id) });
     if (!q) throw new Error("Lead não encontrado.");
     notice = q.source === "ai" ? "Qualificação feita com IA." : `Qualificação feita por regras (${q.notice ?? "sem texto para a IA"}).`;
   } catch (e) {
@@ -59,7 +59,7 @@ export async function saveFields(f: FormData) {
     if (operator.quantity && !/^[1-9]\d{0,8}$/.test(operator.quantity)) throw new Error("Quantidade: use só números.");
     if (operator.budget && !(Number(operator.budget) > 0)) throw new Error("Orçamento: informe o valor em reais, só números.");
     // Sem IA: a correção do operador não gasta orçamento de modelo.
-    const q = await qualifyLead(supabase, workspace.id, id, { timezone: workspace.timezone, operator });
+    const q = await qualifyLead(supabase, workspace.id, id, { timezone: workspace.timezone, rules: workspace.commercial_rules, operator });
     if (!q) throw new Error("Lead não encontrado.");
     for (const [column, value] of [["quantity", Number(operator.quantity) || null], ["occasion", operator.occasion ?? null]] as const) {
       if (!value) continue;
@@ -94,7 +94,7 @@ export async function quoteDraft(f: FormData) {
     });
     quoteId = result.quoteId;
     if (result.created) {
-      await supabase.from("activities").insert({ workspace_id: workspace.id, opportunity_id: id, kind: "attendance", body: "Rascunho de cotação criado pelo atendimento (sem preços)." });
+      await supabase.from("activities").insert({ workspace_id: workspace.id, opportunity_id: id, kind: "attendance", body: "Rascunho de cotação criado pelo atendimento, pendente de revisão." });
       try {
         await advanceStage(supabase, adminClient(), workspace.id, id, "Cotação");
       } catch (e) {
@@ -104,7 +104,7 @@ export async function quoteDraft(f: FormData) {
   } catch (e) {
     return fail(path, message(e));
   }
-  done(`/cotacoes/${quoteId}`, "Rascunho aberto. Precifique antes de publicar.");
+  done(`/cotacoes/${quoteId}`, "Rascunho aberto. Revise preços, frete e prazo antes de publicar.");
 }
 
 export async function openLead(f: FormData) {
@@ -174,4 +174,19 @@ export async function deleteKnowledge(f: FormData) {
   const { error } = await supabase.from("knowledge_entries").delete().eq("workspace_id", workspace.id).eq("id", text(f, "id"));
   if (error) fail(KNOWLEDGE, error.message);
   done(KNOWLEDGE, "Entrada excluída.");
+}
+
+export async function savePolicy(f: FormData) {
+  const { supabase, workspace } = await requireContext(MANAGERS);
+  const current = await supabase.from("radar_settings").select("channels").eq("workspace_id", workspace.id).maybeSingle();
+  if (current.error) fail("/atendimento", current.error.message);
+  const channels = (current.data?.channels ?? {}) as Record<string, unknown>;
+  const attendance = {
+    ...(channels.attendance as Record<string, unknown> | undefined),
+    auto_reply: text(f, "auto_reply") === "on", billed_by: text(f, "billed_by").slice(0, 160),
+  };
+  const { error } = await supabase.from("radar_settings").upsert(
+    { workspace_id: workspace.id, channels: { ...channels, attendance }, updated_at: new Date().toISOString() }, { onConflict: "workspace_id" });
+  if (error) fail("/atendimento", error.message);
+  done("/atendimento", attendance.auto_reply ? "Resposta automática ligada para esta operação." : "Resposta automática desligada.");
 }

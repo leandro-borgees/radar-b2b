@@ -51,6 +51,7 @@ export function pgClient(pg: PGlite): SupabaseClient {
     gte(c: string, v: unknown) { return this.cmp(c, ">=", v); }
     lt(c: string, v: unknown) { return this.cmp(c, "<", v); }
     lte(c: string, v: unknown) { return this.cmp(c, "<=", v); }
+    like(c: string, v: string) { return this.cmp(c, "like", v); }
     ilike(c: string, v: string) { return this.cmp(c, "ilike", v); }
     is(c: string, v: null | boolean) { this.where.push(() => `${ident(c)} is ${v === null ? "null" : v}`); return this; }
     not(c: string, op: string, v: unknown) {
