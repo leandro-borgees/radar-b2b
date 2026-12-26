@@ -1,35 +1,36 @@
 # Radar 3.0 — ponto de continuação (26/12/2026)
 
 Branch local `radar-3.0`, a partir de `main` 8e7bec6. **Sem push, sem deploy, sem migração em produção.**
-Prompt de origem: `Prompt_Master_Radar_B2B_3.0_AI_Workforce_Multiagentes.txt` (Downloads do dono).
 Regras do dono: no máximo 2 subagentes por vez, Sonnet ou Haiku, sem Opus, cuidando do limite de 5 h.
 
+As 18 melhorias têm núcleo implementado e testado **só localmente** (N1). Não são a especificação completa e
+nada foi homologado com provedor real nem em staging. Detalhe por item em `MATRIZ_FUNCIONAL.md`.
+
 ## Antes de publicar
-1. Backup restaurado e staging (o prompt exige).
-2. Aplicar 0026–0033. Sem a **0027 toda mudança de anúncio fica bloqueada, inclusive pausar**; sem a 0026 a
-   emergência não existe; 0029–0033 sem aplicar escondem Skills, exclusões da meta, briefing e painel de qualidade.
-3. Abrir as telas novas no navegador (nenhuma foi aberta): `/skills`, `/comando`, `/resultados`,
-   `/configuracoes/qualidade`, carteira.
+1. Backup restaurado e staging (o prompt exige; nenhum existe).
+2. Aplicar **0026–0040** junto com o código. Sem a 0027 toda mudança de anúncio fica bloqueada, inclusive
+   pausar; sem a 0026 a pausa de emergência não existe.
+3. Conferir os efeitos da 0027 (importação refaz só 7 dias; dias antigos do mês contam verba cheia) e da 0031
+   (gerente não aprova abaixo do piso; rascunhos aprovados por ele precisam de nova aprovação).
 
 ## Mudanças de comportamento
 - Mensagem automática com preço, prazo, desconto ou garantia sem base fica retida e vira tarefa.
-- Exceção abaixo do piso de margem: só o proprietário. Custo em branco vira pendência.
-- Anonimizar revoga links de proposta e arte em aberto.
-- Totais de `/relatorios` podem cair: perdidos, reabertos e cancelados deixam de contar.
+- Exceção abaixo do piso: só o proprietário. Custo em branco vira pendência.
+- Link de proposta vence com a validade; margem é reconferida no link e no aceite.
+- Salvar landing cria rascunho; o que está no ar só muda ao publicar. Páginas de campanha gravam o cookie `radar-v`.
+- Aprovar peça exige conferir marca, direitos e CTA. Importar preço/custo exige confirmar a política.
+- Anonimizar revoga links em aberto. Totais de `/relatorios` podem cair (perdidos, reabertos, cancelados).
 
-## Situação das 18 melhorias
-| ID | Situação |
-|---|---|
-| R3-01 Skills | Núcleo feito. Só leitura; APROVAÇÃO não vincula payload; teste de publicação não usa IA; sem criar do zero |
-| R3-02 Diretor | Núcleo feito. Sem fechamento mensal, delegação, margem no score; sem ciclo real |
-| R3-12 Funil e meta | Núcleo feito. Sem eventos canônicos, cenários salvos, tempos como gargalo |
-| R3-13 Margem | Parcial. Sem pisos por quantidade/segmento; sem revalidar margem ao gerar link e no aceite |
-| R3-15 Qualidade | Preflight feito. Sem revisão semântica por IA, pós-execução e anúncios |
-| R3-03, 04, 05, 06, 07, 08, 09, 10, 11, 14, 16, 17, 18 | **Não iniciados nesta versão** (há base da 2.2 em vários) |
+## Para decidir (dono)
+- Pedido perdido, reaberto e ganho de novo conta no mês original. Manter?
+- Captura de material anônima vincula o contato a uma empresa pelo nome digitado (o formulário de cotação já
+  faz igual). Manter?
+- Regularizar Q22-02/06/07/08/11: segundo Supabase, credenciais de teste, amostra de 30–50 empresas.
 
-Nada foi homologado com provedor real (N3/N4) nem em staging (N2): só código com testes locais (N1).
-
-## Próximos passos
-1. R3-18 processos e R3-06/07 atendimento e proposta (P0).
-2. R3-08 kits, R3-09 memória, R3-14 sazonal; depois R3-03, 04, 05, 17; por fim 10, 11, 16.
-3. Fechar Q22-12 (69 requisitos) e a revisão cruzada das áreas de dinheiro, envio e acesso.
+## Pendências de código conhecidas
+- Margem: pisos por quantidade, segmento e campanha. Funil: eventos canônicos e cenários salvos.
+- Qualidade: revisão semântica por IA, pós-execução e anúncios. Memória: ligar a atendimento, proposta e diretor.
+- Sazonal: cancelar campanha não registra a despublicação nem encerra o teste A/B.
+- Gmail sem corpo/anexos; Agenda só leitura; publicação em rede social e avaliações só manual; PDF de proposta.
+- Logs agregados e concorrência do worker (Q22-03).
+- Revisão cruzada parcial em: executor de Ads, etapas de processos, retenção, conectores e reuniões.
