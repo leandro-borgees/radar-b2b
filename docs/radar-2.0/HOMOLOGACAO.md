@@ -100,7 +100,7 @@ bash -c ". tests/ui/env.sh && npm run build && npx tsx tests/ui/crawl.ts docs/ra
 - Papéis diferentes de proprietário, aceite de convite, recuperação de senha completa, domínio próprio do site.
 - Aparelho real, Safari, Firefox, toque, teclado virtual, orientação deitada e tema escuro.
 - Acessibilidade e revisão visual de todas as telas (poucas capturas foram olhadas).
-- Observação, sem mudança: no celular o menu é uma faixa com rolagem lateral; só os primeiros itens ficam visíveis.
+- Corrigido depois (26/12/2026): no celular o menu virou um botão que abre os grupos (conferido em 375px com teclado e Escape no Chrome sem janela; não em aparelho real nem com leitor de tela).
 
 ## 4. Guia de configuração da Ageu Brindes
 
