@@ -1,0 +1,86 @@
+/**
+ * O que merece aviso, lido dos sinais internos já existentes. Só contagens e identificadores:
+ * nenhum nome ou contato de cliente vai para o e-mail.
+ */
+import type { SupabaseClient } from "@supabase/supabase-js";
+import { today } from "@/lib/format";
+import { dailyLimit as aiLimit, tokensUsed } from "@/modules/agents/budget";
+import { loadEmailSettings } from "@/modules/cadence/settings";
+import { waitingLeads } from "@/modules/crm/lead-alert";
+import { ALERT_KIND, HEARTBEAT_ALERT } from "@/modules/health/service";
+import { fetchAll } from "@/modules/reports/fetch";
+import { dailyLimit as whatsappLimit } from "@/modules/whatsapp/context";
+import { CATEGORIES, type Category } from "./settings";
+
+export type Finding = { category: Category; title: string; path: string; ids: string[] };
+type Row = { id: string };
+
+/** Consumo de IA abaixo disto nunca é "anormal". */
+const COST_FLOOR = 50_000;
+
+export async function collect(db: SupabaseClient, ws: string, timeZone: string, now = new Date()): Promise<Finding[]> {
+  const out: Finding[] = [];
+  const add = (category: Category, ids: string[], title: string, path: string = CATEGORIES[category].path) => {
+    if (ids.length) out.push({ category, title, path, ids });
+  };
+  const rows = <T = Row>(table: string, cols: string, apply: (q: Query) => Query) =>
+    fetchAll<T>((a, b) => apply(db.from(table).select(cols).eq("workspace_id", ws) as unknown as Query).order("id").range(a, b));
+  const ids = (r: Row[]) => r.map((x) => x.id);
+  const day = today(timeZone, now);
+  const dayAgo = new Date(now.getTime() - 86_400_000).toISOString();
+
+  const leads = await waitingLeads(db, ws, timeZone, now);
+  add("priority_lead", leads.map((l) => l.id), `${leads.length} lead(s) novo(s) sem resposta`);
+
+  const late = leads.filter((l) => l.overdue);
+  const followUps = await rows("tasks", "id", (q) => q.is("done_at", null).neq("kind", ALERT_KIND).lt("due_at", now.toISOString()));
+  add("sla_overdue", [...late.map((l) => l.id), ...ids(followUps)],
+    `Prazo vencido: ${late.length} primeira(s) resposta(s) e ${followUps.length} tarefa(s)`);
+
+  const approvals = await rows("approvals", "id", (q) => q.eq("status", "pending"));
+  add("pending_quote", ids(approvals), `${approvals.length} aprovação(ões) aguardando você`, "/comando/aprovacoes");
+  const versions = await rows<{ quote_id: string; status: string }>("quote_versions", "quote_id,status", (q) => q.gte("created_at", new Date(now.getTime() - 30 * 86_400_000).toISOString()));
+  const published = new Set(versions.filter((v) => v.status !== "draft").map((v) => v.quote_id));
+  const drafts = [...new Set(versions.filter((v) => !published.has(v.quote_id)).map((v) => v.quote_id))];
+  add("pending_quote", drafts, `${drafts.length} cotação(ões) em rascunho sem envio ao cliente`);
+
+  const broken = await rows("connections", "id", (q) => q.eq("status", "error"));
+  add("integration_off", ids(broken), `${broken.length} integração(ões) com erro`);
+
+  const system = await rows<{ id: string; dedupe_key: string | null; title: string }>("tasks", "id,dedupe_key,title",
+    (q) => q.eq("kind", ALERT_KIND).is("done_at", null));
+  const stopped = system.filter((t) => t.dedupe_key?.startsWith(HEARTBEAT_ALERT));
+  add("worker_heartbeat", ids(stopped), stopped[0]?.title ?? "");
+  const other = system.filter((t) => !stopped.includes(t));
+  add("persistent_error", ids(other), other.map((t) => t.title).join("; "), "/configuracoes/saude");
+  const failed = await rows("agent_tasks", "id", (q) => q.eq("status", "failed").gte("finished_at", dayAgo));
+  add("persistent_error", ids(failed), `${failed.length} tarefa(s) de agente falharam nas últimas 24 h`, "/comando");
+
+  const reached: string[] = [];
+  const count = async (scope: string, o: { like?: string; since?: string }) => {
+    let q = db.from("webhook_events").select("dedupe_key", { count: "exact", head: true }).eq("workspace_id", ws).eq("provider", scope);
+    if (o.like) q = q.like("dedupe_key", o.like);
+    if (o.since) q = q.gte("received_at", o.since);
+    const r = await q;
+    if (r.error) throw new Error(r.error.message);
+    return r.count ?? 0;
+  };
+  const { email } = await loadEmailSettings(db, ws);
+  if (email.mode !== "off" && email.dailyLimit > 0 && await count("email_day", { like: `${ws}:${day}:%` }) >= email.dailyLimit) reached.push("e-mail");
+  if (await count("wa_day", { since: dayAgo }) >= await whatsappLimit(db, ws)) reached.push("WhatsApp");
+  const ceiling = await aiLimit(db, ws);
+  const spent = await tokensUsed(db, ws, day);
+  if (ceiling !== null && ceiling > 0 && spent >= ceiling) reached.push("IA");
+  add("limit_reached", reached.map((r) => `${r}:${day}`), `Limite diário atingido: ${reached.join(", ")}`);
+
+  const recommendations = await rows("ad_recommendations", "id", (q) => q.eq("status", "open"));
+  add("campaign_off_target", ids(recommendations), `${recommendations.length} recomendação(ões) de mídia em aberto`);
+
+  if (spent >= COST_FLOOR) {
+    const weekAgo = new Date(Date.parse(`${day}T00:00:00Z`) - 7 * 86_400_000).toISOString().slice(0, 10);
+    const average = (await tokensUsed(db, ws, weekAgo) - spent) / 7;
+    if (spent > 3 * average) add("abnormal_cost", [day], "Consumo de IA hoje acima de 3 vezes a média dos últimos 7 dias");
+  }
+  return out;
+}
+type Query = ReturnType<ReturnType<SupabaseClient["from"]>["select"]>;

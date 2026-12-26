@@ -5,6 +5,11 @@ import { loadEmailSettings } from "@/modules/cadence/settings";
 import { inboundSince, slaState } from "@/modules/scoring/sla";
 
 export async function unansweredLeads(db: SupabaseClient, workspaceId: string, timeZone: string, now = new Date()) {
+  const waiting = await waitingLeads(db, workspaceId, timeZone, now);
+  return { waiting: waiting.length, overdue: waiting.filter((l) => l.overdue).length };
+}
+
+export async function waitingLeads(db: SupabaseClient, workspaceId: string, timeZone: string, now = new Date()) {
   const stages = await db.from("funnel_stages").select("id").eq("workspace_id", workspaceId).eq("kind", "open");
   if (stages.error) throw new Error(stages.error.message);
   const rows = await db.from("opportunities")
@@ -22,5 +27,5 @@ export async function unansweredLeads(db: SupabaseClient, workspaceId: string, t
   const { calendar } = await loadEmailSettings(db, workspaceId);
   const answered = await firstResponses(db, workspaceId, inbound.map((l) => l.id));
   const waiting = inbound.filter((l) => !answered.has(l.id));
-  return { waiting: waiting.length, overdue: waiting.filter((l) => slaState(l.since, null, timeZone, now, calendar) === "overdue").length };
+  return waiting.map((l) => ({ id: l.id, overdue: slaState(l.since, null, timeZone, now, calendar) === "overdue" }));
 }

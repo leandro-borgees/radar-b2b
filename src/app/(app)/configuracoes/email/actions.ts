@@ -2,6 +2,7 @@
 import { revalidatePath } from "next/cache";
 import { requireContext } from "@/lib/auth";
 import { done, fail } from "@/lib/flash";
+import { alertSchema } from "@/modules/alerts/settings";
 import { emailSchema, parseSettings } from "@/modules/cadence/settings";
 
 const PATH = "/configuracoes/email";
@@ -43,4 +44,25 @@ export async function saveEmail(form: FormData) {
   if (error) return fail(PATH, "Não foi possível salvar.");
   revalidatePath(PATH);
   done(PATH, "Configurações salvas.");
+}
+
+/** Destinatários recebem dados da operação: só o proprietário define. */
+export async function saveAlerts(form: FormData) {
+  const { supabase, workspace } = await requireContext(["owner"]);
+  const alerts = alertSchema.safeParse({
+    enabled: form.get("enabled") === "on",
+    recipients: String(form.get("recipients") ?? "").split(/[\s,;]+/).filter(Boolean),
+    categories: form.getAll("categories").map(String),
+    cooldownMinutes: Number(form.get("cooldown")), quietStart: Number(form.get("quiet_start")), quietEnd: Number(form.get("quiet_end")),
+  });
+  if (!alerts.success) return fail(PATH, "Confira os e-mails (até 5), o intervalo (15 a 1440 minutos) e as horas (0 a 23).");
+  if (alerts.data.enabled && !alerts.data.recipients.length) return fail(PATH, "Para ligar os avisos, informe ao menos um destinatário.");
+  const current = await supabase.from("radar_settings").select("channels").eq("workspace_id", workspace.id).maybeSingle();
+  if (current.error) return fail(PATH, "Não foi possível ler as configurações.");
+  const { error } = await supabase.from("radar_settings").upsert({
+    workspace_id: workspace.id, channels: { ...(current.data?.channels as object ?? {}), alerts: alerts.data }, updated_at: new Date().toISOString(),
+  }, { onConflict: "workspace_id" });
+  if (error) return fail(PATH, "Não foi possível salvar.");
+  revalidatePath(PATH);
+  done(PATH, "Avisos salvos.");
 }

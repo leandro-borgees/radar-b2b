@@ -7,6 +7,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 
 export const HEARTBEAT_KEY = "system:heartbeat";
 export const ALERT_KIND = "system_alert";
+export const HEARTBEAT_ALERT = "health:heartbeat:";
 /** O cron roda a cada minuto e um ciclo dura até 4: 5 minutos sem sinal é falha. */
 const HEARTBEAT_LIMIT_S = 5 * 60;
 const QUEUE_LIMIT_S = 15 * 60;
@@ -54,6 +55,14 @@ export async function queueHealth(db: Db, now = new Date(), workspaceId?: string
 }
 export type Queue = Awaited<ReturnType<typeof queueHealth>>;
 
+/** Minutos sem sinal antes deste ciclo (ler antes de `beat`); null quando está em dia ou nunca rodou. */
+export async function heartbeatGap(db: Db, now = new Date()) {
+  const row = ok(await db.from("jobs").select("locked_at").eq("dedupe_key", HEARTBEAT_KEY).maybeSingle()).data as
+    { locked_at: string | null } | null;
+  const s = row?.locked_at ? (now.getTime() - new Date(row.locked_at).getTime()) / 1000 : 0;
+  return s > HEARTBEAT_LIMIT_S ? Math.round(s / 60) : null;
+}
+
 export async function readHealth(db: Db, now = new Date()) {
   const row = ok(await db.from("jobs").select("locked_at").eq("dedupe_key", HEARTBEAT_KEY).maybeSingle()).data as
     { locked_at: string | null } | null;
@@ -76,11 +85,12 @@ export function problems(q: Queue) {
  * Um alerta por problema e operação: enquanto houver um aberto não se cria outro, e resolvido hoje
  * só volta amanhã (chave por dia). Devolve quantos criou.
  */
-export async function raiseAlerts(db: Db, now = new Date()) {
+export async function raiseAlerts(db: Db, now = new Date(), gapMinutes: number | null = null) {
   const list = ok(await db.from("workspaces").select("id").order("id").limit(1000)).data as { id: string }[];
   let created = 0;
   for (const { id } of list ?? []) {
-    for (const p of problems(await queueHealth(db, now, id))) {
+    const stopped = gapMinutes === null ? [] : [{ key: "heartbeat", title: `O processamento ficou ${gapMinutes} min sem rodar` }];
+    for (const p of [...stopped, ...problems(await queueHealth(db, now, id))]) {
       const open = ok(await db.from("tasks").select("id").eq("workspace_id", id).eq("kind", ALERT_KIND)
         .is("done_at", null).like("dedupe_key", `health:${p.key}:%`).limit(1)).data as unknown[];
       if (open?.length) continue;

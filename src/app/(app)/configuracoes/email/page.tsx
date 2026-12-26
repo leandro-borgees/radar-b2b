@@ -1,9 +1,10 @@
 import Link from "next/link";
 import { Badge, buttonCls, Card, Field, Flash, ghostCls, inputCls, PageHeader } from "@/components/ui";
 import { requireContext } from "@/lib/auth";
+import { CATEGORIES, CATEGORY_KEYS, parseAlerts } from "@/modules/alerts/settings";
 import { liveProvider } from "@/modules/cadence/send";
 import { loadEmailSettings } from "@/modules/cadence/settings";
-import { saveEmail } from "./actions";
+import { saveAlerts, saveEmail } from "./actions";
 
 const DAYS = ["Dom", "Seg", "Ter", "Qua", "Qui", "Sex", "Sáb"];
 
@@ -12,6 +13,8 @@ export default async function Page({ searchParams }: { searchParams: Promise<Rec
   const { supabase, workspace, role } = await requireContext(["owner", "commercial_manager"]);
   const { email: e, calendar: c, autoEnroll } = await loadEmailSettings(supabase, workspace.id);
   const live = !!liveProvider();
+  const stored = await supabase.from("radar_settings").select("channels").eq("workspace_id", workspace.id).maybeSingle();
+  const a = parseAlerts(stored.data?.channels);
   const hourField = (label: string, name: string, value: number) => (
     <Field label={label}><input className={inputCls} type="number" min={0} max={24} name={name} defaultValue={value} required /></Field>
   );
@@ -58,6 +61,25 @@ export default async function Page({ searchParams }: { searchParams: Promise<Rec
         </Card>
         <button className={buttonCls}>Salvar</button>
       </form>
+      {role === "owner" && (
+        <form action={saveAlerts} className="mt-4 space-y-2">
+          <Card title="Avisos para você por e-mail">
+            <p className="mb-2 text-sm text-stone-600">Usa o remetente acima e só sai com o envio real habilitado no servidor. Leva contagens e links, sem dados de clientes.
+              A interrupção das automações não silencia estes avisos.</p>
+            <label className="flex gap-2 text-sm"><input type="checkbox" name="enabled" defaultChecked={a.enabled} />Ligar os avisos</label>
+            <Field label="Destinatários (até 5)"><textarea className={inputCls} rows={2} name="recipients" defaultValue={a.recipients.join(" ")} /></Field>
+            <fieldset className="mt-2 flex flex-wrap gap-3 text-sm"><legend className="mb-1">Avisar sobre</legend>
+              {CATEGORY_KEYS.map((k) => <label key={k} className="flex gap-1"><input type="checkbox" name="categories" value={k} defaultChecked={a.categories.includes(k)} />{CATEGORIES[k].label}</label>)}
+            </fieldset>
+            <div className="mt-2 grid gap-2 sm:grid-cols-3">
+              <Field label="Intervalo mínimo por assunto (minutos)"><input className={inputCls} type="number" min={15} max={1440} name="cooldown" defaultValue={a.cooldownMinutes} required /></Field>
+              <Field label="Silêncio a partir das"><input className={inputCls} type="number" min={0} max={23} name="quiet_start" defaultValue={a.quietStart} required /></Field>
+              <Field label="até as"><input className={inputCls} type="number" min={0} max={23} name="quiet_end" defaultValue={a.quietEnd} required /></Field>
+            </div>
+          </Card>
+          <button className={buttonCls}>Salvar avisos</button>
+        </form>
+      )}
     </>
   );
 }

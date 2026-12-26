@@ -14,7 +14,8 @@ import { jobs as scoring } from "@/modules/scoring/jobs";
 import { jobs as ads } from "@/modules/ads/jobs";
 import { jobs as contacts } from "@/modules/contacts/jobs";
 import { jobs as maintenance } from "@/modules/maintenance/jobs";
-import { beat, raiseAlerts } from "@/modules/health/service";
+import { sendAlerts } from "@/modules/alerts/send";
+import { beat, heartbeatGap, raiseAlerts } from "@/modules/health/service";
 import { holdIfPaused } from "@/modules/maintenance/pause";
 import { jobs as radar } from "@/modules/radar/jobs";
 import { jobs as reactivation } from "@/modules/reactivation/jobs";
@@ -56,6 +57,8 @@ export async function tick(budgetMs = Infinity, limitMs = Infinity) {
   const started = Date.now(), deadline = started + budgetMs;
   // Saúde nunca impede a fila de rodar.
   const health = (fn: () => Promise<unknown>) => fn().catch((e: Error) => console.error(JSON.stringify({ level: "error", health: e.message })));
+  let gap: number | null = null;
+  await health(async () => { gap = await heartbeatGap(db); });
   await health(() => beat(db));
   for (const m of modules) {
     await m.schedule?.(db).catch((e: Error) => console.error(JSON.stringify({ level: "error", scheduler: e.message })));
@@ -69,5 +72,6 @@ export async function tick(budgetMs = Infinity, limitMs = Infinity) {
     await run(job, started + limitMs);
   }
   await health(() => beat(db, { durationMs: Date.now() - started }));
-  await health(() => raiseAlerts(db));
+  await health(() => raiseAlerts(db, new Date(), gap));
+  await health(() => sendAlerts(db));
 }
