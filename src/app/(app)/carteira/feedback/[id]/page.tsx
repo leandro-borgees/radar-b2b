@@ -4,8 +4,8 @@ import { Badge, buttonCls, Card, Field, Flash, ghostCls, inputCls, PageHeader } 
 import { requireContext } from "@/lib/auth";
 import { date } from "@/lib/format";
 import { CATEGORIES, CONFIDENCE, replyOptions, SENTIMENT, SOURCES, STATUS, URGENCY } from "@/modules/reputation/rules";
-import { loadFeedback, loadReplies, REPLY_STATUS } from "@/modules/reputation/service";
-import { approveAction, classifyAction, consentAction, publishedAction, removeAction, replyAction, resolveAction, taskAction } from "../actions";
+import { loadFeedback, loadReplies, REPLY_STATUS, testimonialOf } from "@/modules/reputation/service";
+import { approveAction, classifyAction, publishedAction, removeAction, replyAction, resolveAction, revokeTestimonialAction, taskAction, testimonialAction } from "../actions";
 
 const ROLES = ["owner", "commercial_manager", "sales"] as const;
 
@@ -16,6 +16,7 @@ export default async function FeedbackPage({ params, searchParams }: { params: P
   const f = await loadFeedback(supabase, workspace.id, id);
   if (!f) notFound();
   const replies = await loadReplies(supabase, workspace.id, id);
+  const testimonial = await testimonialOf(supabase, workspace.id, id);
   const approver = role !== "sales";
   const open = f.status === "new" || f.status === "in_progress";
   const hidden = <input type="hidden" name="id" value={id} />;
@@ -93,11 +94,21 @@ export default async function FeedbackPage({ params, searchParams }: { params: P
             ))}
           </Card>
           <Card title="Depoimento e privacidade">
-            <form action={consentAction} className="grid gap-2">{hidden}
-              <Field label="Consentimento para usar como depoimento (quem, quando, como). Vazio = não usar.">
-                <input name="note" defaultValue={f.testimonial_consent_note ?? ""} maxLength={500} className={inputCls} /></Field>
-              <button className={ghostCls}>Salvar</button>
-            </form>
+            {!testimonial ? <p className="text-sm">Depoimentos no site indisponíveis: aplique a migração 0057.</p> : testimonial.row ? (
+              <form action={revokeTestimonialAction} className="grid gap-2 text-sm">{hidden}
+                <p><Badge tone="good">Liberado para o site</Badge> “{testimonial.row.quote}” {testimonial.row.display_name && `· ${testimonial.row.display_name}`}</p>
+                <p className="text-stone-600">Consentimento: {testimonial.row.consent_note}</p>
+                <div><button className={ghostCls}>Revogar consentimento (sai do site)</button></div>
+              </form>
+            ) : approver ? (
+              <form action={testimonialAction} className="grid gap-2">{hidden}
+                <Field label="Trecho literal que pode aparecer no site"><textarea name="quote" rows={3} required maxLength={600} className={inputCls} /></Field>
+                <Field label="Nome como o cliente autorizou (vazio = sem nome)"><input name="name" maxLength={80} className={inputCls} /></Field>
+                <Field label="Consentimento: quem autorizou, quando e como"><input name="consent" required maxLength={500} defaultValue={f.testimonial_consent_note ?? ""} className={inputCls} /></Field>
+                <label className="flex items-center gap-2 text-sm"><input type="checkbox" name="confirmed" required /> O cliente autorizou expressamente o uso público no site</label>
+                <div><button className={ghostCls}>Liberar para o site</button></div>
+              </form>
+            ) : <p className="text-sm">Só o proprietário ou o gestor liberam depoimento.</p>}
             {approver && (
               <form action={removeAction} className="mt-3 grid gap-2">{hidden}
                 <label className="flex items-center gap-2 text-sm"><input type="checkbox" name="confirm" required /> Apagar o texto e o autor (revogação)</label>

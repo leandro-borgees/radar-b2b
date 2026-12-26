@@ -84,6 +84,7 @@ export async function savePage(form: FormData) {
     draft = await saveDraft(supabase, workspace.id, page!, {
       ...base, ...fields,
       product_ids: form.has("products_shown") ? form.getAll("product_ids") : base.product_ids,
+      testimonial_ids: form.has("testimonials_shown") ? form.getAll("testimonial_ids") : base.testimonial_ids,
       form: { ...config, custom: "custom_fields" in fields ? parseCustomFields(fields.custom_fields) : base.form.custom },
     });
   } catch (e) {

@@ -14,12 +14,14 @@ export default async function Inbox({ searchParams }: { searchParams: Promise<{ 
   const { supabase, workspace } = await requireContext(ROLES);
   const status = params.status && params.status in STATUS ? params.status : undefined;
   const { available, rows } = await loadInbox(supabase, workspace.id, status);
+  const { data: products } = await supabase.from("products").select("id,name").eq("workspace_id", workspace.id).order("name").limit(500);
   const alerts = available ? await patterns(supabase, workspace.id, today(workspace.timezone)) : [];
   const source = <Field label="Fonte"><select name="source" className={inputCls}>{Object.entries(SOURCES).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></Field>;
   const consent = <label className="flex items-center gap-2 text-sm"><input type="checkbox" name="authorized" required /> A origem é minha e tenho autorização para registrar</label>;
   return (
     <>
       <PageHeader title="Reputação e feedback" hint="Registro manual ou CSV de fontes próprias. Não há coleta automática nem publicação pelo Radar.">
+        <Link className={ghostCls} href="/carteira/feedback/relatorio">Relatório</Link>
         <Link className={ghostCls} href="/carteira">Voltar</Link>
       </PageHeader>
       <Flash params={params} />
@@ -43,6 +45,8 @@ export default async function Inbox({ searchParams }: { searchParams: Promise<{ 
                 <Field label="Autor como informado (opcional)"><input name="author" maxLength={160} className={inputCls} /></Field>
                 <Field label="E-mail do contato, para vincular (opcional)"><input name="email" type="email" className={inputCls} /></Field>
                 <Field label="Código do pedido no funil (opcional)"><input name="order_id" maxLength={40} className={inputCls} /></Field>
+                <Field label="Produto (se souber)"><select name="product_id" className={inputCls}><option value="">Sem produto</option>
+                  {products?.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</select></Field>
                 <Field label="Texto"><textarea name="body" required rows={4} maxLength={4000} className={inputCls} /></Field>
                 {consent}
                 <div><button className={buttonCls}>Registrar</button></div>

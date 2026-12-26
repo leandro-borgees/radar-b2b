@@ -5,6 +5,7 @@ export const CATEGORIES = {
   priority_lead: { label: "Lead prioritário sem resposta", path: "/atendimento" },
   sla_overdue: { label: "Prazo vencido", path: "/hoje" },
   pending_quote: { label: "Cotação ou aprovação pendente", path: "/cotacoes" },
+  overdue_receivable: { label: "Recebimento atrasado", path: "/cotacoes/financeiro" },
   integration_off: { label: "Integração com erro", path: "/configuracoes/conexoes" },
   worker_heartbeat: { label: "Processamento ficou parado", path: "/configuracoes/saude" },
   limit_reached: { label: "Limite atingido", path: "/comando" },

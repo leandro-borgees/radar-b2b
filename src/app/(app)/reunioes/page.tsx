@@ -50,7 +50,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ o
         </Card>
       </div>
       <form className="mb-3 flex gap-2">
-        <input className={inputCls} name="q" defaultValue={sp.q} placeholder="Buscar nas transcrições" aria-label="Buscar nas transcrições" />
+        <input className={inputCls} name="q" defaultValue={sp.q} placeholder="Buscar nas transcrições e resumos" aria-label="Buscar nas transcrições e resumos" />
         <button className={ghostCls}>Buscar</button>
       </form>
       {!meetings.data.length ? <Empty>Nenhuma reunião.</Empty> : (

@@ -36,7 +36,7 @@ export async function addAction(form: FormData) {
   authorized(form);
   const res = await fb.addFeedback(adminClient(), workspace.id, user.id, {
     source: text(form, "source"), received_on: text(form, "received_on"), rating: text(form, "rating"), author: text(form, "author"),
-    body: text(form, "body"), email: text(form, "email"), order_id: text(form, "order_id"),
+    body: text(form, "body"), email: text(form, "email"), order_id: text(form, "order_id"), product_id: text(form, "product_id"),
   }, "manual", today(workspace.timezone));
   if ("error" in res) fail(LIST, res.error!);
   if ("duplicate" in res) fail(LIST, "Este feedback já estava registrado.");
@@ -75,8 +75,14 @@ export async function taskAction(form: FormData) {
 export async function resolveAction(form: FormData) {
   await run(form, ROLES, "Resolvido.", (ws) => fb.resolve(adminClient(), ws, text(form, "id"), text(form, "note"), text(form, "lesson")));
 }
-export async function consentAction(form: FormData) {
-  await run(form, ROLES, "Consentimento atualizado.", (ws) => fb.setConsent(adminClient(), ws, text(form, "id"), text(form, "note")));
+export async function testimonialAction(form: FormData) {
+  await run(form, APPROVERS, "Depoimento liberado para o site. Escolha-o no rascunho da página.", (ws, user) =>
+    fb.authorizeTestimonial(adminClient(), ws, user, text(form, "id"),
+      { quote: text(form, "quote"), name: text(form, "name"), consent: text(form, "consent"), confirmed: form.get("confirmed") === "on" }));
+}
+export async function revokeTestimonialAction(form: FormData) {
+  await run(form, ROLES, "Consentimento revogado: o depoimento saiu do site.", async (ws) =>
+    await fb.revokeTestimonials(adminClient(), ws, [text(form, "id")]) ? {} : { error: "Aplique a migração 0057." });
 }
 export async function removeAction(form: FormData) {
   await run(form, APPROVERS, "Conteúdo apagado.", async (ws) => {

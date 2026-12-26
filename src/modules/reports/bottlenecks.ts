@@ -5,18 +5,22 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Role } from "@/lib/roles";
 import { FUNNEL, loadFunnel } from "@/modules/ads/funnel";
+import { loadEmailSettings } from "@/modules/cadence/settings";
+import { isBusinessDay } from "@/modules/scoring/sla";
 import { MIN_SAMPLE, wilson } from "@/modules/learning/stats";
 import { addDays } from "@/modules/reactivation/queue";
-import { loadFunnelEvents } from "./events";
+import { journeys, loadFunnelEvents } from "./events";
 import { chunks, fetchAll } from "./fetch";
 import { localDay } from "./metrics";
 import { loadExclusions, missingTable } from "./sales";
 
 /** Acima destas parcelas (no limite inferior do intervalo de 95%) vira hipótese de gargalo. */
-export const BOTTLENECK = { belowFloor: 0.2, priceLoss: 0.3, lateFollowup: 0.2 };
+export const BOTTLENECK = { belowFloor: 0.2, priceLoss: 0.3, lateFollowup: 0.2, lateQuote: 0.2 };
+/** Dias úteis da qualificação até a primeira proposta publicada; acima disso é demora de cotação. */
+export const QUOTE_BUSINESS_DAYS = 2;
 
 export type AreaState = "bottleneck" | "no_signal" | "small_sample" | "not_informed";
-export type Area = { area: "margin" | "price" | "followup" | "landing" | "traffic"; label: string; state: AreaState; n: number; note: string };
+export type Area = { area: "margin" | "price" | "quote_time" | "followup" | "landing" | "traffic"; label: string; state: AreaState; n: number; note: string };
 
 const pct = (v: number) => `${(v * 100).toLocaleString("pt-BR", { maximumFractionDigits: 1 })}%`;
 
@@ -65,6 +69,31 @@ async function price({ db, ws, timezone, today }: Ctx) {
   const losses = events.filter((e) => e.stage === "lost" && !e.excluded && !e.superseded && e.reason);
   return share("price", "Preço", losses.filter((e) => e.reason === "Preço").length, losses.length, BOTTLENECK.priceLoss,
     "perdas com motivo registrado por preço", "nenhuma perda com motivo registrado");
+}
+
+/** Só quem já passou do prazo, ou já recebeu a proposta, entra na conta. Quem ainda está no prazo fica fora. */
+async function quoteTime({ db, ws, timezone, today, from }: Ctx) {
+  const events = await loadFunnelEvents(db, ws, { from: addDays(today, -365), to: today, timezone });
+  const { calendar } = await loadEmailSettings(db, ws);
+  const businessDays = (start: string, end: string) => {
+    let n = 0;
+    for (let day = addDays(start, 1); day <= end && n <= QUOTE_BUSINESS_DAYS; day = addDays(day, 1)) if (isBusinessDay(day, calendar)) n++;
+    return n;
+  };
+  let n = 0, late = 0;
+  for (const j of journeys(events)) {
+    if (!j.qualified) continue;
+    const start = localDay(j.qualified, timezone);
+    // Proposta registrada antes da qualificação não mede demora; perda sem proposta também fica fora.
+    if (start < from || (j.proposal && j.proposal < j.qualified) || (!j.proposal && ("lost" in j || "order" in j))) continue;
+    const over = businessDays(start, j.proposal ? localDay(j.proposal, timezone) : today) > QUOTE_BUSINESS_DAYS;
+    if (!j.proposal && !over) continue;
+    n++;
+    if (over) late++;
+  }
+  return share("quote_time", "Demora de cotação", late, n, BOTTLENECK.lateQuote,
+    `oportunidades qualificadas com mais de ${QUOTE_BUSINESS_DAYS} dias úteis até a primeira proposta`,
+    "nenhuma oportunidade qualificada com prazo de cotação vencido ou proposta publicada");
 }
 
 async function followup({ db, ws, from, excluded }: Ctx, now: Date) {
@@ -128,6 +157,7 @@ export async function areaBottlenecks(db: SupabaseClient, ws: string, role: Role
   return Promise.all([
     run("margin", "Margem", () => margin(ctx)),
     run("price", "Preço", () => price(ctx)),
+    run("quote_time", "Demora de cotação", () => quoteTime(ctx)),
     run("followup", "Follow-up", () => followup(ctx, now)),
     run("landing", "Landing pages", () => landing(ctx)),
     run("traffic", "Tráfego pago", () => traffic(ctx, now)),

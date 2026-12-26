@@ -95,13 +95,14 @@ export async function runExtraction(form: FormData) {
 }
 
 export async function apply(form: FormData) {
-  await run(meetingPage(form), async ({ workspace }) => {
+  await run(meetingPage(form), async ({ workspace, user }) => {
     const decisions = form.getAll("fact").map(String).map((id) => ({
       id, approve: form.get(`ok_${id}`) === "on", kind: text(form, `kind_${id}`), text: text(form, `text_${id}`),
       task: form.get(`task_${id}`) === "on",
+      responsible: form.has(`resp_${id}`) ? text(form, `resp_${id}`) : undefined, assigneeId: text(form, `who_${id}`) || null,
     }));
     const r = await applyReview(adminClient(), workspace.id, text(form, "id"), {
-      decisions, deliveryFact: text(form, "delivery_fact") || null, nextActionFact: text(form, "next_fact") || null,
+      userId: user.id, decisions, deliveryFact: text(form, "delivery_fact") || null, nextActionFact: text(form, "next_fact") || null,
       confirmed: {
         quantity: text(form, "confirmed_quantity") ? Number(text(form, "confirmed_quantity")) : null,
         budgetCents: optionalCents(text(form, "confirmed_budget"), "orçamento"),

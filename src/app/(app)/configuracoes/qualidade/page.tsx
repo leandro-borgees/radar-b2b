@@ -3,7 +3,9 @@ import { Card, Empty, ghostCls, PageHeader, Table } from "@/components/ui";
 import { requireContext } from "@/lib/auth";
 import { date } from "@/lib/format";
 import { RESULT_LABEL, RULES, type Finding, type Result } from "@/modules/quality/rules";
+import { performance } from "@/modules/quality/performance";
 import { Back } from "../back";
+import { PerformanceCard } from "./performance-card";
 import { decideFinding } from "./actions";
 
 type Row = {
@@ -20,6 +22,7 @@ export default async function Page() {
     .select("id,channel,origin,result,severity,findings,status,attempts,created_at")
     .eq("workspace_id", workspace.id).order("created_at", { ascending: false }).limit(200);
   const rows = (data ?? []) as Row[];
+  const usage = await performance(supabase, workspace.id);
   const totals = new Map<string, { rule: Finding["rule"]; severity: Finding["severity"]; total: number; open: number; released: number }>();
   for (const r of rows) for (const f of r.findings) {
     const key = `${f.rule}:${f.severity}`;
@@ -32,6 +35,7 @@ export default async function Page() {
   return (
     <>
       <PageHeader title="Qualidade dos envios" hint="Conferência automática por regras antes de cada saída. Aprovação técnica não substitui a autorização comercial."><Back /></PageHeader>
+      <div className="mb-4"><PerformanceCard data={usage} /></div>
       {error ? <Empty>O registro do fiscal ainda não está disponível (migração 0033). As regras continuam valendo.</Empty>
         : !rows.length ? <Empty>Nenhum achado.</Empty> : (
           <div className="grid grid-cols-1 gap-4">

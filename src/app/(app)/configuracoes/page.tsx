@@ -8,6 +8,7 @@ export default async function Page() {
     ["equipe", "Equipe e parceiros", "Convites, acessos e parceiros fabricantes"],
     ["etapas", "Etapas do funil", "Nomes, ordem e tipos"],
     ["operacao", "Operação", "Marca e regras comerciais"],
+    ["margem", "Regras de margem", "Piso por segmento, quantidade e campanha, com alçada"],
     ["radar", "Radar e agentes", "Objetivos, perfil ideal, limites e pesos da pontuação"],
     ["provedores", "Configuração guiada", "Situação de cada provedor, o que falta e teste sem envio"],
     ["conexoes", "Conexões", "Situação das integrações (somente leitura)"],

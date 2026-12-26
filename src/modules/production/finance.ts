@@ -23,3 +23,27 @@ export function summarize(versions: Version[], orders: Order[], entries: Entry[]
     realizedCost: kind("realized_cost"),
   };
 }
+
+type Due = Entry & { due_on?: string | Date | null };
+const isoDay = (d: string | Date) => (d instanceof Date ? d.toISOString() : d).slice(0, 10);
+
+/**
+ * Recebimento atrasado por orçamento: faturado com vencimento anterior a hoje, menos o que já foi recebido,
+ * cancelado ou descontado (abatidos primeiro dos vencimentos mais antigos). Sem vencimento não há atraso.
+ */
+export function overdueReceivables(entries: Due[], today: string) {
+  const byQuote = new Map<string, Due[]>();
+  for (const e of entries) (byQuote.get(e.quote_id) ?? byQuote.set(e.quote_id, []).get(e.quote_id)!).push(e);
+  return [...byQuote].flatMap(([quoteId, list]) => {
+    let covered = list.filter((e) => ["received", "cancellation", "discount"].includes(e.kind)).reduce((s, e) => s + Number(e.amount_cents), 0);
+    let cents = 0, since = "";
+    const due = list.filter((e) => e.kind === "invoiced" && e.due_on).map((e) => ({ day: isoDay(e.due_on!), cents: Number(e.amount_cents) }))
+      .filter((e) => e.day < today).sort((a, b) => a.day.localeCompare(b.day));
+    for (const d of due) {
+      const paid = Math.min(covered, d.cents);
+      covered -= paid;
+      if (d.cents > paid) { cents += d.cents - paid; since ||= d.day; }
+    }
+    return cents ? [{ quoteId, cents, since }] : [];
+  }).sort((a, b) => a.since.localeCompare(b.since));
+}

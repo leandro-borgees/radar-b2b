@@ -10,13 +10,17 @@ import { loadExclusions, loadSales } from "./sales";
 
 export const EVENT_STAGES = {
   lead: "Lead", contact: "Contato", outbound: "Primeiro contato nosso", reply: "Resposta do cliente", qualified: "Qualificado", quote: "Cotação",
-  proposal: "Proposta", negotiation: "Negociação", order: "Pedido fechado", lost: "Perda", reopened: "Reabertura", received: "Recebimento",
+  proposal: "Proposta", negotiation: "Negociação", order: "Pedido fechado", lost: "Perda", reopened: "Reabertura", invoiced: "Faturamento", received: "Recebimento",
 } as const;
 export type EventStage = keyof typeof EVENT_STAGES;
 
 export type FunnelEvent = {
   id: string; workspaceId: string; opportunityId: string; stage: EventStage; at: string | null;
   source: string; channel: string | null; campaign: string | null; valueCents: number | null;
+  /** "BRL" quando há valor ou custo. `costCents` é o custo da venda; nulo = desconhecido, não zero. */
+  currency: "BRL" | null; costCents: number | null;
+  /** Registro de origem (tabela:id) que comprova o evento. */
+  evidence: string;
   /** Teste, simulação ou duplicado: fica no histórico e fora das contas. */
   excluded: "test" | "simulation" | "duplicate" | null;
   reason: string | null;
@@ -45,52 +49,53 @@ export function buildEvents(workspaceId: string, r: EventRows): FunnelEvent[] {
       id: `${stage}:${key}`, workspaceId, opportunityId, stage, at, source,
       channel: origin.channel && origin.channel !== "unknown" ? origin.channel : null,
       campaign: origin.utm_campaign || origin.campaign_id || null,
-      valueCents: null, reason: null, superseded: false, excluded: r.exclusions.get(opportunityId) ?? null, ...extra,
+      valueCents: null, currency: extra.valueCents == null ? null : "BRL", costCents: null, evidence: `${source}:${opportunityId}`,
+      reason: null, superseded: false, excluded: r.exclusions.get(opportunityId) ?? null, ...extra,
     });
   };
   /** Primeira data registrada por oportunidade. */
-  const first = () => new Map<string, { at: string; source: string }>();
-  const keep = (map: ReturnType<typeof first>, id: string, at: string | null, source: string) => {
-    if (at && (map.get(id)?.at ?? "9") > at) map.set(id, { at, source });
+  const first = () => new Map<string, { at: string; source: string; evidence: string }>();
+  const keep = (map: ReturnType<typeof first>, id: string, at: string | null, source: string, record: unknown = id) => {
+    if (at && (map.get(id)?.at ?? "9") > at) map.set(id, { at, source, evidence: `${source.split(".")[0]}:${record}` });
   };
   const contacts = first(), outbound = first(), replies = first(), quoted = first(), proposals = first(), negotiations = first();
 
   for (const m of r.outreach) {
     const f = outreachFact(m as never);
     if (!f.opportunityId || !["sent", "delivered", "manual"].includes(f.state)) continue;
-    keep(contacts, f.opportunityId, iso(f.at), "outreach_messages");
-    keep(outbound, f.opportunityId, iso(f.at), "outreach_messages");
+    keep(contacts, f.opportunityId, iso(f.at), "outreach_messages", m.id);
+    keep(outbound, f.opportunityId, iso(f.at), "outreach_messages", m.id);
     const repliedAt = (m.context as { replied_at?: string } | null)?.replied_at;
-    keep(replies, f.opportunityId, iso(repliedAt), "outreach_messages");
+    keep(replies, f.opportunityId, iso(repliedAt), "outreach_messages", m.id);
   }
   const conversations = new Map(r.conversations.map((c) => [c.id, c]));
   for (const m of r.messages) {
     const c = conversations.get(m.conversation_id);
     const f = c && messageFact(m as never, String(c.phone), (c.opportunity_id as string) || null);
     if (!f?.opportunityId || !["sent", "delivered", "manual", "inbound"].includes(f.state)) continue;
-    keep(contacts, f.opportunityId, iso(f.at), "messages");
-    keep(f.state === "inbound" ? replies : outbound, f.opportunityId, iso(f.at), "messages");
+    keep(contacts, f.opportunityId, iso(f.at), "messages", m.id);
+    keep(f.state === "inbound" ? replies : outbound, f.opportunityId, iso(f.at), "messages", m.id);
   }
   for (const [id, o] of opps) {
     keep(contacts, id, iso(o.inbound_at), "opportunities.inbound_at");
     keep(replies, id, iso(o.inbound_at), "opportunities.inbound_at");
   }
   const quoteOpp = new Map(r.quotes.map((q) => [q.id, String(q.opportunity_id)]));
-  for (const q of r.quotes) keep(quoted, String(q.opportunity_id), iso(q.created_at), "quotes");
+  for (const q of r.quotes) keep(quoted, String(q.opportunity_id), iso(q.created_at), "quotes", q.id);
   for (const v of r.versions) {
     const id = quoteOpp.get(v.quote_id);
-    if (id) keep(proposals, id, iso(v.published_at), "quote_versions");
+    if (id) keep(proposals, id, iso(v.published_at), "quote_versions", v.id);
   }
 
   // Histórico de etapas, em ordem: negociação, perdas e reaberturas.
-  const closed = new Set<string>(), lost = new Map<string, string>();
+  const closed = new Set<string>(), lost = new Map<string, string>(), lostBy = new Map<string, unknown>();
   for (const a of [...r.activities].sort((x, y) => String(iso(x.occurred_at)).localeCompare(String(iso(y.occurred_at))))) {
     const id = String(a.opportunity_id), name = String(a.body ?? ""), kind = kindByName.get(name);
-    if (name === "Negociação") keep(negotiations, id, iso(a.occurred_at), "activities");
+    if (name === "Negociação") keep(negotiations, id, iso(a.occurred_at), "activities", a.id);
     // A última perda registrada é a que vale.
-    if (kind === "lost") lost.set(id, iso(a.occurred_at)!);
+    if (kind === "lost") { lost.set(id, iso(a.occurred_at)!); lostBy.set(id, a.id); }
     if (kind === "won" || kind === "lost") closed.add(id);
-    else if (kind === "open" && closed.delete(id)) add(id, "reopened", String(a.id), iso(a.occurred_at), "activities");
+    else if (kind === "open" && closed.delete(id)) add(id, "reopened", String(a.id), iso(a.occurred_at), "activities", { evidence: `activities:${a.id}` });
   }
 
   for (const [id, o] of opps) {
@@ -98,18 +103,23 @@ export function buildEvents(workspaceId: string, r: EventRows): FunnelEvent[] {
     if (o.qualified_at) add(id, "qualified", id, iso(o.qualified_at), "opportunities");
     const opp = { ...o, stage_kind: kindById.get(String(o.stage_id)) } as unknown as Opp;
     if (o.won_at) add(id, "order", id, iso(o.won_at), "opportunities",
-      { valueCents: r.sales.get(id)?.netCents ?? null, superseded: !isOrder(opp, r.sales) });
+      { valueCents: r.sales.get(id)?.netCents ?? null, costCents: r.sales.get(id)?.costCents ?? null,
+        currency: r.sales.has(id) ? "BRL" : null, superseded: !isOrder(opp, r.sales) });
     // Sem registro da mudança de etapa, a perda não tem data. Perda reaberta continua no histórico.
     if (o.loss_reason || lost.has(id)) add(id, "lost", id, lost.get(id) ?? null, lost.has(id) ? "activities" : "opportunities",
-      { reason: o.loss_reason ? String(o.loss_reason) : null, superseded: !o.loss_reason });
+      { reason: o.loss_reason ? String(o.loss_reason) : null, superseded: !o.loss_reason,
+        ...(lostBy.has(id) ? { evidence: `activities:${lostBy.get(id)}` } : {}) });
   }
   for (const [stage, map] of [["contact", contacts], ["outbound", outbound], ["reply", replies], ["quote", quoted], ["proposal", proposals], ["negotiation", negotiations]] as const) {
-    for (const [id, x] of map) add(id, stage, id, x.at, x.source);
+    for (const [id, x] of map) add(id, stage, id, x.at, x.source, { evidence: x.evidence });
   }
   for (const e of r.finance) {
     const id = quoteOpp.get(e.quote_id);
-    // Recebimento é registrado só com o dia.
-    if (id && e.kind === "received") add(id, "received", String(e.id), String(e.occurred_on).slice(0, 10), "finance_entries", { valueCents: Number(e.amount_cents) });
+    // Faturamento e recebimento são registrados só com o dia.
+    const day = e.occurred_on instanceof Date ? e.occurred_on.toISOString().slice(0, 10) : String(e.occurred_on).slice(0, 10);
+    if (id && (e.kind === "received" || e.kind === "invoiced")) {
+      add(id, e.kind, String(e.id), day, "finance_entries", { valueCents: Number(e.amount_cents), evidence: `finance_entries:${e.id}` });
+    }
   }
   return [...out.values()].sort((a, b) => String(a.at).localeCompare(String(b.at)) || a.id.localeCompare(b.id));
 }
@@ -161,6 +171,8 @@ export const TRANSITIONS: Transition[] = [
   // Pedido fechado direto, sem negociação registrada, não é elegível.
   { stage: "Proposta → negociação", needs: "negotiation", eligible: (j) => has(j, "proposal") && (has(j, "negotiation") || !has(j, "order")),
     passed: (j) => has(j, "negotiation") },
+  { stage: "Pedido → faturamento", needs: "invoiced", eligible: (j) => has(j, "order"), passed: (j) => has(j, "invoiced") },
+  { stage: "Faturamento → recebimento", needs: "received", eligible: (j) => has(j, "invoiced"), passed: (j) => has(j, "received") },
 ];
 
 /** Dias corridos da entrada até a primeira proposta e até o pedido. */

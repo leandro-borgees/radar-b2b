@@ -1,5 +1,6 @@
 import { date } from "@/lib/format";
 import { catalogUrl, type Product } from "@/modules/site/data";
+import type { Testimonial } from "@/modules/reputation/service";
 import type { Content } from "@/modules/site/landing";
 import { ProductGrid } from "./parts";
 import { QuoteForm } from "./quote-form";
@@ -7,7 +8,7 @@ import { QuoteForm } from "./quote-form";
 /** A mesma tela serve o público e a prévia (na prévia o formulário não envia). */
 export function LandingView(props: {
   content: Content; products: Product[]; base: string; slug: string; page: string; formKey: string;
-  variant?: string; versionId?: string; preview?: boolean; today?: string; privacyUrl?: string;
+  variant?: string; versionId?: string; testimonials?: Testimonial[]; preview?: boolean; today?: string; privacyUrl?: string;
 }) {
   const { content: c } = props;
   return (
@@ -30,6 +31,17 @@ export function LandingView(props: {
           {b.body && <p className="mt-2 whitespace-pre-line">{b.body}</p>}
         </section>
       ))}
+      {!!props.testimonials?.length && (
+        <section className="mt-8 max-w-2xl">
+          <h2 className="text-2xl font-black">O que clientes disseram</h2>
+          {props.testimonials.map((t) => (
+            <figure key={t.id} className="mt-3">
+              <blockquote className="whitespace-pre-line">“{t.quote}”</blockquote>
+              {t.name && <figcaption className="text-sm font-bold">{t.name}</figcaption>}
+            </figure>
+          ))}
+        </section>
+      )}
       {!!props.products.length && <div className="mt-10"><ProductGrid products={props.products} base={props.base} /></div>}
       <section id="cotar" className="mt-10">
         <h2 className="mb-4 text-2xl font-black">Conte o que você precisa</h2>

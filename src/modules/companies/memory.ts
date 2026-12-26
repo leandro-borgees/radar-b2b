@@ -4,6 +4,8 @@
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { brl, date, today } from "@/lib/format";
+import { chunks } from "@/modules/reports/fetch";
+import { suppressionValues } from "@/modules/contacts/suppression";
 import { createOpportunity, isProtected } from "@/modules/crm/service";
 import { isOrder } from "@/modules/reports/metrics";
 import { loadOpportunities, loadSales, missingTable } from "@/modules/reports/sales";
@@ -36,6 +38,8 @@ export type FactInput = {
   companyId: string; contactId?: string | null; kind: Kind; key: string; value: string; sourceType: keyof typeof SOURCES;
   sourceId?: string | null; sourceUrl?: string | null; eventDate?: string | null; confidence?: keyof typeof CONFIDENCE;
   sensitivity?: "normal" | "restricted"; expiresOn?: string | null; skill?: string | null;
+  /** Só para gravação pelo servidor; com sessão de usuário o banco impõe quem está logado. */
+  authorId?: string | null;
 };
 
 /** Filtro por palavras: não é garantia, a regra de uso continua sendo do operador. */
@@ -104,7 +108,7 @@ export async function addFact(db: SupabaseClient, ws: string, f: FactInput): Pro
     workspace_id: ws, company_id: f.companyId, contact_id: f.contactId ?? null, kind: f.kind, key, value,
     source_type: f.sourceType, source_id: f.sourceId ?? null, source_url: f.sourceUrl ?? null, event_date: f.eventDate ?? null,
     confidence: f.confidence ?? "medium", sensitivity: f.sensitivity ?? "normal", expires_on: f.expiresOn ?? null,
-    skill: f.skill ?? null, status: same.length ? "contested" : "current",
+    skill: f.skill ?? null, ...(f.authorId ? { author_id: f.authorId } : {}), status: same.length ? "contested" : "current",
   }).select("id").single());
   if (same.length) {
     ok(await db.from("company_memory").update({ status: "contested" }).eq("workspace_id", ws).in("id", same.map((x) => x.id)));
@@ -178,7 +182,8 @@ export async function loadMemory(db: SupabaseClient, ws: string, companyId: stri
       "past_orders", "ordered_on,item,quantity,amount_cents,event_name", "ordered_on"),
     by<{ description: string; created_at: string; occurs_on: string | null; source_url: string | null; status: string }>(
       "signals", "description,created_at,occurs_on,source_url,status", "created_at"),
-    by<{ id: string; name: string; whatsapp_permission: string }>("contacts", "id,name,whatsapp_permission", "created_at"),
+    by<{ id: string; name: string; whatsapp_permission: string; job_title: string | null; email: string | null; phone: string | null; created_at: string }>(
+      "contacts", "id,name,whatsapp_permission,job_title,email,phone,created_at", "created_at"),
     by<{ event_id: string; role: string }>("participations", "event_id,role", "event_id"),
     by<{ kind: string; occurred_at: string; opportunity_id: string }>("activities", "kind,occurred_at,opportunity_id", "occurred_at", "opportunity_id", oppIds),
     by<{ title: string; created_at: string; done_at: string | null; opportunity_id: string }>("tasks", "title,created_at,done_at,opportunity_id", "created_at", "opportunity_id", oppIds),
@@ -186,6 +191,22 @@ export async function loadMemory(db: SupabaseClient, ws: string, companyId: stri
     by<{ id: string; kind: string; title: string; due_on: string; basis: string; status: string }>(
       "retention_actions", "id,kind,title,due_on,basis,status", "due_on"),
   ]);
+  // Contato suprimido ou que pediu para sair não aparece; e-mail e telefone nunca vão para a linha do tempo.
+  const channels = contacts.flatMap((c) => [
+    ...(c.email ? suppressionValues("email", c.email) : []), ...(c.phone ? suppressionValues("phone", c.phone) : [])]);
+  const suppressed = new Set<string>();
+  for (const part of chunks(channels))
+    for (const s of ok<{ value: string }[]>(await db.from("suppressions").select("value").eq("workspace_id", ws).in("value", part))) suppressed.add(s.value);
+  const authorized = contacts.filter((c) => c.whatsapp_permission !== "opted_out"
+    && ![...(c.email ? suppressionValues("email", c.email) : []), ...(c.phone ? suppressionValues("phone", c.phone) : [])].some((v) => suppressed.has(v)));
+  const attachments = await by<{ file_name: string; created_at: string; opportunity_id: string }>(
+    "attachments", "file_name,created_at,opportunity_id", "created_at", "opportunity_id", oppIds);
+  // Documentos de contas conectadas: o RLS só mostra à gestão.
+  const linked = await db.from("connector_items").select("title,occurred_at,created_at,erased_at,removed_at")
+    .eq("workspace_id", ws).eq("company_id", companyId).eq("kind", "file").order("created_at", { ascending: false }).limit(100);
+  if (linked.error && !missingTable(linked.error) && linked.error.code !== "42703") throw new Error(linked.error.message);
+  const documents = ((linked.data ?? []) as { title: string; occurred_at: string | null; created_at: string; erased_at: string | null; removed_at: string | null }[])
+    .filter((d) => !d.erased_at && !d.removed_at);
   const [events, versions, conversations, valid] = await Promise.all([
     by<{ id: string; name: string; starts_on: string | null; url: string | null }>("events", "id,name,starts_on,url", "starts_on", "id", parts.map((p) => p.event_id)),
     by<{ quote_id: string; version: number; status: string; total_cents: number; created_at: string;
@@ -195,7 +216,7 @@ export async function loadMemory(db: SupabaseClient, ws: string, companyId: stri
     by<{ id: string; created_at: string; status: string }>("conversations", "id,created_at,status", "created_at", "contact_id", contacts.map((c) => c.id)),
     loadOpportunities(db, ws, `company_id.eq.${company.id}`),
   ]);
-  const day = (v: string | null) => (v ? String(v).slice(0, 10) : "");
+  const day = (v: string | Date | null) => (v ? new Date(v).toISOString().slice(0, 10) : "");
   const timeline: TimelineItem[] = [
     ...past.map((p) => ({ at: day(p.ordered_on), href: null,
       label: `Compra: ${p.quantity ?? "?"} × ${p.item}${p.event_name ? ` (${p.event_name})` : ""}${p.amount_cents ? ` · ${brl(p.amount_cents)}` : ""}` })),
@@ -206,6 +227,9 @@ export async function loadMemory(db: SupabaseClient, ws: string, companyId: stri
     ...tasks.map((t) => ({ at: day(t.created_at), label: `Tarefa: ${t.title}${t.done_at ? " (feita)" : ""}`, href: `/funil/${t.opportunity_id}` })),
     ...quotes.flatMap((q) => versions.filter((v) => v.quote_id === q.id && v.status !== "draft").map((v) => ({
       at: day(v.created_at), label: `Proposta nº ${q.number} v${v.version} (${v.status}) · ${brl(Number(v.total_cents))}`, href: `/cotacoes/${q.id}` }))),
+    ...attachments.map((a) => ({ at: day(a.created_at), label: `Documento anexado: ${a.file_name}`, href: `/funil/${a.opportunity_id}` })),
+    ...documents.map((d) => ({ at: day(d.occurred_at ?? d.created_at), label: `Documento conectado: ${d.title}`, href: null })),
+    ...authorized.map((c) => ({ at: day(c.created_at), label: `Contato: ${c.name}${c.job_title ? ` (${c.job_title})` : ""}`, href: null })),
     ...conversations.map((c) => ({ at: day(c.created_at), label: "Conversa no atendimento", href: "/atendimento" })),
   ].sort((a, b) => b.at.localeCompare(a.at)).slice(0, 80);
 

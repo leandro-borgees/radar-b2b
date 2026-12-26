@@ -5,7 +5,9 @@ import { loadFacts } from "@/modules/learning/data";
 import { DIMENSIONS, group, MIN_SAMPLE } from "@/modules/learning/stats";
 import { areaBottlenecks } from "@/modules/reports/bottlenecks";
 import { goalStatus } from "@/modules/reports/goal";
+import { loadMoney } from "@/modules/reports/money";
 import { GoalCard } from "./goal-card";
+import { MoneyCard } from "./money-card";
 import { label, money, pct, query } from "./view";
 
 export default async function Page({ searchParams }: { searchParams: Promise<{ dim?: string; de?: string; ate?: string; ok?: string; erro?: string }> }) {
@@ -14,6 +16,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ d
   const q = query(params, workspace.timezone);
   const goal = await goalStatus(supabase, workspace.id);
   const areas = await areaBottlenecks(supabase, workspace.id, role, workspace.timezone);
+  const month = await loadMoney(supabase, workspace.id, role, workspace.timezone);
   const facts = await loadFacts(supabase, workspace.id, { from: q.from, to: q.to, timezone: workspace.timezone });
   const result = group(facts, (f) => f[q.dimension]);
   const ai = group(facts, (f) => (f.aiAssisted ? "Com IA registrada" : "Sem IA registrada"));
@@ -46,7 +49,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ d
         </nav>
       </PageHeader>
       <Flash params={params} />
-      <div className="mb-4"><GoalCard goal={goal} areas={areas} /></div>
+      <div className="mb-4 space-y-4"><GoalCard goal={goal} areas={areas} /><MoneyCard money={month} timezone={workspace.timezone} /></div>
       <form className="mb-4 flex flex-wrap items-end gap-2">
         <Field label="Agrupar por">
           <select name="dim" defaultValue={q.dimension} className={inputCls}>
@@ -73,6 +76,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ d
         </Card>
         <p className="text-xs text-stone-600">
           Coortes recentes ainda amadurecem. Produto e valor só existem para quem chegou a proposta. Score calculado depois do desfecho conta como ausente.
+          A Skill vem da última qualificação gravada ou da sugestão de proposta; os grupos não foram sorteados e a diferença não prova efeito.
           Canal do primeiro contato considera só envio, registro manual ou mensagem no chat do site; simulação não conta.
           Segmento e região usam o cadastro atual da empresa. Não há modelo preditivo.
         </p>

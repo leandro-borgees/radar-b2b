@@ -5,6 +5,7 @@ import { Badge, buttonCls, Card, Flash, ghostCls, inputCls, PageHeader } from "@
 import { requireContext } from "@/lib/auth";
 import { brl, date } from "@/lib/format";
 import { COMMERCIAL } from "@/lib/roles";
+import { commercialMembers } from "@/modules/crm/server";
 import { loadConfirmed, quotePath } from "@/modules/meetings/confirmed";
 import { FACT_KINDS } from "@/modules/meetings/extract";
 import { BASIS, followUp, getMeeting, ORIGIN } from "@/modules/meetings/service";
@@ -33,6 +34,7 @@ export default async function Page({ params, searchParams }: {
   const productName = (id?: string | null) => products.data?.find((p) => p.id === id)?.name;
   const estimate = estimateTranscription(m.audio_seconds, process.env);
   const hidden = <input type="hidden" name="id" value={m.id} />;
+  const team = m.facts.length ? await commercialMembers(workspace.id) : [];
   const open = m.status !== "revoked";
   const approved = m.facts.filter((f) => f.status === "approved");
   const draft = followUp(m);
@@ -102,6 +104,9 @@ export default async function Page({ params, searchParams }: {
                     {Object.entries(FACT_KINDS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select>
                   <input className={`${inputCls} min-w-60 flex-1`} name={`text_${f.id}`} defaultValue={f.text} aria-label="Fato" maxLength={300} />
                   <label className="flex items-center gap-1"><input type="checkbox" className="size-6" name={`task_${f.id}`} />Criar tarefa</label>
+                  <input className={inputCls} name={`resp_${f.id}`} defaultValue={f.responsible ?? ""} maxLength={80} aria-label="Responsável citado" placeholder="Responsável citado" />
+                  <select className={inputCls} name={`who_${f.id}`} defaultValue="" aria-label="Responsável pela tarefa">
+                    <option value="">Tarefa sem responsável</option>{team.map((t) => <option key={t.userId} value={t.userId}>{t.email}</option>)}</select>
                 </div>
               </fieldset>
             ))}

@@ -180,7 +180,7 @@ describe("fluxo no banco", () => {
   });
 
   it("sem a 0040 o estúdio segue funcionando", async () => {
-    await pg.exec("drop table feedback_replies, feedback_items, piece_publications, editorial_items, brand_profiles");
+    await pg.exec("drop table feedback_testimonials, feedback_replies, feedback_items, piece_publications, editorial_items, brand_profiles");
     expect((await draftText(db, ws, briefId, "email")).flags).toEqual([]);
     expect((await loadPublications(db, ws)).available).toBe(false);
     expect((await loadItems(db, ws, today)).available).toBe(false);

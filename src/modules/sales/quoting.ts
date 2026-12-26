@@ -1,6 +1,7 @@
 /** Grava a opção escolhida como rascunho do fluxo existente e relê o piso de margem das versões. */
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { floorBps, type Option } from "./briefing";
+import { breaches, policiesFor } from "./margin-policy";
 import { addDays, type Item } from "./pricing";
 
 export async function createOptionVersion(db: SupabaseClient, o: {
@@ -27,10 +28,16 @@ export async function createOptionVersion(db: SupabaseClient, o: {
     if (created.error) return { error: created.error.message };
     quoteId = created.data.id as string;
   }
+  let rule: ReturnType<typeof breaches>;
+  try {
+    rule = breaches(await policiesFor(db, ws, quoteId, o.option.items), { total: o.option.totalCents, marginBps: o.option.marginBps });
+  } catch (e) {
+    return { error: (e as Error).message, quoteId };
+  }
   const row = await db.from("quote_versions").insert({
     workspace_id: ws, quote_id: quoteId, version, items: o.option.items, freight_cents: o.freightCents,
     discount_cents: o.discountCents, total_cents: o.option.totalCents, delivery_estimate: o.option.deliveryEstimate,
-    valid_until: addDays(o.today, o.quoteDays), needs_margin_approval: o.option.reasons.length > 0 || o.option.pending.length > 0,
+    valid_until: addDays(o.today, o.quoteDays), needs_margin_approval: o.option.reasons.length > 0 || o.option.pending.length > 0 || !!rule,
   }).select("id").single();
   if (row.error) return { error: row.error.message, quoteId };
   const versionId = row.data.id as string;

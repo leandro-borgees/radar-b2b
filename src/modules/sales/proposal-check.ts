@@ -8,6 +8,7 @@ import { today } from "@/lib/format";
 import { opportunityBlocked } from "@/modules/crm/protection";
 import { must } from "@/modules/whatsapp/context";
 import { approvalReasons } from "./briefing";
+import { breaches, policiesFor } from "./margin-policy";
 import { COST_FIELDS, priceQuote, publicItems, type Costs } from "./pricing";
 import { marginFloor } from "./quoting";
 
@@ -46,7 +47,16 @@ async function priceCheck(db: SupabaseClient, ws: string, v: Version, space: Spa
     priced, minMarginBps: floor, deliveryEstimate: v.delivery_estimate ? day(v.delivery_estimate) : null, neededBy: costs.needed_by ? day(costs.needed_by) : null,
     leadDays: costs.lead_days, today: today(space.timezone, new Date(v.created_at)), pending: costs.pending_costs,
   });
+  // Regras por segmento, quantidade e campanha: além do piso, com alçada própria.
+  const rule = breaches(await policiesFor(db, ws, v.quote_id, items), priced);
+  if (rule) reasons.push(rule.reason);
   if (reasons.length && !v.margin_approved_by) return fail(`Falta aprovação da gestão: ${reasons.join("; ")}.`);
+  if (rule?.approver === "owner") {
+    const by = must(await db.from("memberships").select("role").eq("workspace_id", ws).eq("user_id", v.margin_approved_by!).maybeSingle()) as
+      { role: string } | null;
+    // Vendas só enxerga o próprio vínculo: sem a linha, vale o que o banco conferiu ao publicar (o aceite relê pelo servidor).
+    if (by && by.role !== "owner") return fail(`Falta aprovação do proprietário: ${rule.reason}.`);
+  }
   // Aprovação registrada (0031) com a margem dentro do piso liberou só o prazo. Aprovações antigas,
   // sem esse registro, continuam valendo.
   if (v.margin_approved_by && (priced.total === 0 || priced.marginBps < floor)) {

@@ -16,6 +16,7 @@ import { loadCatalog } from "@/modules/kits/catalog";
 import { kindOf } from "@/modules/kits/rules";
 import { approvalReasons, stockWarnings } from "@/modules/sales/briefing";
 import { COST_FIELDS, fingerprint, maxDiscountCents, priceQuote, publicItems, type Costs } from "@/modules/sales/pricing";
+import { breaches, policiesFor, policyFloor } from "@/modules/sales/margin-policy";
 import { marginFloor } from "@/modules/sales/quoting";
 import { addEntry, approveMargin, createOrder, createProposalLink, newVersion, publishVersion, revokeLink, saveDraft, suggestProposalText } from "../actions";
 import { LinkButton } from "../link-button";
@@ -31,7 +32,7 @@ export default async function Quote({ params, searchParams }: { params: Promise<
     supabase.from("quote_versions").select("*").eq("workspace_id", workspace.id).eq("quote_id", id).order("version", { ascending: false }),
     supabase.from("proposal_links").select("id,created_at,expires_at,revoked_at").eq("workspace_id", workspace.id).eq("quote_id", id).order("created_at", { ascending: false }),
     supabase.from("art_versions").select("*").eq("workspace_id", workspace.id).eq("quote_id", id).order("version", { ascending: false }),
-    supabase.from("finance_entries").select("id,kind,amount_cents,occurred_on,note").eq("workspace_id", workspace.id).eq("quote_id", id).order("occurred_on"),
+    supabase.from("finance_entries").select("*").eq("workspace_id", workspace.id).eq("quote_id", id).order("occurred_on"),
     supabase.from("partners").select("id,name").eq("workspace_id", workspace.id).order("name"),
   ]);
   const current = versions?.[0];
@@ -62,6 +63,8 @@ export default async function Quote({ params, searchParams }: { params: Promise<
   const rows = draft ? items.length + 3 : items.length;
   const floor = await marginFloor(supabase, workspace.id, items, workspace.commercial_rules.min_margin_bps, costs?.min_margin_bps, id);
   const priced = costs ? priceQuote({ items, freightCents: current.freight_cents, discountCents: current.discount_cents, costs: costs as Costs, minMarginBps: floor }) : null;
+  const matched = await policiesFor(supabase, workspace.id, id, items);
+  const rule = priced ? breaches(matched, priced) : null;
   const pending: string[] = costs?.pending_costs ?? [];
   // Outros diretos na tela é só a parte digitada; a taxa calculada é somada de novo ao salvar.
   const fee = Number(costs?.fee_cents ?? 0);
@@ -69,7 +72,7 @@ export default async function Quote({ params, searchParams }: { params: Promise<
     : ((Number(costs[k]) - (k === "other_direct_cents" ? fee : 0)) / 100).toFixed(2).replace(".", ",");
   const maxDiscount = priced && !pending.length ? maxDiscountCents({
     subtotal: priced.subtotal, freightCents: current.freight_cents, costCents: priced.cost - fee,
-    feeBps: workspace.commercial_rules.fee_bps, minMarginBps: floor,
+    feeBps: workspace.commercial_rules.fee_bps, minMarginBps: policyFloor(floor, matched),
   }) : null;
   const belowFloor = !!priced && (priced.total === 0 || priced.marginBps < floor || pending.length > 0);
   // Mesma conta feita ao publicar, para a gestão ver o que está aprovando.
@@ -78,6 +81,7 @@ export default async function Quote({ params, searchParams }: { params: Promise<
     minMarginBps: floor, deliveryEstimate: current.delivery_estimate, neededBy: costs.needed_by, leadDays: costs.lead_days,
     today: today(workspace.timezone, new Date(current.created_at)),
   }) : [];
+  if (rule && current.status === "draft") reasons.push(rule.reason);
   const activeOrder = orders?.find((o) => o.status !== "cancelled");
   const approvedVersion = versions!.find((v) => v.status === "approved");
   const approvedArt = arts?.find((a) => a.status === "approved");
@@ -143,7 +147,7 @@ export default async function Quote({ params, searchParams }: { params: Promise<
           </form>
           {draft && (
             <div className="mt-3 flex flex-wrap items-center gap-3 border-t border-stone-200 pt-3">
-              {manager && current.needs_margin_approval && !current.margin_approved_by && (role === "owner" || !belowFloor) && (
+              {manager && current.needs_margin_approval && !current.margin_approved_by && (role === "owner" || (!belowFloor && rule?.approver !== "owner")) && (
                 <form action={approveMargin} className="flex flex-wrap gap-2">
                   {hidden}<input type="hidden" name="fingerprint" value={fingerprint(current, costs)} />
                   <input className={`${inputCls} max-w-xs`} name="justification" required minLength={10} maxLength={500} placeholder="Justificativa da exceção" aria-label="Justificativa da exceção" />
@@ -213,7 +217,7 @@ export default async function Quote({ params, searchParams }: { params: Promise<
         {(manager || role === "finance") && (
           <Card title="Financeiro">
             <Table head={["Data", "Tipo", "Valor", "Observação"]}>
-              {entries?.map((e) => <tr key={e.id}><td>{date(e.occurred_on)}</td><td>{ENTRY_LABEL[e.kind as keyof typeof ENTRY_LABEL]}</td><td>{brl(e.amount_cents)}</td><td>{e.note}</td></tr>)}
+              {entries?.map((e) => <tr key={e.id}><td>{date(e.occurred_on)}</td><td>{ENTRY_LABEL[e.kind as keyof typeof ENTRY_LABEL]}</td><td>{brl(e.amount_cents)}</td><td>{e.note}{e.due_on && ` (vence em ${date(e.due_on)})`}</td></tr>)}
             </Table>
             {(role === "owner" || role === "finance") && (
               <form action={addEntry} className="mt-3 flex flex-wrap gap-2">
@@ -221,6 +225,7 @@ export default async function Quote({ params, searchParams }: { params: Promise<
                 <select className={`${inputCls} max-w-48`} name="kind" aria-label="Tipo">{Object.entries(ENTRY_LABEL).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select>
                 <input className={`${inputCls} max-w-40`} name="amount" required inputMode="decimal" placeholder="Valor" aria-label="Valor" />
                 <input className={`${inputCls} max-w-40`} name="occurred_on" type="date" aria-label="Data" />
+                <label className="flex items-center gap-2 text-sm">Vencimento (só faturado)<input className={`${inputCls} max-w-40`} name="due_on" type="date" /></label>
                 <input className={`${inputCls} max-w-xs`} name="note" placeholder="Observação" aria-label="Observação" />
                 <button className={buttonCls}>Lançar</button>
               </form>

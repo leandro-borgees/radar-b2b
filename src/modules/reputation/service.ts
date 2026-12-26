@@ -10,7 +10,7 @@ import { UNAVAILABLE } from "@/modules/marketing/brand";
 import { parseCsv } from "@/modules/radar/csv";
 import { fetchAll } from "@/modules/reports/fetch";
 import { missingTable } from "@/modules/seasonal/due";
-import { CATEGORIES, classifyFeedback, replyProblem, SENTIMENT, SLA_HOURS, SOURCES, URGENCY, type Category, type Source } from "./rules";
+import { CATEGORIES, classifyFeedback, hasPersonalData, replyProblem, SENTIMENT, SLA_HOURS, SOURCES, URGENCY, type Category, type Source } from "./rules";
 
 export const REMOVED_TEXT = "[removido]";
 
@@ -26,6 +26,8 @@ const COLS = "id,source,entry,received_on,rating,author_label,body,contact_id,op
 export type Entry = {
   source: string; received_on: string; rating?: string | number | null; author?: string | null; body: string;
   external_ref?: string | null; email?: string | null; phone?: string | null; order_id?: string | null; product_code?: string | null;
+  /** Escolhido na tela; conferido na operação. */
+  product_id?: string | null;
 };
 const entrySchema = z.object({
   source: z.enum(Object.keys(SOURCES) as [Source]), received_on: z.string().date(),
@@ -52,7 +54,8 @@ async function links(db: SupabaseClient, ws: string, e: Entry) {
   return {
     contact_id,
     opportunity_id,
-    product_id: code ? await one("products", "code", code) : null,
+    product_id: e.product_id && z.string().uuid().safeParse(e.product_id).success ? await one("products", "id", e.product_id)
+      : code ? await one("products", "code", code) : null,
   };
 }
 
@@ -79,7 +82,7 @@ export async function addFeedback(db: SupabaseClient, ws: string, userId: string
 }
 
 export const MAX_ROWS = 300;
-const HEADERS: Record<Exclude<keyof Entry, "source">, string[]> = {
+const HEADERS: Record<Exclude<keyof Entry, "source" | "product_id">, string[]> = {
   received_on: ["data", "date"], rating: ["nota", "avaliacao", "estrelas", "rating"], author: ["autor", "nome", "cliente"],
   body: ["texto", "comentario", "mensagem", "feedback"], external_ref: ["id", "referencia", "codigo externo"],
   email: ["email", "e-mail"], phone: ["telefone", "whatsapp"], order_id: ["pedido", "oportunidade"], product_code: ["codigo do produto", "produto"],
@@ -185,11 +188,65 @@ export async function resolve(db: SupabaseClient, ws: string, id: string, note: 
   return { ok: true as const };
 }
 
-/** Depoimento só com consentimento registrado; o Radar não publica depoimento sozinho. */
-export async function setConsent(db: SupabaseClient, ws: string, id: string, note: string) {
-  const { data } = await db.from("feedback_items").update({ testimonial_consent_note: note.trim().slice(0, 500) || null })
-    .eq("workspace_id", ws).eq("id", id).neq("status", "removed").select("id");
-  return data?.length ? { ok: true as const } : { error: "Feedback não encontrado." };
+// ---------------------------------------------------------------- depoimentos
+export type Testimonial = { id: string; quote: string; name: string };
+const NEEDS_0057 = "Aplique a migração 0057 para usar depoimentos no site.";
+
+/**
+ * Libera um trecho para o site. Exige consentimento registrado, trecho literal do que o cliente escreveu
+ * e nenhum dado de contato. Substitui a liberação anterior do mesmo feedback.
+ */
+export async function authorizeTestimonial(db: SupabaseClient, ws: string, userId: string, feedbackId: string,
+  input: { quote: string; name: string; consent: string; confirmed: boolean }) {
+  const quote = input.quote.trim(), name = input.name.trim().slice(0, 80), consent = input.consent.trim().slice(0, 500);
+  if (!input.confirmed || consent.length < 3) return { error: "Registre o consentimento (quem, quando, como) e confirme que ele existe." };
+  if (!quote || quote.length > 600) return { error: "Informe um trecho de até 600 caracteres." };
+  if (hasPersonalData(`${quote} ${name}`)) return { error: "O trecho ou o nome traz e-mail, telefone ou documento." };
+  const f = await loadFeedback(db, ws, feedbackId);
+  if (!f || f.status === "removed") return { error: "Feedback não encontrado." };
+  if (!f.body.includes(quote)) return { error: "O depoimento precisa ser um trecho literal do que o cliente escreveu." };
+  const revoked = await revokeTestimonials(db, ws, [feedbackId]);
+  if (!revoked) return { error: NEEDS_0057 };
+  const { error } = await db.from("feedback_testimonials").insert({
+    workspace_id: ws, feedback_id: feedbackId, quote, display_name: name, consent_note: consent, authorized_by: userId,
+  });
+  return error ? { error: "Não foi possível salvar o depoimento." } : { ok: true as const };
+}
+
+/** Tira do ar na hora. false = migração 0057 não aplicada. */
+export async function revokeTestimonials(db: SupabaseClient, ws: string, feedbackIds: string[], now = new Date()) {
+  if (!feedbackIds.length) return true;
+  const { error } = await db.from("feedback_testimonials").update({ revoked_at: now.toISOString() })
+    .eq("workspace_id", ws).in("feedback_id", feedbackIds).is("revoked_at", null);
+  if (error && !missingTable(error)) throw new Error(error.message);
+  return !error;
+}
+
+/**
+ * Só o que pode ser público (trecho e nome autorizado), sem revogados. Exige cliente service_role.
+ * Com `ids`, na ordem escolhida. null = migração 0057 não aplicada.
+ */
+export async function publicTestimonials(db: SupabaseClient, ws: string, ids?: string[]): Promise<Testimonial[] | null> {
+  if (ids && !ids.length) return [];
+  let q = db.from("feedback_testimonials").select("id,quote,display_name").eq("workspace_id", ws).is("revoked_at", null);
+  if (ids) q = q.in("id", ids);
+  const { data, error } = await q.order("authorized_at", { ascending: false }).limit(200);
+  if (error) {
+    if (missingTable(error)) return null;
+    throw new Error(error.message);
+  }
+  const rows = (data as { id: string; quote: string; display_name: string }[]).map((r) => ({ id: r.id, quote: r.quote, name: r.display_name }));
+  return ids ? ids.flatMap((id) => rows.find((r) => r.id === id) ?? []) : rows;
+}
+
+export async function testimonialOf(db: SupabaseClient, ws: string, feedbackId: string) {
+  const { data, error } = await db.from("feedback_testimonials").select("quote,display_name,consent_note,authorized_at")
+    .eq("workspace_id", ws).eq("feedback_id", feedbackId).is("revoked_at", null).maybeSingle();
+  if (error) {
+    if (missingTable(error)) return null;
+    throw new Error(error.message);
+  }
+  return { row: data as { quote: string; display_name: string; consent_note: string; authorized_at: string } | null };
 }
 
 /** Revogação ou pedido de retirada: apaga o conteúdo e o que identifica, mantém a contagem e a deduplicação. */
@@ -206,6 +263,10 @@ export async function removeContent(db: SupabaseClient, ws: string, ids: string[
   must(await db.from("feedback_replies").update({
     status: "discarded", body: REMOVED_TEXT, published_url: null, approved_hash: null,
   }).eq("workspace_id", ws).in("feedback_id", ids));
+  if (await revokeTestimonials(db, ws, ids)) {
+    must(await db.from("feedback_testimonials").update({ quote: REMOVED_TEXT, display_name: "", consent_note: REMOVED_TEXT })
+      .eq("workspace_id", ws).in("feedback_id", ids));
+  }
 }
 
 // ---------------------------------------------------------------- respostas

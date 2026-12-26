@@ -1,8 +1,8 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Role } from "@/lib/roles";
 import { today } from "@/lib/format";
-import { fetchAll } from "./fetch";
-import { loadOpportunities, loadSales } from "./sales";
+import { chunks, fetchAll } from "./fetch";
+import { loadExclusions, loadOpportunities, loadSales } from "./sales";
 import { cohorts, isOrder, localDay, periodResult, rate, responseTimes, spendBy, within,
   type Period, type Sale, type Spend } from "./metrics";
 
@@ -19,6 +19,16 @@ export function parsePeriod(q: { de?: string; ate?: string }, tz: string): Perio
   const to = isDay(q.ate) ? q.ate! : today(tz);
   const from = isDay(q.de) ? q.de! : `${to.slice(0, 7)}-01`;
   return from <= to ? { from, to } : { from: to, to: from };
+}
+
+/** Orçamentos de pedidos marcados como teste, simulação ou duplicata. */
+export async function excludedQuotes(db: SupabaseClient, ws: string) {
+  const out = new Set<string>();
+  const { ids } = await loadExclusions(db, ws);
+  for (const part of chunks([...ids.keys()])) {
+    for (const q of await fetchAll<{ id: string }>((a, b) => db.from("quotes").select("id").eq("workspace_id", ws).in("opportunity_id", part).order("id").range(a, b))) out.add(q.id);
+  }
+  return out;
 }
 
 /** `skip`: partes que a tela não mostra e não precisam vir do banco (o valor correspondente volta vazio). */
@@ -46,9 +56,10 @@ export async function loadReport(db: SupabaseClient, workspaceId: string, role: 
   let receivedCents = 0, proposals = { count: 0, cents: 0 };
   if (can.finance) {
     for (const [id, sale] of await loadSales(db, workspaceId, opps.filter((o) => o.won_at).map((o) => o.id))) sales.set(id, sale);
-    const received = skip.includes("received") ? [] : await fetchAll<{ amount_cents: number }>((a, b) => table("finance_entries", "amount_cents")
+    const received = skip.includes("received") ? [] : await fetchAll<{ quote_id: string; amount_cents: number }>((a, b) => table("finance_entries", "quote_id,amount_cents")
       .eq("kind", "received").gte("occurred_on", p.from).lte("occurred_on", p.to).order("id").range(a, b));
-    receivedCents = received.reduce((t, e) => t + Number(e.amount_cents), 0);
+    const skipQuotes = received.length ? await excludedQuotes(db, workspaceId) : new Set<string>();
+    receivedCents = received.filter((e) => !skipQuotes.has(e.quote_id)).reduce((t, e) => t + Number(e.amount_cents), 0);
   }
   if (can.pipeline) {
     const open = await fetchAll<{ total_cents: number }>((a, b) => table("quote_versions", "total_cents")

@@ -14,7 +14,7 @@ export const DIMENSIONS = {
   cohort: "Coorte (mês de entrada)", origin: "Origem atribuída", channel: "Canal do primeiro contato", source: "Fonte do evento ou link", campaign: "Campanha",
   leadTime: "Antecedência até a data", stage: "Etapa do funil (hoje)", strategy: "Estratégia (pesos do score usados)", experiment: "Experimento e variante", segment: "Segmento", signal: "Sinal",
   scoreClass: "Classe de score", product: "Produto (maior item cotado)", region: "Região", owner: "Responsável",
-  agent: "Agente de IA registrado",
+  agent: "Agente de IA registrado", skill: "Skill usada (qualificação ou proposta)",
 } as const;
 export type Dimension = keyof typeof DIMENSIONS;
 

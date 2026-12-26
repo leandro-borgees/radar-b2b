@@ -59,7 +59,7 @@ export function GoalCard({ goal: g, areas }: { goal: GoalStatus; areas: Area[] }
         Contato e resposta só contam quando registrados.
       </p>
 
-      <h3 className="mt-4 text-sm font-medium">Margem, preço, follow-up, páginas e anúncios</h3>
+      <h3 className="mt-4 text-sm font-medium">Margem, preço, cotação, follow-up, páginas e anúncios</h3>
       <ul className="text-sm">{areas.map((a) => (
         <li key={a.area}><strong>{a.label}:</strong> <Badge tone={a.state === "bottleneck" ? "warn" : "neutral"}>{STATE[a.state]}</Badge> {a.note}</li>
       ))}</ul>

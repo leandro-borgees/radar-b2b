@@ -72,7 +72,7 @@ async function linked(db: SupabaseClient, ws: string, c: Contact) {
   const quoteVersions = await by("quote_versions", "quote_id", quoteIds);
 
   // Feedback (0040): vinculado, ou sem vínculo mas com o nome completo ou o e-mail do titular como autor.
-  let feedback: Row[] = [], feedbackReplies: Row[] = [];
+  let feedback: Row[] = [], feedbackReplies: Row[] = [], feedbackTestimonials: Row[] = [];
   if (await hasTable(db, "feedback_items")) {
     const namesakes = await by("contacts", "name", [c.name]);
     const authors = [c.email, namesakes.some((x) => x.id !== c.id) || c.name === ANONYMOUS ? null : c.name].filter((v): v is string => !!v);
@@ -82,10 +82,13 @@ async function linked(db: SupabaseClient, ws: string, c: Contact) {
     feedback = merge(await by("feedback_items", "contact_id", [c.id]),
       merge(await by("feedback_items", "opportunity_id", oppIds), byAuthor).filter((f) => !f.contact_id));
     feedbackReplies = await by("feedback_replies", "feedback_id", feedback.map((f) => f.id as string));
+    if (await hasTable(db, "feedback_testimonials")) {
+      feedbackTestimonials = await by("feedback_testimonials", "feedback_id", feedback.map((f) => f.id as string));
+    }
   }
 
   return {
-    feedback, feedbackReplies,
+    feedback, feedbackReplies, feedbackTestimonials,
     opportunities, conversations, quoteRequests, attachments, sharedPhone: shared, quotes,
     proposalDecisions: await by("proposal_decisions", "quote_version_id", quoteVersions.map((v) => v.id as string)),
     artDecisions: (await by("art_versions", "quote_id", quoteIds)).filter((a) => a.decided_by_name || a.comment || a.token_hash),
@@ -430,6 +433,11 @@ async function scrubMentions(db: SupabaseClient, ws: string, c: Contact, sharedP
   if (await hasTable(db, "feedback_items")) {
     for (const column of ["author_label", "body", "resolution_note", "lesson", "testimonial_consent_note"]) await rewrite("feedback_items", column);
     await rewrite("feedback_replies", "body");
+    if (await hasTable(db, "feedback_testimonials")) {
+      // Depoimento que cita o titular sai do ar.
+      const cited = await find("feedback_testimonials", ["quote", "display_name", "consent_note"]);
+      await write("feedback_testimonials", cited, { quote: REMOVED, display_name: "", consent_note: REMOVED, revoked_at: new Date().toISOString() });
+    }
   }
   // Fila: só o que já terminou.
   const jobs = await find("jobs", ["status", "payload", "last_error"], (r) => !["done", "failed", "cancelled"].includes(String(r.status)));

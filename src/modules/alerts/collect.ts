@@ -6,10 +6,12 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { today } from "@/lib/format";
 import { dailyLimit as aiLimit, tokensUsed } from "@/modules/agents/budget";
 import { loadEmailSettings } from "@/modules/cadence/settings";
+import { overdueReceivables } from "@/modules/production/finance";
 import { waitingLeads } from "@/modules/crm/lead-alert";
 import { loadBriefing } from "@/modules/director/briefing";
 import { ALERT_KIND, HEARTBEAT_ALERT } from "@/modules/health/service";
 import { fetchAll } from "@/modules/reports/fetch";
+import { loadExclusions } from "@/modules/reports/sales";
 import { dailyLimit as whatsappLimit } from "@/modules/whatsapp/context";
 import { readySince } from "@/modules/processes/runs";
 import { slaStatus } from "@/modules/skills/active";
@@ -64,6 +66,17 @@ export async function collect(db: SupabaseClient, ws: string, timeZone: string, 
 
   const risk = await revenueRisk(db, ws, timeZone, now);
   add("revenue_risk", risk.ids, `Receita em risco: ${risk.expiring.size} proposta(s) vencendo e ${risk.stalled.size} negócio(s) parado(s)`);
+
+  // Sem a coluna de vencimento (0056) não há o que afirmar.
+  const finance = await rows<{ quote_id: string; kind: string; amount_cents: number; due_on?: string | null }>("finance_entries", "*", (q) => q);
+  let overdue = overdueReceivables(finance, day);
+  if (overdue.length) {
+    const { ids: excluded } = await loadExclusions(db, ws);
+    const skip = new Set((await rows<{ id: string; opportunity_id: string }>("quotes", "id,opportunity_id", (q) => q.in("id", overdue.map((o) => o.quoteId))))
+      .filter((x) => excluded.has(x.opportunity_id)).map((x) => x.id));
+    overdue = overdue.filter((o) => !skip.has(o.quoteId));
+  }
+  add("overdue_receivable", overdue.map((o) => o.quoteId), `${overdue.length} orçamento(s) com recebimento atrasado`);
 
   const approvals = await rows("approvals", "id", (q) => q.eq("status", "pending"));
   add("pending_quote", ids(approvals), `${approvals.length} aprovação(ões) aguardando você`, "/comando/aprovacoes");

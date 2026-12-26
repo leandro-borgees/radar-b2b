@@ -71,6 +71,7 @@ export function replyOptions(c: Pick<Classification, "category" | "sentiment">, 
 
 const UNAUTHORIZED = /\b(reembols\w+|estorn\w+|indeniz\w+|compensa\w+|ressarc\w+|desconto|cupom|gratis|brinde|troca(remos|mos) (o|a|seu|sua)|devolveremos|ate amanha|em ate \d+)/;
 const PERSONAL = /[^\s@]+@[^\s@]+\.[a-z]{2,}|\d{3}\.?\d{3}\.?\d{3}-?\d{2}|(\+?55\s?)?\(?\d{2}\)?\s?9?\d{4}-?\d{4}/i;
+export const hasPersonalData = (text: string) => PERSONAL.test(text);
 /** Motivo para não aprovar uma resposta pública; null = pode. */
 export function replyProblem(body: string, authorLabel: string | null): string | null {
   const t = norm(body);

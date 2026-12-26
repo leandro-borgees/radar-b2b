@@ -31,7 +31,7 @@ export async function loadFacts(db: SupabaseClient, ws: string, o: { from: strin
   const companies = new Map((await all(db, ws, "companies", "id,segment,zone,state")).map((c) => [c.id, c]));
   const quotes = await all(db, ws, "quotes", "id,opportunity_id");
   const versions = await all(db, ws, "quote_versions", "id,quote_id,version,status,items,total_cents,published_at");
-  const tasks = await all(db, ws, "agent_tasks", "id,agent,input,status,finished_at");
+  const tasks = await all(db, ws, "agent_tasks", "id,agent,input,status,finished_at,dedupe_key");
   const aiRuns = new Set((await all(db, ws, "agent_runs", "id,task_id,source")).filter((r) => r.source === "ai").map((r) => r.task_id));
   // A data da perda vem do histórico de etapas.
   const stages = (await all(db, ws, "activities", "id,opportunity_id,kind,occurred_at")).filter((a) => a.kind === "stage");
@@ -73,6 +73,24 @@ export async function loadFacts(db: SupabaseClient, ws: string, o: { from: strin
     const id = oppOfQuote.get(v.quote_id);
     if (id) (versionsByOpp.get(id) ?? versionsByOpp.set(id, []).get(id)!).push(v);
   }
+  // Skill usada na oportunidade: a registrada na qualificação e a sugestão de proposta concluída.
+  const skills = new Map<string, Set<string>>();
+  const used = (opp: unknown, label: string) => (skills.get(String(opp)) ?? skills.set(String(opp), new Set()).get(String(opp))!).add(label);
+  for (const q of await all(db, ws, "lead_qualifications", "id,opportunity_id,data,updated_at")) {
+    const s = (q.data as { skill?: { slug?: string; number?: number } | null } | null)?.skill;
+    if (s?.slug && by(q.updated_at)) used(q.opportunity_id, `${s.slug} v${s.number}`);
+  }
+  const proposalTasks = tasks.filter((t) => t.status === "done" && by(t.finished_at) && String(t.dedupe_key ?? "").startsWith("proposal-skill:"));
+  if (proposalTasks.length) {
+    const versionOf = new Map((await all(db, ws, "skill_versions", "id,number,skill_id")).map((v) => [String(v.id), v]));
+    const slugOf = new Map((await all(db, ws, "skills", "id,slug")).map((s) => [s.id, String(s.slug)]));
+    for (const t of proposalTasks) {
+      const [, quoteVersionId, skillVersionId] = String(t.dedupe_key).split(":");
+      const quoteId = versions.find((v) => v.id === quoteVersionId)?.quote_id;
+      const opp = quotes.find((q) => q.id === quoteId)?.opportunity_id, sv = versionOf.get(skillVersionId);
+      if (opp && sv) used(opp, `${slugOf.get(sv.skill_id)} v${sv.number}`);
+    }
+  }
   const taskByOpp = new Map<string, Row[]>();
   for (const t of tasks) {
     const id = (t.input as { opportunityId?: string } | null)?.opportunityId;
@@ -111,6 +129,7 @@ export async function loadFacts(db: SupabaseClient, ws: string, o: { from: strin
       scoreClass: scoreValid ? (x.score_class as string) || null : null, product: top?.description || null,
       region: (company?.zone as string) || (company?.state as string) || null, owner: (x.owner_id as string) || null,
       agent: agents.length ? agents.join(" + ") : null,
+      skill: skills.has(id) ? [...skills.get(id)!].sort().join(" + ") : null,
       channel: channelByOpp.get(id)?.label ?? null,
       source: sources.get(event?.source_id) || link.utm_source || null,
       campaign: link.utm_campaign || link.campaign_id || null,

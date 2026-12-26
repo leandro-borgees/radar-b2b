@@ -87,6 +87,10 @@ export async function createMeeting(db: SupabaseClient, ws: string, o: NewMeetin
   }).select("id").single()).id;
 }
 
+/** A busca cobre a transcrição e o resumo (fatos não rejeitados). O hash continua só da transcrição. */
+const searchText = (segments: Segment[], facts: Fact[]) => [flatten(segments),
+  ...facts.filter((f) => f.status !== "rejected").map((f) => `${FACT_KINDS[f.kind]}: ${f.text}${f.responsible ? ` (${f.responsible})` : ""}`)].join("\n");
+
 const folder = (ws: string, id: string) => `${ws}/meetings/${id}`;
 /** Nomes que os navegadores usam para os mesmos formatos. */
 const ALIASES: Record<string, string> = { "audio/x-m4a": "audio/mp4", "audio/x-wav": "audio/wav", "audio/mp3": "audio/mpeg" };
@@ -169,14 +173,18 @@ export async function extractFacts(db: SupabaseClient, ws: string, id: string, a
   if (!m.segments.length) throw new Error("Ainda não há transcrição.");
   if (m.status === "applied") throw new Error("Os fatos já foram aplicados.");
   const r = await extract(m.segments, m.held_on ?? today(), ai);
-  await patch(db, ws, id, { facts: r.facts, facts_source: r.source, status: "extracted" });
+  await patch(db, ws, id, { facts: r.facts, facts_source: r.source, status: "extracted", search_text: searchText(m.segments, r.facts) });
   return r;
 }
 
-export type Decision = { id: string; approve: boolean; kind?: string; text?: string; task?: boolean };
+export type Decision = {
+  id: string; approve: boolean; kind?: string; text?: string; task?: boolean;
+  /** Nome citado (texto) e, para a tarefa, a pessoa da equipe. */
+  responsible?: string; assigneeId?: string | null;
+};
 /** O que a pessoa confirmou na revisão. Vazio = não muda. */
 export type Confirmed = { quantity?: number | null; budgetCents?: number | null; productId?: string | null };
-export type Apply = { decisions: Decision[]; deliveryFact?: string | null; nextActionFact?: string | null; confirmed?: Confirmed };
+export type Apply = { decisions: Decision[]; deliveryFact?: string | null; nextActionFact?: string | null; confirmed?: Confirmed; userId?: string };
 
 /** Campos a gravar na oportunidade. Roda com service_role: o produto é conferido aqui. */
 async function confirmedChanges(db: SupabaseClient, ws: string, c: Confirmed) {
@@ -208,11 +216,18 @@ export async function applyReview(db: SupabaseClient, ws: string, id: string, o:
   const values = await confirmedChanges(db, ws, o.confirmed ?? {});
   if (Object.keys(values).length && !m.opportunity_id) throw new Error("Vincule a reunião a uma oportunidade.");
   const by = new Map(o.decisions.map((d) => [d.id, d]));
+  const assignees = [...new Set(o.decisions.flatMap((d) => (d.approve && d.task && d.assigneeId) || []))];
+  if (assignees.length) {
+    const members = assignees.every((a) => UUID.test(a)) ? ok<{ user_id: string }[]>(await db.from("memberships")
+      .select("user_id").eq("workspace_id", ws).is("revoked_at", null).in("user_id", assignees)) : [];
+    if (members.length !== assignees.length) throw new Error("Responsável não faz parte da operação.");
+  }
   const facts: Fact[] = m.facts.map((f) => {
     const d = by.get(f.id);
     if (!d || f.applied) return f;
     const kind = d.kind && Object.hasOwn(FACT_KINDS, d.kind) ? d.kind as FactKind : f.kind;
-    return { ...f, kind, text: d.text?.trim().slice(0, 300) || f.text, status: d.approve ? "approved" as const : "rejected" as const };
+    const responsible = d.responsible === undefined ? f.responsible ?? null : d.responsible.trim().slice(0, 80) || null;
+    return { ...f, kind, responsible, text: d.text?.trim().slice(0, 300) || f.text, status: d.approve ? "approved" as const : "rejected" as const };
   });
   let tasks = 0;
   const notes: string[] = [];
@@ -221,7 +236,7 @@ export async function applyReview(db: SupabaseClient, ws: string, id: string, o:
     if (by.get(f.id)?.task) {
       ok(await db.from("tasks").upsert({
         id: f.id, workspace_id: ws, opportunity_id: m.opportunity_id, title: `${FACT_KINDS[f.kind]}: ${f.text}`.slice(0, 200),
-        due_at: f.date ? `${f.date}T12:00:00-03:00` : null,
+        due_at: f.date ? `${f.date}T12:00:00-03:00` : null, assignee_id: by.get(f.id)!.assigneeId || null,
       }, { onConflict: "id", ignoreDuplicates: true }));
       tasks++;
     }
@@ -230,6 +245,7 @@ export async function applyReview(db: SupabaseClient, ws: string, id: string, o:
       const r = await addFact(db, ws, {
         companyId: m.company_id, contactId: m.contact_id, kind, key: `reunião ${f.id.slice(0, 8)}`, value: f.text,
         sourceType: "conversation", sourceId: `meeting:${m.id}:${f.id}`, sourceUrl: `/reunioes/${m.id}`, eventDate: m.held_on,
+        authorId: o.userId,
       });
       if ("error" in r) notes.push(r.error);
     }
@@ -249,7 +265,7 @@ export async function applyReview(db: SupabaseClient, ws: string, id: string, o:
       id: m.id, workspace_id: ws, opportunity_id: m.opportunity_id, kind: "meeting", body: `Reunião revisada: ${m.title}`,
     }, { onConflict: "id", ignoreDuplicates: true }));
   }
-  await patch(db, ws, id, { facts, status: "applied" });
+  await patch(db, ws, id, { facts, status: "applied", search_text: searchText(m.segments, facts) });
   return { tasks, notes: [...new Set(notes)] };
 }
 

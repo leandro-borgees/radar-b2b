@@ -4,6 +4,8 @@ import { Badge, buttonCls, Card, Field, Flash, ghostCls, inputCls, PageHeader, T
 import { requireContext } from "@/lib/auth";
 import { appUrl } from "@/lib/env";
 import { date, today } from "@/lib/format";
+import { adminClient } from "@/lib/supabase/admin";
+import { publicTestimonials } from "@/modules/reputation/service";
 import { catalogUrl, publishedProducts } from "@/modules/site/data";
 import { formatCustomFields } from "@/modules/site/form";
 import { approvedVersions, contentOf, contentWarnings, experimentsOf, FORM_FIELDS, landingResults, listBlocks, listVersions } from "@/modules/site/landing";
@@ -32,6 +34,8 @@ export default async function EditPage({ params, searchParams }: {
   const approved = versions && await approvedVersions(supabase, workspace.id, page.id);
   const canApprove = role !== "media";
   const offered = versions ? await publishedProducts(workspace.id) : [];
+  // O papel já foi conferido; só trecho e nome autorizados chegam ao editor (mídia não lê o feedback).
+  const testimonials = versions ? await publicTestimonials(adminClient(), workspace.id) : null;
   const [library, { data: others }] = await Promise.all([
     listBlocks(supabase, workspace.id),
     supabase.from("landing_pages").select("id,title").eq("workspace_id", workspace.id).eq("published", true).neq("id", page.id).order("title"),
@@ -76,6 +80,17 @@ export default async function EditPage({ params, searchParams }: {
                     {!offered.length && <p>Nenhum produto publicado no catálogo.</p>}
                   </div>
                 </fieldset>
+                {testimonials && (
+                  <fieldset className="text-sm">
+                    <legend className="font-medium">Depoimentos autorizados (até 6)</legend>
+                    <input type="hidden" name="testimonials_shown" value="1" />
+                    <div className="mt-1 max-h-48 overflow-y-auto rounded-md border border-stone-200 p-2">
+                      {testimonials.map((t) => <label key={t.id} className="block"><input type="checkbox" name="testimonial_ids" value={t.id} defaultChecked={draft.testimonial_ids.includes(t.id)} /> “{t.quote.slice(0, 120)}” {t.name}</label>)}
+                      {!testimonials.length && <p>Nenhum depoimento liberado. Libere em Reputação e feedback.</p>}
+                      <Link className="underline" href="/carteira/feedback/relatorio">Ver relatório de feedback</Link>
+                    </div>
+                  </fieldset>
+                )}
                 <details className="text-sm">
                   <summary className="cursor-pointer">Campos do formulário (nome, WhatsApp e aviso de privacidade sempre aparecem)</summary>
                   <div className="mt-2 grid gap-3 md:grid-cols-2">

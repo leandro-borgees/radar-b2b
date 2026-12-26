@@ -6,6 +6,7 @@ import { date, today } from "@/lib/format";
 import { COMMERCIAL } from "@/lib/roles";
 import { CONFIDENCE, KINDS, loadMemory, SOURCES, STATUS } from "@/modules/companies/memory";
 import { uuid } from "@/modules/crm/schemas";
+import { workspaceMembers } from "@/modules/crm/server";
 import { createFact, fixFact, removeFact, repurchaseOpportunity, toggleMemory } from "./actions";
 
 const options = (map: Record<string, string>) => Object.entries(map).map(([k, v]) => <option key={k} value={k}>{v}</option>);
@@ -18,6 +19,7 @@ export default async function Page({ params, searchParams }:
   const m = await loadMemory(supabase, workspace.id, id.data, today(workspace.timezone));
   if (!m) notFound();
   const manager = role !== "sales";
+  const authors = new Map((await workspaceMembers(workspace.id)).map((x) => [x.userId, x.email]));
   const off = m.disabled.company || m.disabled.workspace;
   const company = <input type="hidden" name="company_id" value={m.company.id} />;
   const toggle = (scope: "company" | "workspace", disabled: boolean, label: string) => (
@@ -51,7 +53,9 @@ export default async function Page({ params, searchParams }:
                 <p><Badge tone={f.status === "current" ? "good" : f.status === "contested" ? "warn" : "neutral"}>{STATUS[f.status]}</Badge>{" "}
                   {KINDS[f.kind]} · {f.key}: <strong>{f.value}</strong>{f.sensitivity === "restricted" && " (restrito)"}</p>
                 <p className="text-stone-600">{SOURCES[f.source_type]}{f.event_date && ` · ${date(f.event_date)}`} · confiança {CONFIDENCE[f.confidence]}
-                  {` · atualizado em ${date(f.updated_at, workspace.timezone)}`}{f.skill && ` · Skill ${f.skill}`}{f.expires_on && ` · vale até ${date(f.expires_on)}`}
+                  {` · atualizado em ${date(f.updated_at, workspace.timezone)}`}{f.skill && f.author_id && ` · Skill ${f.skill}`}{f.expires_on && ` · vale até ${date(f.expires_on)}`}
+                  {` · autor: ${f.author_id ? authors.get(f.author_id) ?? "ex-integrante" : f.skill ? `Skill ${f.skill}` : "sistema"}`}
+                  {f.source_id && ` · id da fonte: ${f.source_id}`}
                   {f.source_url && <> · <a className="underline" href={f.source_url} target="_blank" rel="noreferrer">fonte</a></>}</p>
                 {f.status !== "outdated" && !off && (
                   <details><summary className="cursor-pointer">Corrigir</summary>
@@ -71,6 +75,7 @@ export default async function Page({ params, searchParams }:
               <Field label="Assunto (ex.: cor, prazo, preço)"><input className={inputCls} name="key" required maxLength={80} /></Field>
               <Field label="O que foi registrado"><input className={inputCls} name="value" required maxLength={500} /></Field>
               <Field label="Fonte"><select className={inputCls} name="source_type">{options(SOURCES)}</select></Field>
+              <Field label="Id na fonte (pedido, conversa, documento)"><input className={inputCls} name="source_id" maxLength={120} /></Field>
               <Field label="Link da fonte"><input className={inputCls} name="source_url" /></Field>
               <Field label="Data do acontecimento"><input className={inputCls} name="event_date" type="date" /></Field>
               <Field label="Confiança"><select className={inputCls} name="confidence" defaultValue="medium">{options(CONFIDENCE)}</select></Field>

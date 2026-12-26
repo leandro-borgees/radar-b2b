@@ -104,6 +104,7 @@ const TABLES: Record<string, Spec & { as?: keyof Ctx; rows?: number }> = {
   piece_publications: spec(CM, NONE, (c, n) => ({ workspace_id: c.ws, asset_id: c.asset, channel: `c-${n}`, scheduled_at: "2027-01-01", code: n })),
   feedback_items: { ...spec(C, NONE, (c, n) => ({ workspace_id: c.ws, source: "email", entry: "manual", dedupe_key: n, received_on: "2026-01-01", body: "b", category: "other", sentiment: "neutral", urgency: "low", confidence: "low" })), as: "feedback" },
   feedback_replies: spec(C, NONE, (c) => ({ workspace_id: c.ws, feedback_id: c.feedback, body: "b" })),
+  feedback_testimonials: spec(C, NONE, (c) => ({ workspace_id: c.ws, feedback_id: c.feedback, quote: "b", consent_note: "c" })),
   director_reports: spec(M, NONE, (c) => ({ workspace_id: c.ws, kind: "daily", period_start: "2026-01-01", content: "{}" })),
   director_briefings: spec(M, NONE, (c) => ({ workspace_id: c.ws, kind: "daily", period_start: "2026-01-01", content: "{}" })),
   director_items: spec(M, NONE, (c, n) => ({ workspace_id: c.ws, day: "2026-01-01", key: n, title: "t", href: "/x", score: 1, next_action: "a" })),
@@ -119,6 +120,7 @@ const TABLES: Record<string, Spec & { as?: keyof Ctx; rows?: number }> = {
   revenue_goals: spec([...M, "finance"], M, (c, n) => ({ workspace_id: c.ws, month: `${2000 + [...n].reduce((t, x) => t + x.charCodeAt(0), 0)}-01-01`, target_cents: 100 })),
   simulator_scenarios: spec([...M, "finance"], M, (c, n) => ({ workspace_id: c.ws, name: `c-${n}`, kind: "goal", inputs: "{}" })),
   quote_product_links: spec([...C, "finance"], NONE, (c) => ({ workspace_id: c.ws, quote_id: c.quote, product_id: c.product })),
+  margin_policies: spec([...C, "finance"], O, (c, n) => ({ workspace_id: c.ws, name: `Regra ${n}`, min_margin_bps: 3000, segment: "teste" })),
   revenue_exclusions: spec([...C, "media", "finance"], M, (c) => ({ workspace_id: c.ws, opportunity_id: c.opportunity, reason: "test" })),
 };
 

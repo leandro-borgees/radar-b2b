@@ -8,6 +8,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { consumeApproval, requestApproval } from "@/modules/agents/approvals";
 import { chunks, fetchAll } from "@/modules/reports/fetch";
+import { missingTable } from "@/modules/reports/sales";
 import { clearDecisionAudit } from "./service";
 import { TIME_ACTION, VOID_ACTION } from "@/modules/reports/time";
 import { DECLINED } from "@/modules/sales/proposal-public";
@@ -27,6 +28,7 @@ export const CATEGORIES = {
   audit: "Detalhes da auditoria (quem, o quê e quando ficam; autorizações e privacidade não mudam)",
   attachments: "Anexos de oportunidades perdidas (arquivo e registro apagados)",
   decisions: "Nome e comentário de quem decidiu proposta ou arte em negócios perdidos (a decisão e a data ficam)",
+  memory: "Memória comercial das empresas sem atualização no prazo (conta a data da última atualização; registros apagados)",
 } as const;
 export type Category = keyof typeof CATEGORIES;
 export const CATEGORY_KEYS = Object.keys(CATEGORIES) as Category[];
@@ -84,6 +86,12 @@ async function candidates(db: SupabaseClient, ws: string, category: Category, be
       return ids(convs.filter((c) => texts.has(String(c.id))
         || Object.keys((c.referral as Row | null) ?? {}).some((k) => k !== "channel" && k !== "expires_at")));
     }
+    case "memory": {
+      // Sem a migração 0036 não há memória.
+      const probe = await db.from("company_memory").select("id").eq("workspace_id", ws).limit(1);
+      if (probe.error && missingTable(probe.error)) return [];
+      return ids(await all("company_memory", "id", "updated_at"));
+    }
     case "drafts": {
       const reactivation = await all("reactivation_drafts", "company_id", "updated_at", "company_id");
       const outreach = (await all("outreach_messages", "id,status", "created_at")).filter((m) => m.status === "draft");
@@ -128,7 +136,7 @@ export async function removeAttachments(db: SupabaseClient, ws: string, ids: str
   }
 }
 
-async function apply(db: SupabaseClient, ws: string, category: Category, ids: string[], now: string) {
+async function apply(db: SupabaseClient, ws: string, category: Category, ids: string[], now: string, before: string) {
   if (category === "attachments") return removeAttachments(db, ws, ids);
   const update = async (table: string, values: Row, column: string, list: string[]) => {
     for (const part of chunks(list)) ok(await db.from(table).update(values).eq("workspace_id", ws).in(column, part));
@@ -153,6 +161,10 @@ async function apply(db: SupabaseClient, ws: string, category: Category, ids: st
     }
     case "assistant":
       return remove("assistant_messages", "id", ids);
+    case "memory":
+      // O corte é reaplicado no próprio DELETE: registro atualizado depois da prévia fica.
+      for (const part of chunks(ids)) ok(await db.from("company_memory").delete().eq("workspace_id", ws).lt("updated_at", before).in("id", part));
+      return;
     case "webchat": {
       await update("messages", { body: null, media: null }, "conversation_id", ids);
       for (const part of chunks(ids)) {
@@ -243,7 +255,7 @@ export async function executePurge(db: SupabaseClient, ws: string, approvalId: s
     try {
       const still = new Set(await candidates(db, ws, category, before));
       const ids = listed.filter((i) => still.has(i));
-      await apply(db, ws, category, ids, now.toISOString());
+      await apply(db, ws, category, ids, now.toISOString(), before);
       done[category] = ids.length;
     } catch (e) {
       console.error("expurgo", category, e instanceof Error ? e.message : e);

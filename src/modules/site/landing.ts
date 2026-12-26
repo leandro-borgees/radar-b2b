@@ -31,6 +31,8 @@ export const contentSchema = z.object({
   /** Produtos escolhidos um a um; quando há, valem no lugar da categoria. */
   product_ids: z.array(z.uuid()).max(24, "No máximo 24 produtos.").default([]),
   form: formSchema,
+  /** Só os ids: o texto é lido na hora, então revogar o consentimento tira do ar. */
+  testimonial_ids: z.array(z.uuid()).max(6, "No máximo 6 depoimentos.").default([]),
   /** Briefing interno: não aparece na página. */
   objective: text(300), audience: text(200), keyword: text(120), region: text(120), offer: text(300),
   event_date: z.union([z.literal(""), z.iso.date("Data do evento inválida.")]).default(""),
@@ -54,13 +56,14 @@ function must<T extends Result>(r: T) {
 }
 
 const EMPTY = { title: "", body: "", category_id: "", cta: "", seo_title: "", seo_description: "", audience: "", keyword: "",
-  region: "", offer: "", event_date: "", photos: [], blocks: [], objective: "", product_ids: [] } as const;
+  region: "", offer: "", event_date: "", photos: [], blocks: [], objective: "", product_ids: [], testimonial_ids: [] } as const;
 /** Versões antigas não têm os campos novos; o JSON pode ter sido gravado direto pela API. */
 export function normalize(c: Partial<Content> | null | undefined): Content {
   const merged = { ...EMPTY, ...c } as unknown as Content;
   const form = formSchema.safeParse(merged.form);
   return { ...merged, photos: Array.isArray(merged.photos) ? merged.photos : [], blocks: Array.isArray(merged.blocks) ? merged.blocks : [],
     product_ids: Array.isArray(merged.product_ids) ? merged.product_ids.filter((id) => z.uuid().safeParse(id).success) : [],
+    testimonial_ids: Array.isArray(merged.testimonial_ids) ? merged.testimonial_ids.filter((id) => z.uuid().safeParse(id).success) : [],
     form: form.success ? form.data : formSchema.parse({}) };
 }
 /** Foto da própria página: pasta da operação e da página, nome gerado pelo servidor. */

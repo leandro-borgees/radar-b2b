@@ -13,7 +13,7 @@ describe("gargalos por área", () => {
   it("sem registro diz não informado; com pouco, amostra insuficiente; com amostra, aponta", async () => {
     const { ws } = await seedWorkspace(pg, "gargalos");
     const run = async () => Object.fromEntries((await areaBottlenecks(db, ws, "owner", TZ, now)).map((a) => [a.area, a]));
-    expect(Object.values(await run()).map((a) => a.state)).toEqual(Array(5).fill("not_informed"));
+    expect(Object.values(await run()).map((a) => a.state)).toEqual(Array(6).fill("not_informed"));
 
     const stage = await id("insert into funnel_stages (workspace_id,name,position,kind) values ($1,'Teste',90,'open')", [ws]);
     const lost = (i: number, reason: string) => id(

@@ -17,6 +17,7 @@ import { artReleases } from "@/modules/sales/art";
 import { aiDeps } from "@/modules/ai/service";
 import { requestProposalText } from "@/modules/sales/proposal-skill";
 import { approvalReasons, isOption, kitOption, productOption, type Briefing, type Kit } from "@/modules/sales/briefing";
+import { breaches, policiesFor } from "@/modules/sales/margin-policy";
 import { createOptionVersion, marginFloor, writeCosts } from "@/modules/sales/quoting";
 import { followProposal, issueLink } from "@/modules/sales/proposal-link";
 import { copyExternalLogo } from "@/modules/sales/proposal-logo";
@@ -137,7 +138,7 @@ export async function saveDraft(form: FormData) {
   const { data: stored } = await supabase.from("quote_version_costs").select("*")
     .eq("workspace_id", workspace.id).eq("quote_version_id", versionId).maybeSingle();
   let priced: ReturnType<typeof priceQuote>, items: Item[], costs: Costs, freight: number, discount: number, minMarginBps: number;
-  let pending: string[], fee: number;
+  let pending: string[], fee: number, rule: ReturnType<typeof breaches> = null;
   try {
     items = parseItems((n) => text(form, n), Number(text(form, "rows")) || 0);
     freight = money(text(form, "freight"), "frete");
@@ -148,6 +149,7 @@ export async function saveDraft(form: FormData) {
     ({ costs, fee } = withFee(manual.costs, Math.max(0, gross), workspace.commercial_rules.fee_bps));
     minMarginBps = await marginFloor(supabase, workspace.id, items, workspace.commercial_rules.min_margin_bps, stored?.min_margin_bps, quoteId);
     priced = priceQuote({ items, freightCents: freight, discountCents: discount, costs, minMarginBps });
+    rule = breaches(await policiesFor(supabase, workspace.id, quoteId, items), priced);
   } catch (e) {
     return fail(back, (e as Error).message);
   }
@@ -160,7 +162,7 @@ export async function saveDraft(form: FormData) {
   await must(supabase.from("quote_versions").update({
     items, freight_cents: freight, discount_cents: discount, total_cents: priced.total, scope: text(form, "scope") || null,
     delivery_estimate: text(form, "delivery_estimate") || null, valid_until: validUntil,
-    needs_margin_approval: reasons.length > 0, margin_approved_by: null,
+    needs_margin_approval: reasons.length > 0 || !!rule, margin_approved_by: null,
   }).eq("workspace_id", workspace.id).eq("id", versionId).select("id"), back);
   const { error } = await writeCosts(supabase, {
     quote_version_id: versionId, workspace_id: workspace.id, ...costs, margin_bps: priced.marginBps,
@@ -185,8 +187,10 @@ export async function approveMargin(form: FormData) {
   if (fingerprint(v!, costs) !== text(form, "fingerprint")) fail(back, "O rascunho mudou. Recarregue e confira antes de aprovar.");
   const items = publicItems(v!.items);
   let minMarginBps = 0;
+  let matched: Awaited<ReturnType<typeof policiesFor>> = [];
   try {
     minMarginBps = await marginFloor(supabase, workspace.id, items, workspace.commercial_rules.min_margin_bps, costs!.min_margin_bps, v!.quote_id);
+    matched = await policiesFor(supabase, workspace.id, v!.quote_id, items);
   } catch (e) {
     fail(back, (e as Error).message);
   }
@@ -194,11 +198,13 @@ export async function approveMargin(form: FormData) {
   // Prazo a gestão libera; margem abaixo do piso ou custo pendente, só o proprietário.
   const belowFloor = priced.total === 0 || priced.marginBps < minMarginBps || !!costs!.pending_costs?.length;
   if (belowFloor && role !== "owner") fail(back, "Somente o proprietário autoriza margem abaixo do mínimo ou custo pendente.");
+  const rule = breaches(matched, priced);
+  if (rule?.approver === "owner" && role !== "owner") fail(back, `Somente o proprietário autoriza: ${rule.reason}.`);
   await must(supabase.from("quote_versions").update({ margin_approved_by: user.id })
     .eq("workspace_id", workspace.id).eq("id", versionId).eq("status", "draft")
     .eq("freight_cents", v!.freight_cents).eq("discount_cents", v!.discount_cents).select("id"), back);
   await audit({ workspace, user }, "margin_exception_justified", "quote_versions", versionId,
-    { justificativa: justification.slice(0, 500), margem_bps: priced.marginBps, piso_bps: minMarginBps });
+    { justificativa: justification.slice(0, 500), margem_bps: priced.marginBps, piso_bps: minMarginBps, ...(rule ? { regra: rule.reason } : {}) });
   done(back, "Exceção aprovada.");
 }
 
@@ -224,8 +230,10 @@ export async function publishVersion(form: FormData) {
   if (orders?.length) fail(back, "Há ordem de produção ativa. Cancele-a antes de publicar outra versão.");
   // A exigência de margem é recalculada dos custos gravados, não lida da tela.
   let minMarginBps = 0;
+  let matched: Awaited<ReturnType<typeof policiesFor>> = [];
   try {
     minMarginBps = await marginFloor(supabase, workspace.id, items, workspace.commercial_rules.min_margin_bps, costs!.min_margin_bps, quoteId);
+    matched = await policiesFor(supabase, workspace.id, quoteId, items);
   } catch (e) {
     fail(back, (e as Error).message);
   }
@@ -237,6 +245,8 @@ export async function publishVersion(form: FormData) {
     neededBy: costs!.needed_by, leadDays: costs!.lead_days, today: today(workspace.timezone, new Date(latest!.created_at)),
     pending: costs!.pending_costs,
   });
+  const rule = breaches(matched, priced);
+  if (rule) reasons.push(rule.reason);
   if (reasons.length && !latest!.margin_approved_by) {
     // Grava a exigência para o botão de aprovação aparecer à gestão.
     await supabase.from("quote_versions").update({ needs_margin_approval: true }).eq("workspace_id", workspace.id).eq("id", versionId);
@@ -350,8 +360,11 @@ export async function addEntry(form: FormData) {
     fail(back, (e as Error).message);
   }
   if (!(kind in ENTRY_LABEL) || amount <= 0) fail(back, "Informe tipo e valor.");
+  // Só vai na gravação quando informado: sem a migração 0056 o lançamento continua funcionando.
+  const due = text(form, "due_on");
+  if (due && kind !== "invoiced") fail(back, "Vencimento vale só para lançamento de faturado.");
   await must(supabase.from("finance_entries").insert({
-    workspace_id: workspace.id, quote_id: text(form, "quote_id"), kind, amount_cents: amount,
+    workspace_id: workspace.id, quote_id: text(form, "quote_id"), kind, amount_cents: amount, ...(due ? { due_on: due } : {}),
     occurred_on: text(form, "occurred_on") || today(workspace.timezone), note: text(form, "note") || null,
   }).select("id"), back);
   done(back, "Lançamento registrado.");

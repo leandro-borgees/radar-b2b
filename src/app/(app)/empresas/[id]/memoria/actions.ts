@@ -23,7 +23,7 @@ export async function createFact(form: FormData) {
   if (!(kind in KINDS) || !(sourceType in SOURCES) || !(confidence in CONFIDENCE)) fail(back, "Preencha tipo, fonte e confiança.");
   const result = await addFact(supabase, workspace.id, {
     companyId, contactId: text(form, "contact_id") || null, kind: kind as Kind, key: text(form, "key"), value: text(form, "value"),
-    sourceType: sourceType as keyof typeof SOURCES, sourceUrl: text(form, "source_url") || null,
+    sourceType: sourceType as keyof typeof SOURCES, sourceId: text(form, "source_id").slice(0, 120) || null, sourceUrl: text(form, "source_url") || null,
     eventDate: text(form, "event_date") || null, confidence: confidence as keyof typeof CONFIDENCE,
     sensitivity: manager && text(form, "sensitivity") === "restricted" ? "restricted" : "normal", expiresOn: text(form, "expires_on") || null,
   });

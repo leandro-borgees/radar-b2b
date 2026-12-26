@@ -45,6 +45,8 @@ export type Stored = { period_start: string; content: BriefingContent; updated_a
 /** Itens rejeitados não voltam ao plano por este tempo. */
 const REJECT_DAYS = 7;
 const STALE_MEDIA_DAYS = 3;
+/** Reuniões realizadas há até estes dias entram no plano quando têm pendência. */
+const MEETING_DAYS = 21;
 /** Novidade: criada há no máximo estes dias, com prioridade ou pontuação mínima, até este teto por tipo. */
 const NEW_DAYS = 7, RELEVANT = 60, PER_KIND = 3;
 /** Decisões que acompanham o item de um dia para o outro, enquanto ele continuar pendente. */
@@ -330,6 +332,34 @@ export async function buildBriefing(db: SupabaseClient, ws: string, now = new Da
         nextAction: "Tratar e registrar a resolução",
       });
     }
+    return { asOf: read, status: "ok" };
+  });
+
+  // Só data e quantidade: o texto da reunião não é copiado para o plano.
+  await section("Reuniões", async () => {
+    const r = await db.from("meetings").select("id,held_on,status,facts").eq("workspace_id", ws).in("status", ["extracted", "applied"])
+      .gte("held_on", new Date(now.getTime() - MEETING_DAYS * 86_400_000).toISOString().slice(0, 10))
+      .order("held_on", { ascending: false }).limit(50);
+    if (r.error) return absent(r.error);
+    const rows = r.data as { id: string; held_on: string | Date; status: string; facts: { id: string; kind: string; status: string }[] }[];
+    const ids = rows.flatMap((m) => m.facts.filter((f) => f.status === "approved").map((f) => f.id));
+    const open = new Map<string, boolean>();
+    for (const part of chunks(ids))
+      for (const t of must(await db.from("tasks").select("id,done_at").eq("workspace_id", ws).in("id", part)) as { id: string; done_at: string | null }[])
+        open.set(t.id, !t.done_at);
+    let pending = 0;
+    for (const m of rows) {
+      // Tarefa criada da reunião usa o id do fato; pendência aprovada sem tarefa também conta.
+      const n = m.facts.filter((f) => f.status === "approved" && (open.get(f.id) ?? f.kind === "pending")).length;
+      const review = m.status === "extracted";
+      if (!review && !n) continue;
+      pending++;
+      const on = new Date(m.held_on).toISOString().slice(0, 10).split("-").reverse().join("/");
+      candidates.push(item(`meeting:${m.id}`, `Reunião de ${on}: ${review ? "revisão pendente" : `${n} pendência(s) em aberto`}`,
+        `/reunioes/${m.id}`, "reunião", 25, review ? "Fatos separados e ainda não revisados" : "Compromissos ou pendências sem conclusão",
+        review ? "Revisar os fatos" : "Tratar as pendências"));
+    }
+    counts.meetingsPending = pending;
     return { asOf: read, status: "ok" };
   });
 
