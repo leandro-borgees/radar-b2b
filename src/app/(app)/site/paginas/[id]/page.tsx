@@ -4,10 +4,11 @@ import { Badge, buttonCls, Card, Field, Flash, ghostCls, inputCls, PageHeader, T
 import { requireContext } from "@/lib/auth";
 import { appUrl } from "@/lib/env";
 import { date, today } from "@/lib/format";
-import { catalogUrl } from "@/modules/site/data";
-import { contentOf, contentWarnings, experimentsOf, landingResults, listBlocks, listVersions } from "@/modules/site/landing";
+import { catalogUrl, publishedProducts } from "@/modules/site/data";
+import { formatCustomFields } from "@/modules/site/form";
+import { approvedVersions, contentOf, contentWarnings, experimentsOf, FORM_FIELDS, landingResults, listBlocks, listVersions } from "@/modules/site/landing";
 import {
-  addPageBlock, addPagePhoto, changeAddress, publishVersion, removePageBlock, removePagePhoto, savePage, startTest, stopTest, unpublishPage,
+  addPageBlock, addPagePhoto, approveVersion, changeAddress, publishVersion, removePageBlock, removePagePhoto, savePage, startTest, stopTest, unpublishPage,
 } from "../../actions";
 
 const STATUS = { running: "Em andamento", stopped: "Encerrado", interrupted: "Interrompido pela despublicação" };
@@ -28,6 +29,9 @@ export default async function EditPage({ params, searchParams }: {
   // O formulário parte do rascunho mais recente.
   const draft = versions?.[0]?.content ?? contentOf(page);
   const warnings = contentWarnings(draft);
+  const approved = versions && await approvedVersions(supabase, workspace.id, page.id);
+  const canApprove = role !== "media";
+  const offered = versions ? await publishedProducts(workspace.id) : [];
   const [library, { data: others }] = await Promise.all([
     listBlocks(supabase, workspace.id),
     supabase.from("landing_pages").select("id,title").eq("workspace_id", workspace.id).eq("published", true).neq("id", page.id).order("title"),
@@ -64,6 +68,33 @@ export default async function EditPage({ params, searchParams }: {
             </Field>
             {versions ? (
               <>
+                <fieldset className="text-sm">
+                  <legend className="font-medium">Produtos específicos (se marcar, valem no lugar da categoria)</legend>
+                  <input type="hidden" name="products_shown" value="1" />
+                  <div className="mt-1 max-h-48 overflow-y-auto rounded-md border border-stone-200 p-2">
+                    {offered.map((p) => <label key={p.id} className="block"><input type="checkbox" name="product_ids" value={p.id} defaultChecked={draft.product_ids.includes(p.id)} /> {p.name}</label>)}
+                    {!offered.length && <p>Nenhum produto publicado no catálogo.</p>}
+                  </div>
+                </fieldset>
+                <details className="text-sm">
+                  <summary className="cursor-pointer">Campos do formulário (nome, WhatsApp e aviso de privacidade sempre aparecem)</summary>
+                  <div className="mt-2 grid gap-3 md:grid-cols-2">
+                    {Object.entries(FORM_FIELDS).map(([key, label]) => (
+                      <Field key={key} label={label}>
+                        <select className={inputCls} name={`form_${key}`} defaultValue={draft.form[key as keyof typeof FORM_FIELDS]}>
+                          <option value="optional">Opcional</option>
+                          {key !== "document" && key !== "attachment" && <option value="required">Obrigatório</option>}
+                          <option value="hidden">Não perguntar</option>
+                        </select>
+                      </Field>
+                    ))}
+                  </div>
+                  <div className="mt-3">
+                    <Field label="Perguntas próprias, uma por linha: Rótulo | texto, numero ou lista | obrigatorio ou opcional | opção; opção">
+                      <textarea className={inputCls} name="custom_fields" rows={3} defaultValue={formatCustomFields(draft.form.custom)} />
+                    </Field>
+                  </div>
+                </details>
                 <Field label="Data do evento (opcional)"><input className={inputCls} type="date" name="event_date" defaultValue={draft.event_date} /></Field>
                 {draft.event_date && draft.event_date < today(workspace.timezone) && <p className="text-sm text-amber-900">A data do evento já passou e não aparece na página.</p>}
                 <Field label="Texto do botão"><input className={inputCls} name="cta" defaultValue={draft.cta} maxLength={60} /></Field>
@@ -72,6 +103,7 @@ export default async function EditPage({ params, searchParams }: {
                 <details className="text-sm">
                   <summary className="cursor-pointer">Planejamento (não aparece na página)</summary>
                   <div className="mt-2 grid gap-3">
+                    <Field label="Objetivo"><input className={inputCls} name="objective" defaultValue={draft.objective} maxLength={300} /></Field>
                     <Field label="Público"><input className={inputCls} name="audience" defaultValue={draft.audience} /></Field>
                     <Field label="Palavra-chave ou intenção"><input className={inputCls} name="keyword" defaultValue={draft.keyword} /></Field>
                     <Field label="Região"><input className={inputCls} name="region" defaultValue={draft.region} /></Field>
@@ -139,12 +171,19 @@ export default async function EditPage({ params, searchParams }: {
               <Table head={["Versão", "Título", "Criada em", ""]}>
                 {versions.map((v) => (
                   <tr key={v.id}>
-                    <td>{v.number} {page.published && page.published_version_id === v.id && <Badge tone="good">No ar</Badge>}</td>
+                    <td>{v.number} {page.published && page.published_version_id === v.id && <Badge tone="good">No ar</Badge>}
+                      {approved && <> <Badge tone={approved.has(v.id) ? "good" : "warn"}>{approved.has(v.id) ? "Aprovada" : "Aguardando aprovação"}</Badge></>}</td>
                     <td>{v.content.title}</td>
                     <td>{date(v.created_at, workspace.timezone)}</td>
                     <td className="flex flex-wrap gap-2">
                       <Link className={ghostCls} href={`/site/paginas/${page.id}/previa?versao=${v.id}`}>Prévia</Link>
-                      {!(page.published && page.published_version_id === v.id) && (
+                      {approved && !approved.has(v.id) && canApprove && (
+                        <form action={approveVersion}>
+                          <input type="hidden" name="id" value={page.id} /><input type="hidden" name="version" value={v.id} />
+                          <button className={ghostCls}>Aprovar</button>
+                        </form>
+                      )}
+                      {!(page.published && page.published_version_id === v.id) && (!approved || approved.has(v.id)) && (
                         <form action={publishVersion}>
                           <input type="hidden" name="id" value={page.id} /><input type="hidden" name="version" value={v.id} />
                           <button className={ghostCls}>Publicar</button>
@@ -155,7 +194,7 @@ export default async function EditPage({ params, searchParams }: {
                 ))}
               </Table>
             ) : <p className="text-sm">Salve o rascunho para criar a primeira versão.</p>}
-            <p className="mt-2 text-sm text-stone-600">Publicar uma versão antiga reverte a página para ela.</p>
+            <p className="mt-2 text-sm text-stone-600">Publicar uma versão antiga reverte a página para ela.{approved && " Só versão aprovada pelo proprietário ou pelo gestor comercial vai ao ar."}</p>
             {page.published && (
               <form action={unpublishPage} className="mt-3 flex flex-wrap items-center gap-2">
                 <input type="hidden" name="id" value={page.id} />
@@ -205,7 +244,7 @@ export default async function EditPage({ params, searchParams }: {
                 <Field label="Hipótese"><input className={inputCls} name="hypothesis" required minLength={10} /></Field>
                 <Field label="Versão B">
                   <select className={inputCls} name="version">
-                    {versions.filter((v) => v.id !== page.published_version_id).map((v) => <option key={v.id} value={v.id}>{v.number}: {v.content.title}</option>)}
+                    {versions.filter((v) => v.id !== page.published_version_id && (!approved || approved.has(v.id))).map((v) => <option key={v.id} value={v.id}>{v.number}: {v.content.title}</option>)}
                   </select>
                 </Field>
                 <Field label="Visitantes mínimos por variante"><input className={inputCls} type="number" name="min_sample" min={50} defaultValue={200} /></Field>

@@ -125,6 +125,8 @@ export default async function Page({ params, searchParams }: { params: Promise<{
             {m.runs} execução(ões), {m.done} concluída(s), {m.failed} com falha, {m.reworked} com nova tentativa, {m.interventions} intervenção(ões) de pessoa.
             {m.averageSeconds !== null && ` Tempo médio de automação: ${Math.round(m.averageSeconds)} s.`}
             {m.aiCostMicros > 0 && ` Custo de IA registrado: US$ ${(m.aiCostMicros / 1_000_000).toFixed(4)}.`}
+            {" "}Custo de IA por execução concluída: {m.costPerRunMicros === null ? "não informado"
+              : `US$ ${(m.costPerRunMicros / 1_000_000).toFixed(4)} (média de ${m.costKnownRuns} com custo conhecido)`}.
           </p>
           <p className="mt-2 text-sm">
             {m.savedMinutes === null ? "Tempo poupado: sem referência informada ou sem execução concluída."
@@ -161,7 +163,7 @@ export default async function Page({ params, searchParams }: { params: Promise<{
                 <Field label="Autonomia"><select className={inputCls} name="autonomy" defaultValue={spec.autonomy}>{options(AUTONOMY)}</select></Field>
                 <Field label="Gatilho"><select className={inputCls} name="trigger" defaultValue={spec.trigger.type}>{options(TRIGGER_TYPE)}</select></Field>
                 <Field label="Agenda: repetição"><select className={inputCls} name="every" defaultValue={spec.trigger.every ?? ""}><option value="">Por intervalo de horas</option>{options(EVERY)}</select></Field>
-                <Field label="Agenda: hora (São Paulo)"><input className={inputCls} type="time" name="time" defaultValue={spec.trigger.time ?? ""} /></Field>
+                <Field label="Agenda: hora (fuso da operação)"><input className={inputCls} type="time" name="time" defaultValue={spec.trigger.time ?? ""} /></Field>
                 <Field label="Agenda semanal: dia"><select className={inputCls} name="weekday" defaultValue={spec.trigger.weekday ?? ""}><option value="">Nenhum</option>{WEEKDAYS.map((d, i) => <option key={d} value={i}>{d}</option>)}</select></Field>
                 <Field label="Agenda: a cada quantas horas"><input className={inputCls} type="number" min={1} max={720} name="everyHours" defaultValue={spec.trigger.everyHours ?? ""} /></Field>
                 <Field label="Evento"><select className={inputCls} name="event" defaultValue={spec.trigger.event ?? ""}><option value="">Nenhum</option>{options(EVENTS)}</select></Field>

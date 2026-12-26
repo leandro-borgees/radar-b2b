@@ -9,7 +9,7 @@ import { inspectUpload, isUploadPath } from "@/modules/sales/direct-upload";
 import { MB, readUpload, safeName, storagePath, type Mime, type Upload } from "@/modules/sales/files";
 import { publishedProduct } from "./data";
 import { checkAgainstPublished, quoteSchema, type QuoteInput } from "./form";
-import { movedSlug, recordLandingEvent, resolveArm } from "./landing";
+import { FORM_FIELDS, movedSlug, recordLandingEvent, resolveArm } from "./landing";
 import { parseOrigin } from "./origin";
 
 export const PUBLIC_UPLOAD_LIMIT = 8 * MB;
@@ -51,6 +51,35 @@ export async function submitQuote(db: SupabaseClient, fields: Record<string, str
     if (moved) input.page = moved;
     else if (!page) return { error: "Esta página não está mais disponível.", status: 400 };
   }
+  // Qual página, variante e versão geraram o pedido são decididas aqui, não pelo que o formulário diz.
+  // Falha na leitura não derruba o pedido.
+  const arm = input.page
+    ? await resolveArm(db, ws.id, input.page, fields.radar_visitor, fields.page_variant)
+      .catch((e) => (console.error("variante da página", e instanceof Error ? e.message : e), null))
+    : null;
+  const form = arm?.content.form;
+  // Campo que a página não pede não é guardado (minimização).
+  for (const key of ["company", "quantity", "city", "needed_by", "description", "document"] as const) {
+    if (form?.[key] === "hidden") input[key] = "";
+  }
+  if (form?.attachment === "hidden") {
+    file = null;
+    fields = { ...fields, attachment_path: "" };
+  }
+  const pageValues = new Array<string>();
+  // Formulário aberto antes de uma publicação não é recusado por exigência que ele não mostrava.
+  const stale = !!fields.page_version && !!arm?.versionId && fields.page_version !== arm.versionId;
+  if (form && !stale) {
+    const missing = (["company", "quantity", "city", "needed_by", "description"] as const)
+      .find((k) => form[k] === "required" && !input[k].trim());
+    if (missing) return { error: `Preencha "${FORM_FIELDS[missing]}".`, status: 400 };
+  }
+  if (form?.custom.length) {
+    const own = checkAgainstPublished({ variants: [], custom_fields: stale ? form.custom.map((f) => ({ ...f, required: false })) : form.custom }, "",
+      Object.fromEntries(Object.entries(fields).filter(([k]) => k.startsWith("pf_")).map(([k, v]) => [k.slice(3), v])));
+    if ("error" in own) return { error: own.error, status: 400 };
+    pageValues.push(...own);
+  }
   const custom = Object.fromEntries(Object.entries(fields).filter(([k]) => k.startsWith("cf_")).map(([k, v]) => [k.slice(3), v]));
   const extra = checkAgainstPublished(product, input.variant, custom);
   if ("error" in extra) return { error: extra.error, status: 400 };
@@ -70,18 +99,13 @@ export async function submitQuote(db: SupabaseClient, fields: Record<string, str
   }
 
   const origin = parseOrigin(fields);
-  // Qual página e variante geraram o pedido; segue para a oportunidade e a atribuição.
-  // Variante e versão são decididas aqui, não pelo que o formulário diz. Falha na medição não derruba o pedido.
-  const arm = input.page
-    ? await resolveArm(db, ws.id, input.page, fields.radar_visitor, fields.page_variant)
-      .catch((e) => (console.error("variante da página", e instanceof Error ? e.message : e), null))
-    : null;
+  // Segue para a oportunidade e a atribuição.
   if (input.page) {
     origin.landing_page = input.page;
     if (arm?.versionId) origin.landing_version = arm.versionId;
     if (arm?.experimentId) origin.landing_variant = arm.variant;
   }
-  const description = [input.description, ...extra, input.page ? `Página: ${input.page}` : ""].filter(Boolean).join("\n") || null;
+  const description = [input.description, ...extra, ...pageValues, input.page ? `Página: ${input.page}` : ""].filter(Boolean).join("\n") || null;
   let row: { id: string; protocol: string; public_ref: string } | null = null;
   for (let attempt = 0; !row && attempt < 5; attempt++) {
     const { data, error } = await db.from("quote_requests").insert({

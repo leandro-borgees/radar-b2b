@@ -34,7 +34,7 @@ export function LandingView(props: {
       <section id="cotar" className="mt-10">
         <h2 className="mb-4 text-2xl font-black">Conte o que você precisa</h2>
         <QuoteForm slug={props.slug} idempotencyKey={props.formKey} page={props.page} variant={props.variant}
-          versionId={props.versionId} preview={props.preview} privacyUrl={props.privacyUrl} />
+          versionId={props.versionId} config={c.form} preview={props.preview} privacyUrl={props.privacyUrl} />
       </section>
     </>
   );

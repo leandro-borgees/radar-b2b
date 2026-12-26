@@ -31,6 +31,13 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ o
   // Capturas têm dados de pessoas: só o comercial (o RLS também barra).
   const numbers = role === "media" ? null : await report(supabase, workspace.id);
 
+  // Score de cada lead capturado, com as razões já gravadas na oportunidade.
+  const ids = manager ? numbers?.rows.flatMap((r) => r.opportunity_id ?? []) ?? [] : [];
+  const { data: scored } = ids.length
+    ? await supabase.from("opportunities").select("id,score,score_detail").eq("workspace_id", workspace.id).in("id", ids)
+    : { data: null };
+  const scores = new Map((scored ?? []).map((o) => [o.id as string, o as { score: number | null; score_detail: { lines?: { label: string; points: number | null; reason: string }[] } | null }]));
+
   return (
     <>
       <PageHeader title="Materiais gratuitos" hint="Feitos só com o catálogo, os kits, o calendário e a marca cadastrados" />
@@ -108,6 +115,11 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ o
                   <li key={r.id} className="flex flex-wrap items-center gap-2">
                     <span>{date(r.created_at)} · {r.slug} · {r.origin.utm_campaign ?? r.origin.channel ?? "origem desconhecida"}{r.delivered_at ? " · entregue" : ""}{r.is_test ? " · teste" : ""}</span>
                     {r.opportunity_id && <Link className="underline" href={`/funil/${r.opportunity_id}`}>Ver no funil</Link>}
+                    {scores.get(r.opportunity_id ?? "")?.score != null && (
+                      <details><summary>Score {scores.get(r.opportunity_id!)!.score}</summary>
+                        <ul>{scores.get(r.opportunity_id!)!.score_detail?.lines?.map((l) => <li key={l.label}>{l.label}: {l.points ?? "desconhecido"} ({l.reason})</li>)}</ul>
+                      </details>
+                    )}
                     <form action={test}><input type="hidden" name="id" value={r.id} /><input type="hidden" name="test" value={r.is_test ? "0" : "1"} />
                       <button className="underline">{r.is_test ? "Não é teste" : "Marcar como teste"}</button></form>
                   </li>

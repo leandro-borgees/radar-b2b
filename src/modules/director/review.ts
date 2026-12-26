@@ -10,6 +10,8 @@ import { chunks, fetchAll } from "@/modules/reports/fetch";
 import { loadSales, missingTable } from "@/modules/reports/sales";
 import { isBusinessDay } from "@/modules/scoring/sla";
 import { CHANNEL_LABEL } from "@/modules/agents/plan";
+import { suggestions as processHints, type ProcessSpec } from "@/modules/processes/contract";
+import { processMetrics, type ProcessRow } from "@/modules/processes/runs";
 import { saveBriefing, type BriefingContent } from "./briefing";
 import { outcomes } from "./decisions";
 
@@ -113,6 +115,27 @@ export async function monthlyClose(db: SupabaseClient, ws: string, now = new Dat
   return await saveBriefing(db, ws, "monthly", from, content) ? close : null;
 }
 
+/** Melhorias dos processos ligados, sempre com os números das execuções. Sem as tabelas, nada. */
+async function processSuggestions(db: SupabaseClient, ws: string) {
+  const found = await db.from("processes").select("id,slug,state,manual_minutes,intervention_minutes,hourly_cost_cents").eq("workspace_id", ws).neq("state", "off").limit(50);
+  if (found.error) {
+    if (missingTable(found.error)) return [];
+    throw new Error(found.error.message);
+  }
+  const out: { text: string; href: string }[] = [];
+  for (const p of found.data as unknown as ProcessRow[]) {
+    const m = await processMetrics(db, ws, p);
+    // Falta de referência manual não é melhoria do processo: fica na tela dele.
+    const hints = processHints(m, true);
+    if (!hints.length) continue;
+    const version = await db.from("process_versions").select("content").eq("workspace_id", ws).eq("process_id", p.id).eq("status", "published").maybeSingle();
+    if (version.error) throw new Error(version.error.message);
+    const name = (version.data?.content as ProcessSpec | undefined)?.name ?? p.slug;
+    for (const h of hints) out.push({ text: `${name}: ${h} (${m.failed} falha(s) e ${m.interventions} intervenção(ões) em ${m.runs} execução(ões))`, href: `/processos/${p.id}` });
+  }
+  return out;
+}
+
 /** Semana (segunda a domingo) anterior à de `day`. */
 export function previousWeek(day: string) {
   const monday = addDays(day, -((new Date(`${day}T12:00:00Z`).getUTCDay() + 6) % 7));
@@ -181,6 +204,7 @@ export async function weeklyReview(db: SupabaseClient, ws: string, now = new Dat
   if (unknown) suggest(`${unknown.orders} pedido(s) sem origem registrada: preencha a origem para comparar canais.`, "/funil");
   const best = byOrigin.find((o) => o !== unknown && o.cents > 0);
   if (best) suggest(`Maior receita da semana veio de ${best.label} (${best.orders} pedido(s)): vale repetir a ação nessa origem.`, "/resultados");
+  for (const hint of await processSuggestions(db, ws)) suggest(hint.text, hint.href);
   review.suggestions = suggestions;
   const running = await db.from("experiments").select(EXPERIMENT_COLS).eq("workspace_id", ws).eq("status", "running").limit(5);
   if (running.error && !missingTable(running.error)) throw new Error(running.error.message);

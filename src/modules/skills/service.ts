@@ -13,9 +13,9 @@ export type SkillRow = { id: string; slug: string; suspended_at: string | null; 
 export type VersionRow = {
   id: string; skill_id: string; number: number; status: Status; content: Spec; content_hash: string;
   test_result: { passed: boolean; cases: { name: string; kind: string; ok: boolean; detail: string }[] } | null;
-  restored_from: number | null; created_at: string; published_at: string | null;
+  restored_from: number | null; created_at: string; published_at: string | null; author_id: string | null;
 };
-export const VERSION_COLS = "id,skill_id,number,status,content,content_hash,test_result,restored_from,created_at,published_at";
+export const VERSION_COLS = "id,skill_id,number,status,content,content_hash,test_result,restored_from,created_at,published_at,author_id";
 
 const must = <T>(r: { data: T; error: { message: string } | null }): T => {
   if (r.error) throw new Error(r.error.message);

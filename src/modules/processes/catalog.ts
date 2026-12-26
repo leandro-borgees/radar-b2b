@@ -10,18 +10,41 @@ const human = (key: string, title: string, dependsOn: string[] = [], deadlineHou
 const approve = (key: string, title: string, dependsOn: string[]) => step(key, title, "approval", "", dependsOn, { deadlineHours: 24 });
 
 type Item = { slug: string; spec: ProcessSpec };
+/** Descrição para delegação: [entrada, saída, SLA, KPI (só o nome da medida, sem meta), handoff]. O SLA segue o prazo das etapas. */
+export const DETAIL_FIELDS = ["inputs", "outputs", "sla", "kpi", "handoff"] as const;
+const DETAILS: Record<string, [string, string, string, string, string]> = {
+  "ciclo-radar": ["Fontes de sinais ligadas e perfil ideal", "Sinais conferidos e plano do dia atualizado", "No mesmo dia da agenda", "Sinais aptos por dia", "Plano do dia na Central para a gestão"],
+  qualificacao: ["Oportunidades abertas e perfil ideal", "Abordagens preparadas e revisadas", "Revisão em até 24 horas", "Abordagens revisadas por execução", "Pessoa revisa e envia em Cadências"],
+  "lead-recebido": ["Pedido do lead registrado no funil", "Lead qualificado e respondido", "Responder em até 4 horas", "Tempo até a primeira resposta", "Responsável pelo lead no funil"],
+  "cotacao-proposta": ["Pedido qualificado, catálogo, preço e margem do sistema", "Proposta aprovada e enviada", "Montar em até 24 horas e enviar em até 24 horas após a aprovação", "Tempo até a proposta enviada", "Aprovação do proprietário; depois, envio pela equipe"],
+  "follow-up": ["Próximas ações e tarefas vencidas", "Retornos feitos e registrados", "Retornos vencidos em até 24 horas", "Próximas ações vencidas", "Equipe comercial, pela tela Hoje"],
+  reativacao: ["Pedidos entregues e carteira", "Clientes escolhidos para abordar", "Escolha em até 48 horas", "Recompras registradas", "Equipe comercial, pela Carteira"],
+  campanha: ["Métricas de campanha importadas", "Ajuste aprovado e aplicado", "Aplicar em até 48 horas após a aprovação", "Custo por lead", "Proprietário aprova; gestão aplica em Anúncios"],
+  marketing: ["Tema, catálogo e termos da marca", "Material aprovado", "Aprovação em até 24 horas", "Materiais aprovados", "Aprovador publica por conta própria"],
+  reuniao: ["Histórico da empresa e da oportunidade", "Combinado e próximo passo registrados", "No dia da reunião", "Reuniões com próximo passo registrado", "Responsável pela oportunidade"],
+  margem: ["Cotação abaixo do piso, motivo e margem calculada", "Exceção aprovada ou reprovada", "Decisão em até 24 horas", "Tempo até a decisão da exceção", "Proprietário decide; vendedor segue a decisão"],
+  qualidade: ["Cadastros de empresas, contatos e oportunidades", "Lista de registros incompletos", "No mesmo dia da agenda", "Registros incompletos", "Equipe comercial corrige os registros"],
+  "relatorio-diario": ["Meta, pipeline, tarefas e sinais", "Plano do dia", "Antes do expediente", "Ações do plano com efeito confirmado", "Gestão, pela Central"],
+  "leitura-diaria": ["Contagens de leads, propostas e ações vencidas", "Resumo e prioridade do dia", "Ler em até 8 horas", "Leituras com prioridade decidida", "Gestão decide a prioridade"],
+  "leitura-funil": ["Oportunidades por etapa do funil", "Gargalo apontado e ajuste decidido", "Decidir em até 72 horas", "Conversão por etapa", "Gestão decide o ajuste"],
+  "relatorio-semanal": ["Resultados da semana", "Relatório e ajustes decididos", "Decidir em até 72 horas", "Ajustes decididos por semana", "Gestão decide o que mudar"],
+  "campanha-sazonal": ["Data do calendário, catálogo e prazos de produção", "Campanha medida e encerrada", "Antes da data, respeitando o prazo de produção", "Receita da campanha", "Cada etapa tem um responsável marcado na execução"],
+  alertas: ["Riscos e pendências do dia", "Alertas tratados", "Tratar em até 8 horas", "Alertas em aberto", "Gestão"],
+};
 function item(slug: string, name: string, objective: string, steps: Step[], o: Partial<ProcessSpec> & { commitment?: boolean } = {}): Item {
   const { commitment = false, ...over } = o;
+  const detail = DETAILS[slug];
   return { slug, spec: {
     name, objective, owner: "Proprietário", frequency: "Sob demanda", volume: "", inputs: "", outputs: "", sla: "", cost: "",
     rules: "Nada é enviado, publicado ou gasto por este processo sem as permissões já exigidas.", dependencies: "", handoff: "",
     doneWhen: "Todas as etapas concluídas.", kpi: "", risk: "low", autonomy: "suggest", trigger: { type: "manual" }, maxOpenRuns: 1,
     delegation: { recurring: true, documented: true, computer: true, detectable: true, commitment },
     steps, ...over,
+    ...(detail ? Object.fromEntries(DETAIL_FIELDS.map((k, i) => [k, detail[i]])) : {}),
   } };
 }
 
-/** Agenda no horário de São Paulo. Tudo entra desligado: a hora pode ser mudada antes de ligar. */
+/** Agenda no fuso da operação. Tudo entra desligado: a hora pode ser mudada antes de ligar. */
 const daily = (time: string): ProcessSpec["trigger"] => ({ type: "schedule", every: "daily", time });
 const monday = (time: string): ProcessSpec["trigger"] => ({ type: "schedule", every: "weekly", weekday: 1, time });
 

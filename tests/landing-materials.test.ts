@@ -5,7 +5,7 @@ import { countVisit } from "@/modules/materials/capture";
 import { renderHtml, renderPdf } from "@/modules/materials/pdf";
 import { edit, generate, publish as publishMaterial, report } from "@/modules/materials/service";
 import {
-  anonymizeLandingEvents, landingResults, listBlocks, listVersions, liveLanding, movedSlug, ownPhoto, publish, recordLandingEvent, redirectFor,
+  anonymizeLandingEvents, approveVersion, landingResults, listBlocks, listVersions, liveLanding, movedSlug, ownPhoto, publish, recordLandingEvent, redirectFor,
   renamePage, resolveArm, saveDraft, unpublishTo,
 } from "@/modules/site/landing";
 import { submitQuote } from "@/modules/site/submit";
@@ -35,6 +35,7 @@ describe("páginas", () => {
     await expect(saveDraft(db, ws, await row(id), { title: "Página", event_date: "2027-02-31" })).rejects.toThrow("Data do evento");
     const version = await saveDraft(db, ws, await row(id), { title: "Página", event_date: "2027-05-10",
       photos: [{ path, alt: "Caneca na mesa" }], blocks: [{ heading: "Como funciona", body: "Passos" }] });
+    await approveVersion(db, ws, id, version!, user);
     await publish(db, ws, id, version!);
     expect((await liveLanding(db, ws, "fotos"))!.content).toMatchObject({ event_date: "2027-05-10", photos: [{ path }], blocks: [{ heading: "Como funciona" }] });
     const bad = await saveDraft(db, ws, await row(id), { title: "Página", blocks: [{ heading: "x", body: "senha: abc12345" }] });

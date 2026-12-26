@@ -109,7 +109,7 @@ export async function BriefingCard({ db, workspaceId, channels, timeZone }:
                       {i.skill_task_id && <p><Link className="underline" href={`/agentes/${i.skill_task_id}`}>Ver a sugestão da Skill</Link></p>}
                       <form action={decidePlanItem} className="mt-2 flex flex-wrap gap-2">
                         <input type="hidden" name="id" value={i.id} />
-                        <input className={inputCls} name="note" maxLength={500} placeholder="Motivo (para devolver ou rejeitar)" aria-label="Motivo" />
+                        <input className={inputCls} name="note" maxLength={500} placeholder="Motivo (devolver, rejeitar ou resolver bloqueio)" aria-label="Motivo" />
                         {canAssign(i.key) && (
                           <select className={inputCls} name="assignee" defaultValue="" aria-label="Delegar para">
                             <option value="">Delegar para…</option>
@@ -119,6 +119,8 @@ export async function BriefingCard({ db, workspaceId, channels, timeZone }:
                         {ACTIONS.filter(([action, , from]) => from.includes(i.status) && (action !== "approve" || canApprove(i.key))
                           && ((action !== "take_over" && action !== "delegate") || canAssign(i.key))).map(([action, label]) =>
                           <button key={action} className={ghostCls} name="action" value={action}>{label}</button>)}
+                        {i.dependency && ["suggested", "approved", "returned"].includes(i.status) &&
+                          <button className={ghostCls} name="action" value="unblock">Resolver bloqueio</button>}
                       </form>
                     </details>
                   </li>

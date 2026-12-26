@@ -17,7 +17,8 @@ export default async function Preview({ params, searchParams }: { params: Promis
   const version = (await listVersions(supabase, workspace.id, id))?.find((v) => v.id === versao);
   if (!version) notFound();
   const color = /^#[0-9a-f]{6}$/i.test(workspace.brand.color ?? "") ? workspace.brand.color! : "#1f4d3f";
-  const products = version.content.category_id ? await publishedProducts(workspace.id, version.content.category_id) : [];
+  const { product_ids, category_id } = version.content;
+  const products = product_ids.length || category_id ? await publishedProducts(workspace.id, category_id, product_ids) : [];
   return (
     <>
       <p className="mb-3 flex flex-wrap items-center gap-3 rounded-md bg-amber-50 p-3 text-sm text-amber-900">

@@ -11,11 +11,28 @@ import { loadOpportunities, loadSales, missingTable } from "@/modules/reports/sa
 import { allocate, conclude, validVisitor, type Arm } from "./variant";
 
 const text = (max: number) => z.string().trim().max(max).default("");
+const customField = z.object({
+  key: z.string().max(80), label: z.string().trim().min(1).max(80), type: z.enum(["text", "number", "select"]),
+  required: z.boolean(), options: z.array(z.string().max(80)).max(30),
+});
+const mode = z.enum(["optional", "required", "hidden"]).default("optional");
+/** Nome e WhatsApp são o mínimo e sempre aparecem. Documento e anexo nunca são obrigatórios. */
+const optionalOnly = z.enum(["optional", "hidden"]).default("optional");
+const formSchema = z.object({
+  company: mode, quantity: mode, city: mode, needed_by: mode, description: mode, document: optionalOnly, attachment: optionalOnly,
+  custom: z.array(customField).max(8, "No máximo 8 campos próprios.").default([]),
+}).prefault({});
+export type FormConfig = z.infer<typeof formSchema>;
+export const FORM_FIELDS = { company: "Empresa", quantity: "Quantidade", city: "Cidade ou CEP", needed_by: "Prazo",
+  description: "O que você precisa", document: "CPF ou CNPJ", attachment: "Anexo" } as const;
 export const contentSchema = z.object({
   title: z.string().trim().min(3, "Informe o título.").max(160),
   body: text(6000), category_id: text(40), cta: text(60), seo_title: text(70), seo_description: text(170),
+  /** Produtos escolhidos um a um; quando há, valem no lugar da categoria. */
+  product_ids: z.array(z.uuid()).max(24, "No máximo 24 produtos.").default([]),
+  form: formSchema,
   /** Briefing interno: não aparece na página. */
-  audience: text(200), keyword: text(120), region: text(120), offer: text(300),
+  objective: text(300), audience: text(200), keyword: text(120), region: text(120), offer: text(300),
   event_date: z.union([z.literal(""), z.iso.date("Data do evento inválida.")]).default(""),
   photos: z.array(z.object({ path: z.string().max(300), alt: z.string().trim().min(3, "Descreva a foto (texto alternativo).").max(160) }))
     .max(8, "No máximo 8 fotos.").default([]),
@@ -37,11 +54,14 @@ function must<T extends Result>(r: T) {
 }
 
 const EMPTY = { title: "", body: "", category_id: "", cta: "", seo_title: "", seo_description: "", audience: "", keyword: "",
-  region: "", offer: "", event_date: "", photos: [], blocks: [] } as const;
+  region: "", offer: "", event_date: "", photos: [], blocks: [], objective: "", product_ids: [] } as const;
 /** Versões antigas não têm os campos novos; o JSON pode ter sido gravado direto pela API. */
 export function normalize(c: Partial<Content> | null | undefined): Content {
   const merged = { ...EMPTY, ...c } as unknown as Content;
-  return { ...merged, photos: Array.isArray(merged.photos) ? merged.photos : [], blocks: Array.isArray(merged.blocks) ? merged.blocks : [] };
+  const form = formSchema.safeParse(merged.form);
+  return { ...merged, photos: Array.isArray(merged.photos) ? merged.photos : [], blocks: Array.isArray(merged.blocks) ? merged.blocks : [],
+    product_ids: Array.isArray(merged.product_ids) ? merged.product_ids.filter((id) => z.uuid().safeParse(id).success) : [],
+    form: form.success ? form.data : formSchema.parse({}) };
 }
 /** Foto da própria página: pasta da operação e da página, nome gerado pelo servidor. */
 export const photoFolder = (ws: string, pageId: string) => `${ws}/landing/${pageId}/`;
@@ -92,7 +112,25 @@ export async function saveDraft(db: SupabaseClient, ws: string, page: PageRow, i
 /** Problemas do texto antes de publicar. `hard` impede; os demais são aviso para quem aprova. */
 export function contentWarnings(c: Content) {
   return checkContent([c.title, c.body, c.cta, c.seo_title, c.seo_description,
-    ...(c.blocks ?? []).flatMap((b) => [b.heading, b.body]), ...(c.photos ?? []).map((p) => p.alt)].join("\n"), { origin: "human" });
+    ...(c.blocks ?? []).flatMap((b) => [b.heading, b.body]), ...(c.form?.custom ?? []).flatMap((f) => [f.label, ...f.options]), ...(c.photos ?? []).map((p) => p.alt)].join("\n"), { origin: "human" });
+}
+
+/** Ids das versões aprovadas. null = migração 0055 não aplicada (publica sem a etapa). */
+export async function approvedVersions(db: SupabaseClient, ws: string, pageId: string): Promise<Set<string> | null> {
+  const r = await db.from("landing_approvals").select("version_id").eq("workspace_id", ws).eq("page_id", pageId).limit(1000);
+  if (r.error && missingTable(r.error)) return null;
+  return new Set(((must(r).data ?? []) as { version_id: string }[]).map((a) => a.version_id));
+}
+
+/** Só proprietário e gestor comercial (o RLS também exige). Aprovar de novo não muda nada. */
+export async function approveVersion(db: SupabaseClient, ws: string, pageId: string, versionId: string, userId: string) {
+  const version = await versionById(db, ws, pageId, versionId);
+  if (!version) throw new Error("Versão não encontrada.");
+  const hard = contentWarnings(version.content).find((f) => f.severity === "hard");
+  if (hard) throw new Error(`O texto não pode ser aprovado: ${hard.fix}`);
+  const r = await db.from("landing_approvals").insert({ workspace_id: ws, page_id: pageId, version_id: versionId, approved_by: userId });
+  if (r.error && missingTable(r.error)) throw new Error("Aplique a migração 0055 para usar a aprovação.");
+  if (r.error?.code !== "23505") must(r);
 }
 
 export async function publish(db: SupabaseClient, ws: string, pageId: string, versionId: string) {
@@ -175,7 +213,8 @@ export async function resolveArm(db: SupabaseClient, ws: string, slug: string, v
   const variant: "a" | "b" = !experiment ? "a"
     : known ? allocate(known, experiment.id, experiment.split_b) : shown === "b" ? "b" : "a";
   const versionId = experiment ? (variant === "b" ? experiment.version_b : experiment.version_a) : page.published_version_id ?? null;
-  return { pageId: page.id, experimentId: experiment?.id ?? null, variant, versionId, visitor: known };
+  const shownContent = experiment && variant === "b" && versionId ? (await versionById(db, ws, page.id, versionId))?.content : null;
+  return { pageId: page.id, experimentId: experiment?.id ?? null, variant, versionId, visitor: known, content: shownContent ?? contentOf(page) };
 }
 export type LandingArm = NonNullable<Awaited<ReturnType<typeof resolveArm>>>;
 

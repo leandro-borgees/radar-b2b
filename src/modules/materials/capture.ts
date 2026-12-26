@@ -1,6 +1,7 @@
 /**
- * Captura pública e entrega. Baixar não é consentimento para ofertas: a caixa fica só registrada aqui,
- * porque o formulário é anônimo e não prova a posse do telefone.
+ * Captura pública e entrega. Baixar não é consentimento para ofertas: só a caixa marcada registra a
+ * permissão no contato (nunca sobre descadastro ou supressão) e abre a tarefa de acompanhamento.
+ * O formulário é anônimo e não prova a posse do telefone: nada é enviado daqui.
  */
 import { randomBytes } from "node:crypto";
 import type { SupabaseClient } from "@supabase/supabase-js";
@@ -8,6 +9,7 @@ import { z } from "zod";
 import { sha256 } from "@/lib/crypto";
 import { phoneE164, today } from "@/lib/format";
 import { contactBlock, type Suppression } from "@/modules/cadence/eligibility";
+import { rescore } from "@/modules/scoring/service";
 import { createOpportunity, upsertCompany, upsertContact } from "@/modules/crm/service";
 import { suppressionValues } from "@/modules/contacts/suppression";
 import { parseOrigin } from "@/modules/site/origin";
@@ -71,7 +73,7 @@ export async function submitCapture(db: SupabaseClient, fields: Record<string, s
     .eq("idempotency_key", input.idempotency_key).eq("material_id", material.id).select("id")) as unknown[];
   if (again.length) return { token };
 
-  // Contato existente não é alterado por um formulário anônimo.
+  // Nome, telefone e empresa de contato existente não mudam por um formulário anônimo (só a caixa de ofertas, abaixo).
   const contact = await upsertContact(db, ws.id, { name: input.name, phone: input.phone, email: input.email || null, source: "material do site" });
   const saved = must(await db.from("contacts").select("company_id,email,phone,whatsapp_permission").eq("workspace_id", ws.id).eq("id", contact.id).single()) as
     { company_id: string | null; email: string | null; phone: string | null; whatsapp_permission: string };
@@ -86,7 +88,9 @@ export async function submitCapture(db: SupabaseClient, fields: Record<string, s
 
   let opportunityId: string | null = null;
   // Quem pediu descadastro recebe o arquivo que pediu, sem virar acompanhamento comercial.
-  if (!contactBlock(saved, suppressions)) {
+  const blocked = !!contactBlock(saved, suppressions);
+  const optIn = fields.marketing === "on" && !blocked;
+  if (!blocked) {
     const stages = new Set((must(await db.from("funnel_stages").select("id").eq("workspace_id", ws.id).eq("kind", "open")) as { id: string }[]).map((s) => s.id));
     const open = (must(await db.from("opportunities").select("id,stage_id").eq("workspace_id", ws.id).eq("contact_id", contact.id).limit(50)) as
       { id: string; stage_id: string }[]).find((o) => stages.has(o.stage_id));
@@ -100,6 +104,26 @@ export async function submitCapture(db: SupabaseClient, fields: Record<string, s
         origin: parseOrigin(fields), dedupeKey: `material:${contact.id}:${before.length}`,
       });
       if (!made.blocked) opportunityId = made.id;
+    }
+  }
+  // Antes de registrar o download: o envio repetido volta cedo e não refaria o que falhasse depois.
+  if (optIn) {
+    must(await db.from("contacts").update({
+      whatsapp_permission: "marketing", permission_source: "material do site (caixa de ofertas marcada; telefone não verificado)",
+      permission_at: now.toISOString(),
+    }).eq("workspace_id", ws.id).eq("id", contact.id).in("whatsapp_permission", ["unknown", "transactional"]));
+  }
+  if (opportunityId) {
+    // Score com as razões de cada critério (score_detail); falha no cálculo não impede a entrega.
+    await rescore(db, ws.id, [opportunityId]);
+    if (optIn) {
+      // Sem nome da pessoa no título: o vínculo é a oportunidade. Uma tarefa por oportunidade.
+      const task = await db.from("tasks").insert({
+        workspace_id: ws.id, opportunity_id: opportunityId, dedupe_key: `material-followup:${opportunityId}`,
+        title: `Acompanhar quem pediu o material "${material.title}" (aceitou receber ofertas)`.slice(0, 200),
+        due_at: new Date(now.getTime() + 86_400_000).toISOString(),
+      });
+      if (task.error && task.error.code !== "23505") console.error("follow-up do material", task.error.message);
     }
   }
   const inserted = await db.from("material_downloads").insert({

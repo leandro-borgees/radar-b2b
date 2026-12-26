@@ -8,8 +8,12 @@ import { cancelTask, createTask, rejectTask } from "@/modules/agents/runtime";
 import { inputSchema } from "@/modules/skills/contract";
 import { listSkills } from "@/modules/skills/service";
 import { allowedActions, APPROVAL_KIND } from "./agent";
-import { PROCESS_CATALOG } from "./catalog";
-import { metrics, occurrence, runStatus, specSchema, validateSpec, type Known, type ProcessEvent, type ProcessSpec, type RunFacts } from "./contract";
+import { DETAIL_FIELDS, PROCESS_CATALOG } from "./catalog";
+import { occurrence, specSchema, validateSpec, type Known, type ProcessEvent, type ProcessSpec } from "./contract";
+import { escalateOverdue } from "./escalation";
+import { listRuns, type ProcessRow, type VersionRow } from "./runs";
+
+export { listRuns, processMetrics, type ProcessRow, type StepRow, type VersionRow } from "./runs";
 import { sampleInputs } from "./inputs";
 
 const must = <T>(r: { data: T; error: { message: string } | null }): T => {
@@ -18,15 +22,6 @@ const must = <T>(r: { data: T; error: { message: string } | null }): T => {
 };
 export const missingTable = (code?: string) => code === "42P01" || code === "PGRST205";
 
-export type ProcessRow = {
-  id: string; slug: string; state: "off" | "active" | "paused"; next_run_at: string | null; activated_at: string | null;
-  manual_minutes: number | null; intervention_minutes: number | null; hourly_cost_cents: number | null;
-  baseline_source: string | null; baseline_at: string | null;
-};
-export type VersionRow = {
-  id: string; process_id: string; number: number; status: "draft" | "published" | "superseded";
-  content: ProcessSpec; content_hash: string; published_at: string | null;
-};
 const COLS = "id,slug,state,next_run_at,activated_at,manual_minutes,intervention_minutes,hourly_cost_cents,baseline_source,baseline_at";
 const VCOLS = "id,process_id,number,status,content,content_hash,published_at";
 
@@ -77,6 +72,26 @@ export async function installProcesses(db: SupabaseClient, ws: string, userId: s
     added++;
   }
   return added;
+}
+
+/**
+ * Quem instalou o inventário antes não tinha entrada, saída, SLA, KPI e handoff. Preenche só o que está vazio:
+ * no rascunho, direto; com versão publicada, numa versão nova em rascunho (a publicada não muda nem é substituída).
+ */
+export async function completeProcesses(db: SupabaseClient, ws: string, userId: string) {
+  let completed = 0;
+  for (const p of await listProcesses(db, ws)) {
+    const catalog = PROCESS_CATALOG.find((c) => c.slug === p.slug)?.spec;
+    if (!catalog) continue;
+    const missing = DETAIL_FIELDS.filter((k) => !p.latest.content[k] && catalog[k]);
+    if (!missing.length) continue;
+    const content = { ...p.latest.content, ...Object.fromEntries(missing.map((k) => [k, catalog[k]])) };
+    if (p.latest.status !== "draft") await insertVersion(db, ws, p.id, p.latest.number + 1, content, userId);
+    else must(await db.from("process_versions").update({ content, content_hash: sha256(stable(content)), author_id: userId })
+      .eq("workspace_id", ws).eq("id", p.latest.id).eq("status", "draft"));
+    completed++;
+  }
+  return completed;
 }
 
 const insertVersion = async (db: SupabaseClient, ws: string, processId: string, number: number, content: ProcessSpec, userId: string) =>
@@ -249,63 +264,6 @@ export async function startProcess(db: SupabaseClient, ws: string, processId: st
   return { runId: run.id, taskId: run.task_id, created };
 }
 
-export type StepRow = {
-  id: string; status: string; title: string; kind: string; agent: string; summary: string | null; error: string | null; attempts: number;
-  depends_on: string[]; input: { step?: string; optional?: boolean }; output: Record<string, unknown> | null; created_at: string; finished_at: string | null;
-  overdue: boolean;
-};
-
-export async function listRuns(db: SupabaseClient, ws: string, processId: string, limit = 20) {
-  const runs = must(await db.from("process_runs").select("id,version_id,task_id,trigger,dry_run,created_at").eq("workspace_id", ws)
-    .eq("process_id", processId).order("created_at", { ascending: false }).limit(limit)) as
-    { id: string; version_id: string; task_id: string | null; trigger: string; dry_run: boolean; created_at: string }[];
-  const roots = runs.flatMap((r) => (r.task_id ? [r.task_id] : []));
-  if (!roots.length) return runs.map((r) => ({ ...r, steps: [] as StepRow[], status: runStatus(null, []), open: true, error: null as string | null }));
-  const tasks = must(await db.from("agent_tasks")
-    .select("id,parent_task_id,status,title,kind,agent,summary,error,attempts,depends_on,input,output,created_at,finished_at")
-    .eq("workspace_id", ws).in("parent_task_id", roots).order("created_at")) as (Omit<StepRow, "overdue"> & { parent_task_id: string })[];
-  const rootRows = must(await db.from("agent_tasks").select("id,status,error").eq("workspace_id", ws).in("id", roots)) as
-    { id: string; status: string; error: string | null }[];
-  const specs = new Map((must(await db.from("process_versions").select("id,content").eq("workspace_id", ws).eq("process_id", processId)) as
-    { id: string; content: ProcessSpec }[]).map((v) => [v.id, v.content]));
-  return runs.map((r) => {
-    const root = rootRows.find((t) => t.id === r.task_id);
-    const steps: StepRow[] = tasks.filter((t) => t.parent_task_id === r.task_id).map((t) => {
-      const hours = specs.get(r.version_id)?.steps.find((s) => s.key === t.input.step)?.deadlineHours;
-      return { ...t, overdue: Boolean(hours) && !["done", "cancelled", "rejected"].includes(t.status)
-        && Date.parse(t.created_at) + hours! * 3600_000 < Date.now() };
-    });
-    // "Aberta" é o que ainda pode produzir efeito, mesmo que outra etapa já tenha falhado.
-    const open = root?.status !== "cancelled" && (!root || ["queued", "running"].includes(root.status)
-      || steps.some((s) => ["queued", "running", "waiting_approval", "waiting_human"].includes(s.status)));
-    return { ...r, steps, status: runStatus(root?.status ?? null, steps), open, error: root?.error ?? null };
-  });
-}
-
-/** Indicadores das últimas 100 execuções. Duração e custo vêm do registro do runtime. */
-export async function processMetrics(db: SupabaseClient, ws: string, process: ProcessRow) {
-  const runs = await listRuns(db, ws, process.id, 100);
-  const ids = runs.flatMap((r) => r.steps.map((s) => s.id));
-  const logs = ids.length ? must(await db.from("agent_runs").select("task_id,started_at,finished_at,cost_micros")
-    .eq("workspace_id", ws).in("task_id", ids).limit(2000)) as { task_id: string; started_at: string; finished_at: string | null; cost_micros: number | null }[] : [];
-  const facts: RunFacts[] = runs.map((r) => {
-    const mine = logs.filter((l) => r.steps.some((s) => s.id === l.task_id));
-    return {
-      status: r.status, dryRun: r.dry_run,
-      ms: mine.reduce((t, l) => t + (l.finished_at ? Date.parse(l.finished_at) - Date.parse(l.started_at) : 0), 0),
-      costMicros: mine.reduce((t, l) => t + Number(l.cost_micros ?? 0), 0),
-      interventions: r.steps.filter((s) => s.status === "done" && !s.output?.skipped && (s.kind === "process.approval" || s.kind === "process.human")).length,
-      // Etapa de condição, aprovação ou pessoa roda duas vezes por desenho: não é retrabalho.
-      reworked: r.steps.some((s) => s.attempts > 1 && s.kind !== "process.approval" && s.kind !== "process.human"),
-    };
-  });
-  const num = (v: unknown) => (v === null || v === undefined ? null : Number(v));
-  return metrics(facts, {
-    manualMinutes: num(process.manual_minutes), interventionMinutes: num(process.intervention_minutes),
-    hourlyCostCents: num(process.hourly_cost_cents),
-  });
-}
-
 export async function saveBaseline(db: SupabaseClient, ws: string, processId: string, o: {
   manualMinutes: number; interventionMinutes: number; hourlyCostCents: number | null; source: string; userId: string;
 }) {
@@ -337,9 +295,12 @@ export async function scheduleProcesses(db: SupabaseClient, now = new Date()) {
     if (missingTable(active.error.code)) return;
     throw new Error(active.error.message);
   }
+  await escalateOverdue(db, now);
   await resumeDecided(db);
   const rows = active.data as unknown as (ProcessRow & { workspace_id: string })[];
   if (!rows.length) return;
+  const zones = new Map((must(await db.from("workspaces").select("id,timezone").in("id", [...new Set(rows.map((r) => r.workspace_id))])) as
+    { id: string; timezone: string }[]).map((w) => [w.id, w.timezone]));
   const paused = new Set((must(await db.from("radar_settings").select("workspace_id").eq("automations_paused", true)) as { workspace_id: string }[])
     .map((r) => r.workspace_id));
   for (const p of rows) {
@@ -350,7 +311,7 @@ export async function scheduleProcesses(db: SupabaseClient, now = new Date()) {
       const trigger = live?.content.trigger;
       if (trigger?.type === "schedule" && trigger.every) {
         if (p.next_run_at && Date.parse(p.next_run_at) > now.getTime()) continue;
-        const due = occurrence({ every: trigger.every, time: trigger.time!, weekday: trigger.weekday }, now);
+        const due = occurrence({ every: trigger.every, time: trigger.time!, weekday: trigger.weekday }, now, zones.get(p.workspace_id));
         // Ligado depois da hora marcada: só começa na próxima.
         if (p.activated_at && due.last.getTime() >= Date.parse(p.activated_at)) {
           await startProcess(db, p.workspace_id, p.id, { trigger: "schedule", slot: due.slot });

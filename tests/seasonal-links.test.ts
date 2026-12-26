@@ -82,7 +82,7 @@ describe("rascunhos da campanha", () => {
     await syncPlans(db, s.ws);
     await approvePlan(db, s.ws, s.planId, s.user, TZ, now);
     await s.prepare();
-    expect(await rows("select status, daily_budget_cents::int as d from campaigns where workspace_id=$1", [s.ws])).toEqual([{ status: "draft", d: 1000 }]);
+    expect(await rows("select status, daily_budget_cents::int as d from campaigns where workspace_id=$1", [s.ws])).toEqual([{ status: "draft", d: 800 }]);
     const assets = await rows("select status, source from creative_assets where workspace_id=$1", [s.ws]);
     expect(assets).toEqual(Array(3).fill({ status: "draft", source: "rules" }));
     expect((await rows("select status from materials where workspace_id=$1", [s.ws])).every((m) => m.status === "draft")).toBe(true);
@@ -115,8 +115,10 @@ describe("cancelamento", () => {
     const page = (await rows("select id from landing_pages where slug=$1 and workspace_id=$2", [slug, s.ws]))[0].id;
     const version = (num: number) => id("insert into landing_page_versions (workspace_id,page_id,number,content) values ($1,$2,$3,'{}')", [s.ws, page, num]);
     await pg.query("update landing_pages set published=true where id=$1", [page]);
+    const [a, b] = [await version(1), await version(2)];
+    await pg.query("insert into landing_approvals (workspace_id,page_id,version_id) values ($1,$2,$3)", [s.ws, page, b]);
     await pg.query("insert into landing_experiments (workspace_id,page_id,hypothesis,version_a,version_b,min_sample) values ($1,$2,'hipótese de teste',$3,$4,50)",
-      [s.ws, page, await version(1), await version(2)]);
+      [s.ws, page, a, b]);
 
     const stage = await id("insert into funnel_stages (workspace_id,name,position,kind) values ($1,'Teste',90,'open')", [s.ws]);
     const enrol = async (purpose: string) => {

@@ -22,8 +22,9 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ o
     <>
       {title}
       <Flash params={params} />
-      {manage && all.length < PROCESS_CATALOG.length && (
-        <form action={install} className="mb-4"><button className={buttonCls}>Instalar processos iniciais</button></form>
+      {manage && (all.length < PROCESS_CATALOG.length
+        || all.some((x) => !x.latest.content.sla && PROCESS_CATALOG.some((c) => c.slug === x.slug))) && (
+        <form action={install} className="mb-4"><button className={buttonCls}>Instalar ou completar processos iniciais</button></form>
       )}
       {manage && (
         <form action={create} className="mb-4 grid gap-3 sm:grid-cols-[1fr_2fr_auto] sm:items-end">

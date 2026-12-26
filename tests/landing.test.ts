@@ -3,7 +3,7 @@ import type { PGlite } from "@electric-sql/pglite";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import {
   contentOf, experimentsOf, landingResults, listVersions, liveLanding, publish, recordLandingEvent, resolveArm, saveDraft,
-  startExperiment, unpublish, anonymizeLandingEvents,
+  startExperiment, unpublish, anonymizeLandingEvents, approveVersion,
 } from "@/modules/site/landing";
 import { allocate, conclude } from "@/modules/site/variant";
 import { submitQuote } from "@/modules/site/submit";
@@ -32,14 +32,19 @@ describe("alocação e conclusão", () => {
 });
 
 describe("versões, publicação e medição", () => {
-  let pg: PGlite, db: SupabaseClient, ws: string, pageId: string;
+  let pg: PGlite, db: SupabaseClient, ws: string, user: string, pageId: string;
   const page = async () => (await pg.query<Parameters<typeof contentOf>[0]>("select * from landing_pages where id = $1", [pageId])).rows[0];
-  const draft = async (title: string) => (await saveDraft(db, ws, await page(), { title, body: "Texto da página" }))!;
+  /** Rascunho já aprovado: a etapa em si é testada em landing-aprovacao.test.ts. */
+  const draft = async (title: string) => {
+    const id = (await saveDraft(db, ws, await page(), { title, body: "Texto da página" }))!;
+    await approveVersion(db, ws, pageId, id, user);
+    return id;
+  };
 
   beforeAll(async () => {
     pg = await freshDb();
     db = pgClient(pg);
-    ws = (await seedWorkspace(pg, "paginas")).ws;
+    ({ ws, user } = await seedWorkspace(pg, "paginas"));
     pageId = (await pg.query<{ id: string }>(
       "insert into landing_pages (workspace_id, slug, title, body, published) values ($1,'feiras','No ar antes','x',true) returning id", [ws])).rows[0].id;
   }, 60_000);
@@ -51,6 +56,7 @@ describe("versões, publicação e medição", () => {
     expect(versions.map((v) => v.number)).toEqual([2, 1]);
     await publish(db, ws, pageId, v2);
     expect((await liveLanding(db, ws, "feiras"))!.content.title).toBe("Rascunho novo");
+    await approveVersion(db, ws, pageId, versions[1].id, user);
     await publish(db, ws, pageId, versions[1].id);
     expect((await liveLanding(db, ws, "feiras"))!.content.title).toBe("No ar antes");
     await unpublish(db, ws, pageId);
@@ -108,7 +114,8 @@ describe("permissão e migração ausente", () => {
 
   it("sem a 0038 a página e o formulário continuam funcionando", async () => {
     const pg = await freshDb();
-    await pg.exec(`drop table landing_events, landing_experiments, landing_publications, landing_page_versions;
+    await pg.exec(`drop trigger landing_pages_approval on landing_pages;
+      drop table landing_approvals, landing_events, landing_experiments, landing_publications, landing_page_versions;
       alter table landing_pages drop column extras, drop column published_version_id;`);
     const db = pgClient(pg);
     const { ws } = await seedWorkspace(pg, "sem-migracao");

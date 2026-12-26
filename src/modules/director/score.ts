@@ -12,7 +12,9 @@ const brl = (cents: number) => (cents / 100).toLocaleString("pt-BR", { style: "c
 
 /** Oportunidade da central comercial. Sem motivo para hoje, devolve null. */
 export function scoreOpportunity(item: Item, valueCents: number, now: Date,
-  margin: { cents: number; bps: number } | null = null): Candidate | null {
+  margin: { cents: number; bps: number } | null = null,
+  /** `rate`: fechamento medido no histórico (só com amostra). `extra`: riscos conferidos fora daqui. */
+  o2: { rate?: { bps: number; n: number } | null; extra?: Reason[] } = {}): Candidate | null {
   const o = item.opp!;
   const reasons: Reason[] = [];
   const add = (factor: string, points: number, reason: string) => reasons.push({ factor, points, reason });
@@ -27,7 +29,14 @@ export function scoreOpportunity(item: Item, valueCents: number, now: Date,
   if (overdue >= 0) add("urgência", 20 + Math.min(15, overdue), `Retorno atrasado há ${overdue} dia(s)`);
   if (item.alerts.includes("prazo")) add("prazo", 20, "Entrega desejada dentro do prazo mínimo de produção");
   if (valueCents > 0) add("impacto", 10 + Math.min(20, Math.floor(valueCents / 100_000)), `Proposta em aberto de ${brl(valueCents)}`);
+  reasons.push(...o2.extra ?? []);
   if (!reasons.length) return null;
+  // Fator à parte: o texto de "impacto" alimenta a Skill de follow-up.
+  if (valueCents > 0 && o2.rate) {
+    const expected = Math.round((valueCents * o2.rate.bps) / 10_000);
+    add("probabilidade", Math.min(20, Math.floor(expected / 100_000)),
+      `Fechamento medido de ${(o2.rate.bps / 100).toLocaleString("pt-BR")}% em ${o2.rate.n} propostas decididas: valor esperado ${brl(expected)}`);
+  }
   // Fator à parte: tem custo e não pode seguir para telas ou Skills abertas a vendas.
   if (valueCents > 0) {
     if (margin) add("margem", Math.min(15, Math.max(0, Math.floor(margin.cents / 50_000))),

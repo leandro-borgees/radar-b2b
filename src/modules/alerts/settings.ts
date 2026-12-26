@@ -12,6 +12,7 @@ export const CATEGORIES = {
   campaign_off_target: { label: "Campanha fora da meta", path: "/anuncios" },
   briefing_ready: { label: "Briefing do diretor", path: "/comando#briefing" },
   goal_risk: { label: "Meta do mês em risco", path: "/comando#briefing" },
+  revenue_risk: { label: "Possível perda de receita", path: "/comando#briefing" },
   abnormal_cost: { label: "Consumo de IA fora do normal", path: "/comando" },
 } as const;
 export type Category = keyof typeof CATEGORIES;

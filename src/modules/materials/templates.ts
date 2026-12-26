@@ -24,7 +24,7 @@ export type Source = {
   brand: { name: string; whatsapp: string | null; site: string };
   products: PublicProduct[];
   kits: { name: string; occasion: string; tier: string; items: { name: string; per_kit: number }[] }[];
-  events: { name: string; year: number; month: number; starts_on: string | null; date_status: string }[];
+  events: { name: string; year: number; month: number; starts_on: string | null; date_status: string; source_name?: string | null; source_url?: string | null }[];
   today: string;
 };
 
@@ -41,6 +41,17 @@ const byCategory = (products: PublicProduct[]): Section[] =>
   [...new Set(products.map((p) => p.category ?? "Outros itens"))].sort().map((c) => ({
     heading: c, items: products.filter((p) => (p.category ?? "Outros itens") === c).map(describe),
   }));
+
+/** Uma linha por fonte, dizendo quais datas ela sustenta. */
+function citations(events: Source["events"]) {
+  const by = new Map<string, Set<string>>();
+  for (const e of events) {
+    const source = e.source_url?.startsWith("https://") && e.source_name ? `${e.source_name} · ${e.source_url}`
+      : e.source_name?.startsWith("Regra de cálculo") ? e.source_name : null;
+    if (source) by.set(source, (by.get(source) ?? new Set<string>()).add(e.name));
+  }
+  return [...by].slice(0, 10).map(([source, names]) => `Fonte de ${[...names].join(", ").slice(0, 400)}: ${source}`);
+}
 
 const BUILDERS: Record<MaterialType, (s: Source) => { intro: string; sections: Section[]; notes?: string[] }> = {
   gift_guide: (s) => {
@@ -81,7 +92,9 @@ const BUILDERS: Record<MaterialType, (s: Source) => { intro: string; sections: S
         items: events.filter((e) => e.key.startsWith(m)).map((e) => e.starts_on
           ? `${e.name}: ${date(e.starts_on.slice(0, 10))}${e.date_status === "confirmed" ? "" : " (estimada)"}` : `${e.name}: dia a confirmar`),
       })),
-      notes: ["SIPAT e datas internas variam por empresa: confirme com o seu time."],
+      notes: ["SIPAT e datas internas variam por empresa: confirme com o seu time.",
+        // Só fonte com endereço público: nomes internos ("Copiado de…") não vão para o material.
+        ...citations(events)],
     };
   },
   kit_catalog: (s) => {
@@ -118,6 +131,9 @@ export function buildMaterial(type: MaterialType, source: Source): MaterialConte
   const { name, whatsapp, site } = source.brand;
   return {
     type, title: `${TYPES[type]} · ${name}`, intro, sections, asOf: source.today,
-    notes: [...notes, `${name} · ${site}${whatsapp ? ` · WhatsApp ${whatsapp}` : ""}`, `Atualizado em ${date(source.today)}.`],
+    notes: [...notes,
+      // Fonte de todo item citado: o próprio catálogo, na data de referência.
+      ...(type === "endomarketing_calendar" || (type === "event_checklist" && !source.products.length) ? [] : [`Fonte dos itens: catálogo publicado em ${site}, consultado em ${date(source.today)}.`]),
+      `${name} · ${site}${whatsapp ? ` · WhatsApp ${whatsapp}` : ""}`, `Atualizado em ${date(source.today)}.`],
   };
 }

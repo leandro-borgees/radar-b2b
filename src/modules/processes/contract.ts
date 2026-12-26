@@ -13,13 +13,13 @@ export const EVERY = { daily: "Todo dia", weekly: "Toda semana" } as const;
 export const WEEKDAYS = ["Domingo", "Segunda", "Terça", "Quarta", "Quinta", "Sexta", "Sábado"] as const;
 export const TIMEZONE = "America/Sao_Paulo";
 
-const localParts = (date: Date) => Object.fromEntries(new Intl.DateTimeFormat("en-CA", {
-  timeZone: TIMEZONE, year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23",
+const localParts = (date: Date, timeZone: string) => Object.fromEntries(new Intl.DateTimeFormat("en-CA", {
+  timeZone, year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23",
 }).formatToParts(date).map((p) => [p.type, p.value]));
 /** Instante de um dia e hora no fuso da agenda. */
-function instant(day: string, time: string) {
+function instant(day: string, time: string, zone: string) {
   const guess = Date.parse(`${day}T${time}:00Z`);
-  const p = localParts(new Date(guess));
+  const p = localParts(new Date(guess), zone);
   return new Date(2 * guess - Date.parse(`${p.year}-${p.month}-${p.day}T${p.hour}:${p.minute}:00Z`));
 }
 const shift = (day: string, days: number) => new Date(Date.parse(`${day}T00:00:00Z`) + days * 86_400_000).toISOString().slice(0, 10);
@@ -28,14 +28,14 @@ const shift = (day: string, days: number) => new Date(Date.parse(`${day}T00:00:0
  * Agenda diária ou semanal: a última hora marcada até agora, a próxima e a chave do disparo. A chave é o
  * dia local, então mudar a hora ou publicar de novo não roda duas vezes no mesmo dia.
  */
-export function occurrence(t: { every: keyof typeof EVERY; time: string; weekday?: number }, now: Date) {
-  const p = localParts(now);
+export function occurrence(t: { every: keyof typeof EVERY; time: string; weekday?: number }, now: Date, zone = TIMEZONE) {
+  const p = localParts(now, zone);
   const onDay = (day: string) => t.every === "daily" || new Date(`${day}T00:00:00Z`).getUTCDay() === t.weekday;
   let day = `${p.year}-${p.month}-${p.day}`;
-  while (!onDay(day) || instant(day, t.time) > now) day = shift(day, -1);
+  while (!onDay(day) || instant(day, t.time, zone) > now) day = shift(day, -1);
   let next = shift(day, 1);
   while (!onDay(next)) next = shift(next, 1);
-  return { last: instant(day, t.time), next: instant(next, t.time), slot: `${t.every === "daily" ? "diario" : "semanal"}:${day}` };
+  return { last: instant(day, t.time, zone), next: instant(next, t.time, zone), slot: `${t.every === "daily" ? "diario" : "semanal"}:${day}` };
 }
 export const TRIGGER_TYPE = { manual: "Pedido manual", schedule: "Agenda", event: "Evento" } as const;
 export const OPERATORS = { gt0: "tem resultado (maior que zero)", eq0: "não tem resultado (zero ou vazio)" } as const;
@@ -148,7 +148,7 @@ export function validateSpec(value: unknown, known: Known): ProcessSpec {
   if (spec.trigger.type === "schedule") {
     const t = spec.trigger;
     if (!t.every && !t.everyHours) throw new Error("Informe a agenda: todo dia ou toda semana com hora, ou de quantas em quantas horas.");
-    if (t.every && !t.time) throw new Error("Informe a hora da agenda (horário de São Paulo).");
+    if (t.every && !t.time) throw new Error("Informe a hora da agenda (horário da operação).");
     if (t.every === "weekly" && t.weekday === undefined) throw new Error("Informe o dia da semana da agenda.");
   }
   if (spec.trigger.type === "event" && !spec.trigger.event) throw new Error("Escolha o evento que dispara o processo.");
@@ -201,7 +201,7 @@ export function runStatus(root: string | null, steps: RunTask[]): RunStatus {
   return "done";
 }
 
-export type RunFacts = { status: RunStatus; dryRun: boolean; ms: number; costMicros: number; interventions: number; reworked: boolean };
+export type RunFacts = { status: RunStatus; dryRun: boolean; ms: number; costMicros: number; interventions: number; reworked: boolean; costUnknown?: boolean };
 export type Baseline = { manualMinutes: number | null; interventionMinutes: number | null; hourlyCostCents: number | null };
 
 /** Só execuções reais. Sem referência manual informada, a economia fica em branco (nunca zero inventado). */
@@ -220,6 +220,9 @@ export function metrics(runs: RunFacts[], base: Baseline) {
     reworked: real.filter((r) => r.reworked).length, interventions,
     averageSeconds: average(done.map((r) => r.ms / 1000)),
     aiCostMicros: real.reduce((t, r) => t + r.costMicros, 0),
+    /** Média só das execuções com custo conhecido; null = não informado. */
+    costPerRunMicros: average(done.filter((r) => !r.costUnknown).map((r) => r.costMicros)),
+    costKnownRuns: done.filter((r) => !r.costUnknown).length,
     savedMinutes, avoidedCents,
   };
 }

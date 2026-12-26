@@ -5,7 +5,7 @@ import { brl, date, today } from "@/lib/format";
 import { marginOutlook } from "@/modules/kits/margin-outlook";
 import { COMMERCIAL } from "@/lib/roles";
 import { CHANNEL_NAME } from "@/modules/cadence/eligibility";
-import { audience, loadPlans, missingTable, planResult, playbookState, UNAVAILABLE } from "@/modules/seasonal/service";
+import { audience, loadPlans, missingTable, planResult, playbookState, suggestions, UNAVAILABLE } from "@/modules/seasonal/service";
 import { loadLinks, pendingRemovals, unpausedPlans, type Link as PlanLink } from "@/modules/seasonal/links";
 import { approve, cancel, landing, linkAd, pauseAds, prepare, removed, step } from "./actions";
 
@@ -34,6 +34,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ p
   const campaignName = new Map(campaigns.map((c) => [c.id, c.name]));
   const margin = open && manager ? await marginOutlook(supabase, workspace.id, { categoryId: open.category_id }) : null;
   const result = open ? await planResult(supabase, workspace.id, open) : null;
+  const suggested = open ? await suggestions(supabase, workspace.id, open) : null;
   const previous = open ? plans.find((p) => p.event_name === open.event_name && p.edition === open.edition - 1) : undefined;
   const before = previous ? await planResult(supabase, workspace.id, previous) : null;
 
@@ -94,6 +95,12 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ p
                       {icp ? "Ver só quem já comprou" : "Incluir perfil ideal e sinais no público"}</Link></p>
                   )}
                   {margin && <p>Antes de propor promoção ou verba: {margin.label}.</p>}
+                  {suggested && manager && (
+                    <p>Orçamento sugerido: {suggested.budget ? `${brl(suggested.budget.cents)} (${suggested.budget.basis})` : "não informado"}.</p>
+                  )}
+                  {suggested && (
+                    <p>Kits sugeridos: {suggested.kits.length ? suggested.kits.map((k) => `${k.name} (ocasião ${k.occasion})`).join(", ") : "não informado"}.</p>
+                  )}
                   {links && links.length > 0 && <PlanLinks links={links} names={campaignName} manager={manager} />}
                   {result && (
                     <p>Resultado: {result.alerts} alerta(s), {result.done} concluído(s); pela página: {result.landing.leads} lead(s), {result.landing.quotes} orçamento(s)

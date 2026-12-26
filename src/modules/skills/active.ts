@@ -43,8 +43,25 @@ export async function activeSkill(db: SupabaseClient, ws: string, slug: string):
 }
 
 /**
+ * Forma da entrada e da saída, sem o conteúdo: nomes dos campos, tamanhos e sim/não. Texto de cliente, nome,
+ * contato, valor e custo não são copiados (a execução não muda depois e vendas também lê).
+ */
+export function shape(value: unknown, depth = 0): unknown {
+  if (value === null || value === undefined) return null;
+  if (typeof value === "boolean") return value;
+  if (typeof value === "number") return "número";
+  if (typeof value === "string") {
+    if (depth < 3 && value.startsWith("{")) try { return shape(JSON.parse(value), depth); } catch { /* texto comum */ }
+    return `texto (${value.length} caracteres)`;
+  }
+  if (Array.isArray(value)) return `lista (${value.length})`;
+  if (depth >= 3 || typeof value !== "object") return "objeto";
+  return Object.fromEntries(Object.entries(value).filter(([k]) => /^[a-zA-Z_]{1,40}$/.test(k)).map(([k, v]) => [k, shape(v, depth + 1)]));
+}
+
+/**
  * Envolve a chamada de IA do fluxo para registrar a versão usada. `audit` precisa ser o cliente de servidor:
- * a API não grava em skill_runs. Nenhum texto do cliente é registrado.
+ * a API não grava em skill_runs. Só a forma da entrada e da saída é registrada, nunca o texto do cliente.
  */
 export function traced<A extends unknown[], R extends object>(audit: SupabaseClient, ws: string, skill: ActiveSkill | null,
   consumer: string, call: ((...args: A) => Promise<R>) | undefined) {
@@ -58,7 +75,7 @@ export function traced<A extends unknown[], R extends object>(audit: SupabaseCli
     try {
       const saved = await audit.from("skill_runs").insert({
         workspace_id: ws, skill_id: skill.skillId, version_id: skill.versionId, status: failed ? "failed" : "ok", model,
-        policies: { consumer, autonomy: skill.autonomy }, input: {}, error: failed ? String((r as { error: unknown }).error).slice(0, 500) : null,
+        policies: { consumer, autonomy: skill.autonomy }, input: { argumentos: args.map((x) => shape(x)) }, output: failed ? null : shape(r), error: failed ? String((r as { error: unknown }).error).slice(0, 500) : null,
       });
       if (saved.error) console.warn("registro de uso da Skill", saved.error.message);
     } catch (e) {

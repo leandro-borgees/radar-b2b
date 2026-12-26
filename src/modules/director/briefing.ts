@@ -6,6 +6,7 @@ import { dueSteps, missingTable as missingSeasonal } from "@/modules/seasonal/du
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { today } from "@/lib/format";
 import { waitingLeads } from "@/modules/crm/lead-alert";
+import { revenueRisk } from "@/modules/alerts/revenue";
 import { loadCentral } from "@/app/(app)/hoje/data";
 import { goalStatus } from "@/modules/reports/goal";
 import { chunks, fetchAll } from "@/modules/reports/fetch";
@@ -16,6 +17,8 @@ import type { MonthlyClose, Review } from "./review";
 import { patterns } from "@/modules/reputation/service";
 import { CATEGORIES, URGENCY, type Category } from "@/modules/reputation/rules";
 
+/** Começo da nota de um item replanejado: a próxima ação e a dependência dele não são refeitas. */
+export const REPLANNED = "Replanejado";
 export type Freshness = { source: string; asOf: string | null; status: "ok" | "atrasado" | "sem dados" | "erro" | "indisponível"; note?: string };
 export type BriefingContent = {
   day: string; generatedAt: string; timezone: string;
@@ -42,6 +45,8 @@ export type Stored = { period_start: string; content: BriefingContent; updated_a
 /** Itens rejeitados não voltam ao plano por este tempo. */
 const REJECT_DAYS = 7;
 const STALE_MEDIA_DAYS = 3;
+/** Novidade: criada há no máximo estes dias, com prioridade ou pontuação mínima, até este teto por tipo. */
+const NEW_DAYS = 7, RELEVANT = 60, PER_KIND = 3;
 /** Decisões que acompanham o item de um dia para o outro, enquanto ele continuar pendente. */
 const CARRIED = ["approved", "taken_over", "paused", "returned"];
 const must = <T>(r: { data: T; error: { message: string } | null }): T => {
@@ -136,6 +141,8 @@ export async function buildBriefing(db: SupabaseClient, ws: string, now = new Da
   const asOf = (at: string | null) => ({ asOf: at ? new Date(at).toISOString() : null, status: at ? "ok" as const : "sem dados" as const });
 
   let goal: BriefingContent["goal"] = null;
+  // Probabilidade só quando o histórico tem amostra; hipótese digitada não é calibração.
+  let rate: { bps: number; n: number } | null = null;
   await section("Meta e pedidos", async () => {
     const g = await goalStatus(db, ws, now);
     goal = {
@@ -145,6 +152,8 @@ export async function buildBriefing(db: SupabaseClient, ws: string, now = new Da
       forecastCents: g.scenarios.find((s) => s.key === "base")?.forecastCents ?? null,
     };
     limitations.push(...g.dataQuality);
+    const closing = g.rates.proposalToOrder;
+    if (closing.source === "history") rate = { bps: closing.value!, n: closing.n };
     if (g.targetSource === "default") limitations.push("Meta do mês não configurada: usando o valor padrão.");
     if (g.rates.proposalToOrder.source === "missing") limitations.push("Sem histórico suficiente para estimar chance de fechamento: a prioridade é uma pontuação por regras.");
     return { asOf: read, status: "ok" };
@@ -157,9 +166,16 @@ export async function buildBriefing(db: SupabaseClient, ws: string, now = new Da
     if (counts.overdueLeads) risks.push({ text: `${counts.overdueLeads} lead(s) fora do prazo de atendimento.`, href: "/atendimento" });
     const items = (await loadCentral(db, space, now)).filter((i) => i.opp);
     const value = await openValue(db, ws, day, items.map((i) => i.opp!.id));
+    const risk = await revenueRisk(db, ws, timezone, now);
+    if (risk.ids.length) risks.push({ text: `Possível perda de receita: ${risk.expiring.size} proposta(s) vencendo e ${risk.stalled.size} negócio(s) parado(s).`, href: "/funil" });
     for (const i of items) {
       const v = value.get(i.opp!.id);
-      const c = scoreOpportunity(i, v?.cents ?? 0, now, v?.margin ?? null);
+      const until = risk.expiring.get(i.opp!.id);
+      const extra = [
+        ...(until ? [{ factor: "prazo", points: 25, reason: `Proposta vence em ${until.split("-").reverse().join("/")}: possível perda de receita` }] : []),
+        ...(risk.stalled.has(i.opp!.id) ? [{ factor: "risco", points: 15, reason: "Negócio parado há mais de 14 dias: possível perda de receita" }] : []),
+      ];
+      const c = scoreOpportunity(i, v?.cents ?? 0, now, v?.margin ?? null, { rate, extra });
       if (c) candidates.push(c);
     }
     return { asOf: read, status: "ok" };
@@ -180,7 +196,11 @@ export async function buildBriefing(db: SupabaseClient, ws: string, now = new Da
     const rows = must(await db.from("agent_tasks").select("id,title").eq("workspace_id", ws).eq("status", "failed")
       .gte("finished_at", new Date(now.getTime() - 7 * 86_400_000).toISOString()).order("finished_at", { ascending: false }).limit(20)) as { id: string; title: string }[];
     counts.failedTasks = rows.length;
-    for (const t of rows) candidates.push({
+    // Falha de Skill disparada pelo próprio plano volta no item de origem (replanejamento), não num item novo.
+    const linked = rows.length ? await db.from("director_items").select("skill_task_id").eq("workspace_id", ws).in("skill_task_id", rows.map((r) => r.id)) : null;
+    if (linked?.error && !missingTable(linked.error)) throw new Error(linked.error.message);
+    const own = new Set((linked?.data ?? []).map((r) => r.skill_task_id as string));
+    for (const t of rows.filter((r) => !own.has(r.id))) candidates.push({
       key: `agent:${t.id}`, title: t.title, href: `/agentes/${t.id}`, opportunityId: null, agentTaskId: t.id, dependency: null,
       reasons: [{ factor: "risco", points: 15, reason: "Execução de agente falhou nos últimos 7 dias" }], nextAction: "Reprocessar ou conferir o erro",
     });
@@ -224,6 +244,40 @@ export async function buildBriefing(db: SupabaseClient, ws: string, now = new Da
     counts.newSignals = signals.count ?? 0;
     if (failed.length) risks.push({ text: `${failed.length} fonte(s) com falha de coleta.`, href: "/sinais/fontes" });
     return { ...asOf(await latest("signals", "created_at")), ...(failed.length ? { status: "erro" as const } : {}) };
+  });
+
+  // Novidades relevantes, com teto por tipo para não tomar a capacidade do dia.
+  const recent = new Date(now.getTime() - NEW_DAYS * 86_400_000).toISOString();
+  const soon = new Date(now.getTime() + 30 * 86_400_000).toISOString().slice(0, 10);
+  const item = (key: string, title: string, href: string, factor: string, points: number, reason: string, nextAction: string): Candidate =>
+    ({ key, title, href, opportunityId: null, agentTaskId: null, dependency: null, reasons: [{ factor, points, reason }], nextAction });
+  await section("Novidades do radar", async () => {
+    const signals = must(await db.from("signals").select("id,company_name,priority,score,deadline_on,expires_on,fact_level")
+      .eq("workspace_id", ws).eq("status", "new").is("opportunity_id", null).gte("created_at", recent).order("created_at", { ascending: false }).limit(200)) as
+      { id: string; company_name: string; priority: number | null; score: number | null; deadline_on: string | Date | null; expires_on: string | Date | null; fact_level: string }[];
+    const iso = (d: string | Date | null) => (d ? new Date(d).toISOString().slice(0, 10) : null);
+    const relevant = signals.map((s) => ({ ...s, deadline: iso(s.deadline_on), rank: Math.max(s.priority ?? 0, s.score ?? 0) }))
+      .filter((s) => (iso(s.expires_on) ?? day) >= day && (s.rank >= RELEVANT || (!!s.deadline && s.deadline >= day && s.deadline <= soon)))
+      .sort((a, b) => b.rank - a.rank).slice(0, PER_KIND);
+    for (const s of relevant) candidates.push(item(`signal:${s.id}`, `Sinal novo: ${s.company_name}`, "/sinais", "sinal", 20,
+      `${s.fact_level === "confirmed" ? "Fato confirmado" : "Hipótese a confirmar"}${s.rank ? `, prioridade ${s.rank} de 100` : ""}${s.deadline ? `, prazo ${s.deadline.split("-").reverse().join("/")}` : ""}`,
+      "Avaliar o sinal"));
+    const sources = must(await db.from("signal_sources").select("id,name").eq("workspace_id", ws).eq("enabled", false).eq("health", "never_run")
+      .gte("created_at", recent).order("created_at", { ascending: false }).limit(PER_KIND)) as { id: string; name: string }[];
+    for (const s of sources) candidates.push(item(`source:${s.id}`, `Fonte nova: ${s.name}`, "/sinais/fontes", "fonte", 10,
+      "Fonte cadastrada e ainda sem coleta", "Conferir os termos e decidir se liga"));
+    // Evento dentro da antecedência de preparo dele.
+    const events = must(await db.from("calendar_events").select("id,name,starts_on,lead_days,date_status").eq("workspace_id", ws).eq("active", true)
+      .gte("starts_on", day).order("starts_on").limit(100)) as { id: string; name: string; starts_on: string | Date; lead_days: number; date_status: string }[];
+    const due = events.map((e) => ({ ...e, on: new Date(e.starts_on).toISOString().slice(0, 10) }))
+      .filter((e) => Date.parse(`${e.on}T00:00:00Z`) - e.lead_days * 86_400_000 <= Date.parse(`${day}T00:00:00Z`));
+    // Evento que já tem plano sazonal é acompanhado pelos passos da campanha.
+    const plans = due.length ? await db.from("seasonal_plans").select("calendar_event_id").eq("workspace_id", ws).in("calendar_event_id", due.map((e) => e.id)) : null;
+    if (plans?.error && !missingSeasonal(plans.error)) throw new Error(plans.error.message);
+    const planned = new Set((plans?.data ?? []).map((p) => p.calendar_event_id as string));
+    for (const e of due.filter((x) => !planned.has(x.id)).slice(0, PER_KIND)) candidates.push(item(`event:${e.id}`, `Evento no prazo de preparo: ${e.name}`, "/calendario", "evento", 15,
+      `Começa em ${e.on.split("-").reverse().join("/")}${e.date_status === "confirmed" ? "" : " (data estimada)"}`, "Planejar a abordagem do evento"));
+    return { asOf: read, status: "ok" };
   });
 
   await section("Sazonal", async () => {
@@ -339,8 +393,9 @@ export async function generateBriefing(db: SupabaseClient, ws: string, now = new
   content.baseline = previous?.content.baseline ?? content.goal;
   if (!await saveBriefing(db, ws, "daily", content.day, content)) return null;
   const keys = new Set(plan.map((c) => c.key));
-  const old = must(await db.from("director_items").select("id,key,status").eq("workspace_id", ws).eq("day", content.day).limit(1000)) as
-    { id: string; key: string; status: string }[];
+  const old = must(await db.from("director_items").select("id,key,status,note,next_action,dependency").eq("workspace_id", ws).eq("day", content.day).limit(1000)) as
+    { id: string; key: string; status: string; note: string | null; next_action: string; dependency: string | null }[];
+  const replanned = new Map(old.filter((i) => i.note?.startsWith(REPLANNED)).map((i) => [i.key, i]));
   // Fonte que não respondeu não apaga o que já estava no plano.
   const partial = content.freshness.some((f) => f.status === "indisponível");
   const gone = partial ? [] : old.filter((i) => i.status === "suggested" && !keys.has(i.key)).map((i) => i.id);
@@ -350,7 +405,8 @@ export async function generateBriefing(db: SupabaseClient, ws: string, now = new
     const prior = await carried(db, ws, content.day, fresh);
     must(await db.from("director_items").upsert(plan.map((c) => ({
       workspace_id: ws, day: content.day, key: c.key, title: c.title.slice(0, 300), href: c.href, opportunity_id: c.opportunityId,
-      agent_task_id: c.agentTaskId, score: total(c), reasons: c.reasons, next_action: c.nextAction.slice(0, 300), dependency: c.dependency,
+      agent_task_id: c.agentTaskId, score: total(c), reasons: c.reasons, next_action: replanned.get(c.key)?.next_action ?? c.nextAction.slice(0, 300),
+      dependency: replanned.has(c.key) ? replanned.get(c.key)!.dependency : c.dependency,
     })), { onConflict: "workspace_id,day,key" }));
     for (const { key, ...decision } of prior)
       must(await db.from("director_items").update(decision).eq("workspace_id", ws).eq("day", content.day).eq("key", key).eq("status", "suggested"));

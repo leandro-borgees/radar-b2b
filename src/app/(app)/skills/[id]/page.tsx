@@ -2,6 +2,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Badge, buttonCls, Card, Field, Flash, ghostCls, inputCls, PageHeader, Table } from "@/components/ui";
 import { requireContext } from "@/lib/auth";
+import { adminClient } from "@/lib/supabase/admin";
 import { date } from "@/lib/format";
 import { COMMERCIAL } from "@/lib/roles";
 import { AGENTS, agentDef } from "@/modules/agents/registry";
@@ -42,6 +43,8 @@ export default async function Page({ params, searchParams }: { params: Promise<{
     const sla = slaStatus(task as { status: string; created_at: string; finished_at: string | null }, minutes);
     return sla.open && sla.late ? `SLA estourado: ${sla.elapsed} de ${sla.minutes} min` : null;
   };
+  const authors = new Map(await Promise.all([...new Set(versions.flatMap((v) => v.author_id ?? []))].map(async (u) =>
+    [u, (await adminClient().auth.admin.getUserById(u)).data.user?.email ?? "pessoa que saiu da equipe"] as const)));
   const inUse = await activeSkill(supabase, workspace.id, skill.slug);
   const latest = versions[0], live = versions.find((v) => v.status === "published");
   const shown = versions.find((v) => v.id === query.v) ?? latest, spec = shown.content;
@@ -162,6 +165,7 @@ export default async function Page({ params, searchParams }: { params: Promise<{
                 <div className="flex flex-wrap items-center gap-2">
                   <Link className="underline" href={`/skills/${id}?v=${v.id}`}>v{v.number}</Link>
                   <Badge>{STATUS[v.status]}</Badge><span>{date(v.created_at)}</span>
+                  <span>autor: {v.author_id ? authors.get(v.author_id) : "não informado"}</span>
                   {v.restored_from && <span>restaurada da v{v.restored_from}</span>}
                   {owner && v.status === "superseded" && v.published_at && button(rollback, "Voltar para esta", v.id)}
                 </div>

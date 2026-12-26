@@ -6,10 +6,16 @@ export type Windows = { planning: number; qualification: number; campaign: numbe
 export const DEFAULT_WINDOWS: Windows = { planning: 120, qualification: 90, campaign: 60, followup: 30 };
 export const DELIVERY_BUFFER_DAYS = 7;
 
-/** Se produção + folga de entrega passa de 30 dias, todas as janelas andam o excedente para trás. */
-export function windowsFor(productionDays: number | null, buffer = DELIVERY_BUFFER_DAYS): Windows {
-  const shift = productionDays === null ? 0 : Math.max(0, productionDays + buffer - DEFAULT_WINDOWS.followup);
-  return Object.fromEntries(Object.entries(DEFAULT_WINDOWS).map(([k, v]) => [k, v + shift])) as Windows;
+/**
+ * A campanha começa na antecedência informada no calendário (`leadDays`, "começar a prospectar"); planejar e
+ * qualificar vêm 60 e 30 dias antes dela. Se produção + folga de entrega não cabem no acompanhamento,
+ * todas as janelas andam o excedente para trás.
+ */
+export function windowsFor(productionDays: number | null, leadDays: number = DEFAULT_WINDOWS.campaign, buffer = DELIVERY_BUFFER_DAYS): Windows {
+  const base: Windows = { planning: leadDays + 60, qualification: leadDays + 30, campaign: leadDays,
+    followup: Math.min(DEFAULT_WINDOWS.followup, leadDays) };
+  const shift = productionDays === null ? 0 : Math.max(0, productionDays + buffer - base.followup);
+  return Object.fromEntries(Object.entries(base).map(([k, v]) => [k, v + shift])) as Windows;
 }
 
 /** Quando cada passo vence: janela e ajuste em dias (negativo = depois da data). */

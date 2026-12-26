@@ -47,8 +47,9 @@ export async function generateMetadata(props: Props): Promise<Metadata> {
 
 export default async function CampaignPage(props: Props) {
   const { slug, live, ws, base, brand } = await load(props);
-  // Sem categoria a página não mostra vitrine: nada de produto que não foi escolhido.
-  const products = live.content.category_id ? await publishedProducts(ws.id, live.content.category_id) : [];
+  // Só o que foi escolhido (produtos ou categoria): sem escolha não há vitrine.
+  const { product_ids, category_id } = live.content;
+  const products = product_ids.length || category_id ? await publishedProducts(ws.id, category_id, product_ids) : [];
   return (
     <>
       <LandingView today={today(ws.timezone)} content={live.content} products={products} base={base} slug={slug} page={live.page.slug} formKey={randomUUID()}

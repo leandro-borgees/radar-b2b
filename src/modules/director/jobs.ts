@@ -8,6 +8,7 @@ import type { ModuleJobs } from "@/lib/jobs";
 import { parseSettings } from "@/modules/cadence/settings";
 import { previousMonth, previousWeek } from "./review";
 import { dueDay, parseBriefing } from "./config";
+import { replan } from "./decisions";
 
 const ATTEMPTS = 3, WAIT_MINUTES = 10;
 const must = <T>(r: { data: T; error: { message: string } | null }): T => {
@@ -36,6 +37,7 @@ export async function scheduleDirector(db: SupabaseClient, now = new Date()) {
       const settings = must(await db.from("radar_settings").select("channels,automations_paused").eq("workspace_id", ws).maybeSingle()) as
         { channels: unknown; automations_paused: boolean } | null;
       if (settings?.automations_paused) continue;
+      await replan(db, ws, now);
       const space = must(await db.from("workspaces").select("timezone").eq("id", ws).single()) as { timezone: string };
       const cfg = parseBriefing(settings?.channels, space.timezone);
       const { calendar } = parseSettings(settings?.channels);

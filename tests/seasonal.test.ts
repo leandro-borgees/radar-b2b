@@ -124,7 +124,7 @@ describe("campanhas", () => {
     expect(await syncPlans(db, ws)).toBe(0);
     [p] = await loadPlans(db, ws);
     expect(p).toMatchObject({ status: "planned", revision: 2, target_date: "2027-12-20" });
-    expect(p.steps.find((s) => s.key === "demanda")!.due_on).toBe("2027-08-22");
+    expect(p.steps.find((s) => s.key === "demanda")!.due_on).toBe("2027-08-07");
     expect((await actions(p.id)).map((a) => a.status)).toEqual(["dismissed"]);
     expect(await one("select id from landing_pages where published and workspace_id = $1", [ws])).toBeUndefined();
     let all = await runs();

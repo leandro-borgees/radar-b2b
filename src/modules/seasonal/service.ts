@@ -143,8 +143,8 @@ export async function playbookState(db: SupabaseClient, ws: string) {
 
 export async function createPlan(db: SupabaseClient, ws: string, eventId: string,
   o: { userId: string | null; categoryId?: string | null; budgetCents?: number | null; timezone: string; now?: Date }) {
-  const event = must(await db.from("calendar_events").select("id,name,year,starts_on,active").eq("workspace_id", ws).eq("id", eventId).maybeSingle()) as
-    { id: string; name: string; year: number; starts_on: string | null; active: boolean } | null;
+  const event = must(await db.from("calendar_events").select("id,name,year,starts_on,active,lead_days").eq("workspace_id", ws).eq("id", eventId).maybeSingle()) as
+    { id: string; name: string; year: number; starts_on: string | null; active: boolean; lead_days: number } | null;
   if (!event?.active) throw new Error("Data do calendário não encontrada ou inativa.");
   if (!event.starts_on) throw new Error("Informe o dia no calendário antes de planejar: a data não é inventada.");
   event.starts_on = ymd(event.starts_on);
@@ -156,7 +156,7 @@ export async function createPlan(db: SupabaseClient, ws: string, eventId: string
     return { id: old.id, created: false };
   }
   const values = {
-    event_name: event.name, edition: event.year, target_date: event.starts_on, windows: windowsFor(production),
+    event_name: event.name, edition: event.year, target_date: event.starts_on, windows: windowsFor(production, event.lead_days),
     production_days: production, category_id: o.categoryId ?? null, budget_cents: o.budgetCents ?? null, created_by: o.userId,
     status: "planned", status_reason: null, approved_by: null, approved_at: null,
   };
@@ -203,8 +203,8 @@ export async function syncPlans(db: SupabaseClient, ws: string) {
   let changed = 0;
   for (const plan of plans) {
     await mirrorRun(db, ws, plan.id).catch((e) => console.error("espelho do processo", plan.id, e instanceof Error ? e.message : e));
-    const event = plan.calendar_event_id ? must(await db.from("calendar_events").select("name,starts_on,active")
-      .eq("workspace_id", ws).eq("id", plan.calendar_event_id).maybeSingle()) as { name: string; starts_on: string | null; active: boolean } | null : null;
+    const event = plan.calendar_event_id ? must(await db.from("calendar_events").select("name,starts_on,active,lead_days")
+      .eq("workspace_id", ws).eq("id", plan.calendar_event_id).maybeSingle()) as { name: string; starts_on: string | null; active: boolean; lead_days: number } | null : null;
     if (event?.starts_on) event.starts_on = ymd(event.starts_on);
     if (!event?.active) {
       await cancelPlan(db, ws, plan.id, "Data cancelada ou desativada no calendário");
@@ -221,17 +221,63 @@ export async function syncPlans(db: SupabaseClient, ws: string) {
       await withdraw(db, ws, plan, reason, "replan");
       must(await db.from("seasonal_plans").update({
         target_date: event.starts_on, edition: Number(event.starts_on.slice(0, 4)), revision: plan.revision + 1,
+        windows: windowsFor(plan.production_days, event.lead_days),
         status: "planned", status_reason: reason, approved_at: null, approved_by: null,
       }).eq("workspace_id", ws).eq("id", plan.id));
       // Passos já feitos continuam feitos; todos ganham o prazo da nova data.
       for (const s of must(await db.from("seasonal_steps").select("id,key").eq("workspace_id", ws).eq("plan_id", plan.id)) as { id: string; key: string }[]) {
-        must(await db.from("seasonal_steps").update({ due_on: stepDue(s.key, event.starts_on, plan.windows) }).eq("workspace_id", ws).eq("id", s.id));
+        must(await db.from("seasonal_steps").update({ due_on: stepDue(s.key, event.starts_on, windowsFor(plan.production_days, event.lead_days)) }).eq("workspace_id", ws).eq("id", s.id));
       }
       await openPlan(db, ws, await getPlan(db, ws, plan.id), null);
       changed++;
-    }
+    } else if (await reschedule(db, ws, plan, event.lead_days)) changed++;
   }
   return changed;
+}
+
+/**
+ * Antecedência mudada no calendário: passos abertos e alertas pendentes ganham novo prazo. A data é a mesma,
+ * então a aprovação continua valendo e nada é retirado.
+ */
+async function reschedule(db: SupabaseClient, ws: string, plan: Plan, leadDays: number) {
+  const windows = windowsFor(plan.production_days, leadDays);
+  if ((Object.keys(windows) as (keyof Windows)[]).every((k) => windows[k] === plan.windows[k])) return false;
+  if (plan.target_date < new Date().toISOString().slice(0, 10)) return false;
+  for (const s of must(await db.from("seasonal_steps").select("id,key").eq("workspace_id", ws).eq("plan_id", plan.id).is("done_at", null)) as
+    { id: string; key: string }[]) {
+    must(await db.from("seasonal_steps").update({ due_on: stepDue(s.key, plan.target_date, windows) }).eq("workspace_id", ws).eq("id", s.id));
+  }
+  // Como na aprovação: alerta nunca nasce vencido.
+  const due = [stepDue("campanha", plan.target_date, windows), new Date().toISOString().slice(0, 10)].sort()[1];
+  must(await db.from("retention_actions").update({ due_on: due })
+    .eq("workspace_id", ws).like("dedupe_key", `season:${plan.id}:%`).in("status", ["open", "blocked"]));
+  // Por último: se algo falhar antes, a próxima passada refaz.
+  must(await db.from("seasonal_plans").update({ windows }).eq("workspace_id", ws).eq("id", plan.id));
+  return true;
+}
+
+const plain = (s: string) => s.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().trim();
+
+/**
+ * Sugestões só com base real, calculadas na leitura e nunca gravadas: orçamento informado na edição anterior
+ * e kits ativos da mesma ocasião com todos os itens publicados e disponíveis. null/vazio = "não informado".
+ */
+export async function suggestions(db: SupabaseClient, ws: string, plan: Pick<Plan, "event_name" | "edition" | "category_id">) {
+  const previous = must(await db.from("seasonal_plans").select("budget_cents").eq("workspace_id", ws)
+    .eq("event_name", plan.event_name).eq("edition", plan.edition - 1).neq("status", "cancelled").limit(1)) as { budget_cents: number | null }[];
+  const cents = previous[0]?.budget_cents;
+  const budget = cents == null ? null : { cents: Number(cents), basis: `orçamento informado na edição ${plan.edition - 1}` };
+  const active = must(await db.from("kits").select("name,occasion,tier,items").eq("workspace_id", ws).eq("active", true).order("name").limit(100)) as
+    { name: string; occasion: string; tier: string; items: { product_id: string }[] }[];
+  const offered = new Map((must(await db.from("products").select("id,category_id").eq("workspace_id", ws)
+    .eq("published", true).eq("available", true).limit(1000)) as { id: string; category_id: string | null }[]).map((p) => [p.id, p.category_id]));
+  const event = ` ${plain(plan.event_name)} `;
+  const kits = active.filter((k) => {
+    const occasion = plain(k.occasion);
+    return occasion.length >= 4 && event.includes(` ${occasion} `) && k.items.length > 0 && k.items.every((i) => offered.has(i.product_id))
+      && (!plan.category_id || k.items.some((i) => offered.get(i.product_id) === plan.category_id));
+  }).map((k) => ({ name: k.name, tier: k.tier, occasion: k.occasion }));
+  return { budget, kits };
 }
 
 export async function setStepDone(db: SupabaseClient, ws: string, stepId: string, userId: string, done: boolean) {

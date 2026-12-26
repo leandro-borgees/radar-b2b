@@ -7,7 +7,7 @@ import { retryTask } from "@/modules/agents/runtime";
 import { APPROVAL_KIND } from "@/modules/processes/agent";
 import { processFromForm } from "@/modules/processes/form";
 import {
-  cancelRun, confirmStep, createProcess, getProcess, installProcesses, publishVersion, resumeDecided, saveBaseline, saveDraft, setState, startProcess,
+  cancelRun, confirmStep, createProcess, getProcess, installProcesses, completeProcesses, publishVersion, resumeDecided, saveBaseline, saveDraft, setState, startProcess,
 } from "@/modules/processes/service";
 
 const PATH = "/processos";
@@ -35,8 +35,11 @@ async function stepOf(ws: string, taskId: string) {
   return data as { id: string; kind: string };
 }
 
-export const install = async (form: FormData) => act(form, MANAGE, async ({ workspace, user }) =>
-  `${await installProcesses(adminClient(), workspace.id, user.id)} processo(s) instalado(s) como rascunho, desligados.`);
+export const install = async (form: FormData) => act(form, MANAGE, async ({ workspace, user }) => {
+  const added = await installProcesses(adminClient(), workspace.id, user.id);
+  const completed = await completeProcesses(adminClient(), workspace.id, user.id);
+  return `${added} processo(s) instalado(s) como rascunho, desligados; ${completed} com descrição completada em rascunho.`;
+});
 
 /** Cadastro: nasce como rascunho desligado, com uma tarefa de pessoa, e é detalhado no editor. */
 export const create = async (form: FormData) => {

@@ -38,10 +38,12 @@ export const getSite = cache(async (slug: string) => {
   return { db, ws, brand, categories: categories ?? [], base, name: brand.name || (ws.name as string) };
 });
 
-export async function publishedProducts(workspaceId: string, categoryId?: string | null) {
+/** `ids` (escolha explícita) vale no lugar da categoria; continua só o que está publicado e disponível. */
+export async function publishedProducts(workspaceId: string, categoryId?: string | null, ids: string[] = []) {
   let q = adminClient().from("products").select(PRODUCT_COLUMNS)
     .eq("workspace_id", workspaceId).eq("published", true).eq("available", true).order("name").limit(120);
-  if (categoryId) q = q.eq("category_id", categoryId);
+  if (ids.length) q = q.in("id", ids);
+  else if (categoryId) q = q.eq("category_id", categoryId);
   const { data, error } = await q;
   if (error) throw new Error(error.message);
   return (data ?? []) as Product[];

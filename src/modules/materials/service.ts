@@ -38,7 +38,7 @@ export async function loadSource(db: SupabaseClient, ws: string, siteBase: strin
     { product_id: string; price_tiers: { min_quantity: number; unit_price_cents: number }[] }[]).map((t) => [t.product_id, t.price_tiers]));
   const kits = must(await db.from("kits").select("name,occasion,tier,items").eq("workspace_id", ws).eq("active", true).order("name").limit(100)) as
     { name: string; occasion: string; tier: string; items: { product_id: string; per_kit: number }[] }[];
-  const events = must(await db.from("calendar_events").select("name,year,month,starts_on,date_status").eq("workspace_id", ws)
+  const events = must(await db.from("calendar_events").select("name,year,month,starts_on,date_status,source_name,source_url").eq("workspace_id", ws)
     .eq("active", true).in("category", ["seasonal", "corporate"]).order("month").limit(500)) as Source["events"];
   const names = new Map(products.map((p) => [p.id, p.name]));
   return {

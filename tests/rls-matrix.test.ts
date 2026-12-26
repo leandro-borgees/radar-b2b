@@ -109,6 +109,7 @@ const TABLES: Record<string, Spec & { as?: keyof Ctx; rows?: number }> = {
   director_items: spec(M, NONE, (c, n) => ({ workspace_id: c.ws, day: "2026-01-01", key: n, title: "t", href: "/x", score: 1, next_action: "a" })),
   quality_findings: spec(M, NONE, (c, n) => ({ workspace_id: c.ws, channel: "email", origin: "human", subject_id: n, content_hash: "h", result: "APROVADO", severity: "soft", status: "warned" })),
   landing_page_versions: { ...spec([...C, "media"], [...M, "media"], (c, n) => ({ workspace_id: c.ws, page_id: c.landingPage, number: n === "seed" ? 1 : 2, content: "{}" }), { update: NONE, delete: NONE }), as: "landingVersion", rows: 2 },
+  landing_approvals: spec([...C, "media"], M, (c, n) => ({ workspace_id: c.ws, page_id: c.landingPage, version_id: n === "seed" ? c.landingVersionB : c.landingVersion }), { update: NONE, delete: NONE }),
   landing_publications: spec([...C, "media"], [...M, "media"], (c) => ({ workspace_id: c.ws, page_id: c.landingPage, action: "unpublish" }), { update: NONE, delete: NONE }),
   landing_experiments: { ...spec([...C, "media"], [...M, "media"], (c, n) => ({ workspace_id: c.ws, page_id: c.landingPage, hypothesis: "hipótese de teste", version_a: c.landingVersion, version_b: c.landingVersionB, min_sample: 50, status: n === "seed" ? "running" : "stopped" })), as: "landingExperiment" },
   landing_blocks: spec([...C, "media"], [...M, "media"], (c, n) => ({ workspace_id: c.ws, name: `bloco-${n}` })),

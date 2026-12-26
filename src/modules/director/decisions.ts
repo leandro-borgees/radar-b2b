@@ -4,10 +4,14 @@ import { cancelTask, retryTask } from "@/modules/agents/runtime";
 import { today } from "@/lib/format";
 import { zonedToIso } from "@/modules/crm/util";
 import { isOrder } from "@/modules/reports/metrics";
-import { loadOpportunities, loadSales } from "@/modules/reports/sales";
+import { loadOpportunities, loadSales, missingTable } from "@/modules/reports/sales";
+import { recalculate } from "@/modules/scoring/service";
+import { REPLANNED } from "./briefing";
 import { listSkills, requestRun } from "@/modules/skills/service";
 import { COMMERCIAL } from "@/lib/roles";
 
+/** Depois destas falhas o item não volta a acionar agente ou Skill: vira tarefa de pessoa. */
+export const MAX_ROUNDS = 2;
 export type Action = "approve" | "return" | "reject" | "take_over" | "delegate" | "pause" | "resume";
 export const STATUS_LABEL: Record<string, string> = {
   suggested: "Sugerida", approved: "Aprovada", returned: "Devolvida", rejected: "Rejeitada", taken_over: "Assumida", paused: "Pausada",
@@ -23,7 +27,7 @@ const RULES: Record<Action, { from: string[]; to: string }> = {
   resume: { from: ["paused"], to: "suggested" },
 };
 /** Aviso sobre outra tela (aprovação, anúncio, conexão): aprovar aqui não resolveria o original. */
-export const canApprove = (key: string) => !/^(approval|ad|connection|feedback|quality):/.test(key);
+export const canApprove = (key: string) => !/^(approval|ad|connection|feedback|quality|signal|source|event):/.test(key);
 /** Feedback já tem tarefa e responsável na própria página: aqui sairia outra em dobro. */
 export const canAssign = (key: string) => !key.startsWith("feedback:");
 
@@ -59,7 +63,7 @@ async function runSkill(db: SupabaseClient, ws: string, item: Row, userId: strin
       const settings = must(await db.from("radar_settings").select("icp").eq("workspace_id", ws).maybeSingle()) as { icp: string | null } | null;
       if (settings?.icp) {
         return (await requestRun(db, ws, live.get("analisar-oportunidade")!.id,
-          { oportunidade: `${item.title}. ${item.reasons.filter((r) => r.factor !== "margem").map((r) => r.reason).join(". ")}`, perfil_ideal: settings.icp }, { userId, dryRun: false })).id;
+          { oportunidade: `${item.title}. ${item.reasons.filter((r) => r.factor !== "margem" && r.factor !== "probabilidade").map((r) => r.reason).join(". ")}`, perfil_ideal: settings.icp }, { userId, dryRun: false })).id;
       }
     }
   } catch (e) {
@@ -86,7 +90,6 @@ export async function decideItem(db: SupabaseClient, ws: string, id: string, act
   }
   const won = must(await db.from("director_items").update({
     status: rule.to, note: reason || null, decided_by: userId, decided_at: new Date().toISOString(),
-    ...(action === "return" ? { round: item.round + 1 } : {}),
   }).eq("workspace_id", ws).eq("id", id).eq("status", item.status).select("id")) as unknown[];
   if (!won.length) return false;
 
@@ -107,7 +110,8 @@ export async function decideItem(db: SupabaseClient, ws: string, id: string, act
   };
   try {
     if (action === "approve") {
-      if (item.agent_task_id) {
+      if (item.round >= MAX_ROUNDS && (item.agent_task_id || item.skill_task_id)) await openTask(null);
+      else if (item.agent_task_id) {
         if (!await retryTask(db, ws, item.agent_task_id, userId)) throw new Error("A execução não pode mais ser reprocessada.");
       } else {
         const run = await runSkill(db, ws, item, userId);
@@ -130,10 +134,67 @@ export async function decideItem(db: SupabaseClient, ws: string, id: string, act
   } catch (e) {
     // Sem o efeito, a decisão não vale: o item volta ao que era e pode ser decidido de novo.
     console.error(JSON.stringify({ level: "error", director: ws, message: e instanceof Error ? e.message : String(e) }));
-    await patch({ status: item.status, round: item.round });
+    await patch({ status: item.status });
     return false;
   }
   return true;
+}
+
+/**
+ * Resolver bloqueio: recalcula a pontuação com os dados atuais. Os bloqueios vêm das regras (carteira protegida,
+ * descadastro, prazo): só somem se a causa foi resolvida. Devolve null se liberou, senão o que ainda falta.
+ */
+export async function unblockItem(db: SupabaseClient, ws: string, id: string, userId: string, note: string) {
+  const reason = note.trim().slice(0, 500);
+  if (!reason) return "Escreva o que foi resolvido.";
+  const item = must(await db.from("director_items").select("opportunity_id,dependency,status,note").eq("workspace_id", ws).eq("id", id).maybeSingle()) as
+    { opportunity_id: string | null; dependency: string | null; status: string; note: string | null } | null;
+  if (!item?.dependency || !["suggested", "approved", "returned"].includes(item.status)) return "Este item não tem bloqueio em aberto.";
+  if (item.opportunity_id) {
+    await recalculate(db, ws, { opportunityId: item.opportunity_id });
+    const opp = must(await db.from("opportunities").select("score_detail").eq("workspace_id", ws).eq("id", item.opportunity_id).single()) as
+      { score_detail: { blocks?: string[] } | null };
+    if (opp.score_detail?.blocks?.length) return `Ainda bloqueada: ${opp.score_detail.blocks.join("; ")}.`;
+  }
+  // Item replanejado continua marcado, para a regeração não trazer o bloqueio de volta.
+  const replanned = item.note?.startsWith(REPLANNED);
+  const rows = must(await db.from("director_items").update({
+    dependency: null, note: `${replanned ? `${REPLANNED}. ` : ""}Bloqueio resolvido: ${reason}`.slice(0, 500), decided_by: userId,
+  }).eq("workspace_id", ws).eq("id", id).eq("status", item.status).select("id")) as unknown[];
+  return rows.length ? null : "O item mudou de situação. Atualize a página.";
+}
+
+/**
+ * Item aprovado cuja execução falhou volta para decisão, uma vez por falha. Nada é reexecutado sozinho:
+ * a nova rodada precisa de nova aprovação e, no limite, só sai como tarefa de pessoa.
+ */
+export async function replan(db: SupabaseClient, ws: string, now = new Date()) {
+  const since = new Date(now.getTime() - 2 * 86_400_000).toISOString().slice(0, 10);
+  const r = await db.from("director_items").select("id,round,agent_task_id,skill_task_id,crm_task_id,decided_at")
+    .eq("workspace_id", ws).eq("status", "approved").gte("day", since).limit(500);
+  if (r.error) {
+    if (missingTable(r.error)) return 0;
+    throw new Error(r.error.message);
+  }
+  const items = r.data as { id: string; round: number; agent_task_id: string | null; skill_task_id: string | null; crm_task_id: string | null; decided_at: string }[];
+  const ids = items.flatMap((i) => (i.crm_task_id ? [] : i.skill_task_id ?? i.agent_task_id ?? []));
+  if (!ids.length) return 0;
+  const failed = new Map((must(await db.from("agent_tasks").select("id,finished_at").eq("workspace_id", ws).eq("status", "failed").in("id", ids)) as
+    { id: string; finished_at: string }[]).map((t) => [t.id, t.finished_at]));
+  let count = 0;
+  for (const i of items) {
+    const at = failed.get((i.skill_task_id ?? i.agent_task_id)!);
+    // Falha anterior à aprovação é a que se mandou refazer.
+    if (i.crm_task_id || !at || new Date(at).getTime() <= new Date(i.decided_at).getTime()) continue;
+    const round = i.round + 1, last = round >= MAX_ROUNDS;
+    const rows = must(await db.from("director_items").update({
+      status: "returned", round, note: `${REPLANNED} após falha na execução (rodada ${round} de ${MAX_ROUNDS}).`,
+      next_action: last ? "Tratar como tarefa de pessoa" : "Conferir o erro e aprovar de novo",
+      dependency: last ? `Falhou ${round} vezes: aprovar agora cria tarefa de pessoa.` : "A execução anterior falhou.",
+    }).eq("workspace_id", ws).eq("id", i.id).eq("status", "approved").eq("round", i.round).select("id")) as unknown[];
+    count += rows.length;
+  }
+  return count;
 }
 
 export type Outcome = "tarefa concluída" | "falhou" | "contato registrado" | "pedido fechado";

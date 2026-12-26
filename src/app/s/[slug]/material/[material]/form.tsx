@@ -46,7 +46,7 @@ export function CaptureForm(props: { slug: string; material: string; company: st
       <label className="block"><span className="mb-1 block text-sm font-semibold">WhatsApp com DDD</span><input className={input} name="phone" type="tel" required maxLength={30} autoComplete="tel" /></label>
       <label className="block"><span className="mb-1 block text-sm font-semibold">E-mail (opcional)</span><input className={input} name="email" type="email" maxLength={200} autoComplete="email" /></label>
       <label className="block"><span className="mb-1 block text-sm font-semibold">Empresa (opcional)</span><input className={input} name="company" maxLength={160} autoComplete="organization" /></label>
-      <label className="flex items-start gap-2 text-sm"><input type="checkbox" name="marketing" className="mt-1" />Quero receber ofertas e novidades de {props.company} (opcional).</label>
+      <label className="flex items-start gap-2 text-sm"><input type="checkbox" name="marketing" className="mt-1" />Quero receber ofertas e novidades de {props.company} pelo WhatsApp (opcional). Posso cancelar respondendo SAIR.</label>
       <PrivacyNotice url={props.privacyUrl} className="text-sm text-stone-700">{props.company} usa estes dados para entregar o material e registrar seu interesse. Baixar não autoriza ofertas. Você pode pedir para ver, corrigir ou apagar seus dados.</PrivacyNotice>
       {error && <p role="alert" className="font-semibold text-red-700">{error}</p>}
       <button disabled={sending} className="bg-[var(--brand)] px-5 py-3 font-bold text-white">{sending ? "Enviando..." : "Receber material"}</button>

@@ -2,9 +2,11 @@
 import { useRef, useState } from "react";
 import { createClient } from "@supabase/supabase-js";
 import type { CustomField, Variant } from "@/modules/site/form";
+import type { FormConfig } from "@/modules/site/landing";
 import { PrivacyNotice } from "./privacy-notice";
 import { readTracking } from "./tracking";
 
+type Optional = Exclude<keyof FormConfig, "custom">;
 const input = "w-full border-2 border-stone-900 bg-white px-3 py-3 text-base";
 function L({ label, children }: { label: string; children: React.ReactNode }) {
   return <label className="block"><span className="mb-1 block text-sm font-semibold">{label}</span>{children}</label>;
@@ -14,7 +16,11 @@ export function QuoteForm(props: {
   privacyUrl?: string;
   slug: string; idempotencyKey: string; product?: string; page?: string; variants?: Variant[]; fields?: CustomField[]; minQuantity?: number;
   variant?: string; versionId?: string; preview?: boolean;
+  /** Configuração da página de campanha; sem ela o formulário é o padrão. */
+  config?: FormConfig;
 }) {
+  const show = (key: Optional) => props.config?.[key] !== "hidden";
+  const needs = (key: Optional) => props.config?.[key] === "required";
   const [sending, setSending] = useState(false);
   const [error, setError] = useState("");
   const [sent, setSent] = useState<{ protocol: string; ref: string; whatsapp: string | null } | null>(null);
@@ -104,13 +110,13 @@ export function QuoteForm(props: {
       {props.versionId && <input type="hidden" name="page_version" value={props.versionId} />}
       <div aria-hidden="true" className="absolute -left-[9999px]"><input name="website" tabIndex={-1} autoComplete="off" /></div>
       <L label="Nome"><input className={input} name="name" required minLength={2} autoComplete="name" /></L>
-      <L label="Empresa"><input className={input} name="company" autoComplete="organization" /></L>
+      {show("company") && <L label="Empresa"><input className={input} name="company" required={needs("company")} autoComplete="organization" /></L>}
       <L label="WhatsApp com DDD"><input className={input} name="phone" type="tel" required autoComplete="tel" /></L>
-      <L label="Quantidade (deixe vazio se não souber)">
-        <input className={input} name="quantity" type="number" min={1} inputMode="numeric" placeholder={props.minQuantity && props.minQuantity > 1 ? `mínimo ${props.minQuantity}` : ""} />
-      </L>
-      <L label="Cidade ou CEP"><input className={input} name="city" autoComplete="postal-code" /></L>
-      <L label="Prazo (deixe vazio se indefinido)"><input className={input} name="needed_by" type="date" /></L>
+      {show("quantity") && <L label={needs("quantity") ? "Quantidade" : "Quantidade (deixe vazio se não souber)"}>
+        <input className={input} name="quantity" type="number" min={1} required={needs("quantity")} inputMode="numeric" placeholder={props.minQuantity && props.minQuantity > 1 ? `mínimo ${props.minQuantity}` : ""} />
+      </L>}
+      {show("city") && <L label="Cidade ou CEP"><input className={input} name="city" required={needs("city")} autoComplete="postal-code" /></L>}
+      {show("needed_by") && <L label={needs("needed_by") ? "Prazo" : "Prazo (deixe vazio se indefinido)"}><input className={input} name="needed_by" type="date" required={needs("needed_by")} /></L>}
       {!!props.variants?.length && (
         <L label="Variação">
           <select className={input} name="variant"><option value="">Ainda não sei</option>{props.variants.map((v) => <option key={v.name}>{v.name}</option>)}</select>
@@ -123,13 +129,20 @@ export function QuoteForm(props: {
             : <input className={input} name={`cf_${f.key}`} required={f.required} inputMode={f.type === "number" ? "decimal" : "text"} />}
         </L>
       ))}
-      <div className="sm:col-span-2"><L label="O que você precisa?"><textarea className={input} name="description" rows={4} maxLength={2000} /></L></div>
+      {props.config?.custom.map((f) => (
+        <L key={`pf_${f.key}`} label={f.required ? f.label : `${f.label} (opcional)`}>
+          {f.type === "select"
+            ? <select className={input} name={`pf_${f.key}`} required={f.required}><option value="">Escolha</option>{f.options.map((o) => <option key={o}>{o}</option>)}</select>
+            : <input className={input} name={`pf_${f.key}`} required={f.required} inputMode={f.type === "number" ? "decimal" : "text"} />}
+        </L>
+      ))}
+      {show("description") && <div className="sm:col-span-2"><L label="O que você precisa?"><textarea className={input} name="description" rows={4} maxLength={2000} required={needs("description")} /></L></div>}
       <label className="flex gap-2 text-sm sm:col-span-2">
         <input type="checkbox" name="whatsapp_consent" />
         Aceito receber pelo WhatsApp mensagens sobre este pedido. Posso cancelar respondendo SAIR.
       </label>
-      <L label="CPF ou CNPJ (opcional)"><input className={input} name="document" inputMode="numeric" /></L>
-      <L label="Anexo (opcional, PNG/JPG/WEBP/PDF até 8 MB)"><input className={input} name="attachment" type="file" accept="image/png,image/jpeg,image/webp,application/pdf" /></L>
+      {show("document") && <L label="CPF ou CNPJ (opcional)"><input className={input} name="document" inputMode="numeric" /></L>}
+      {show("attachment") && <L label="Anexo (opcional, PNG/JPG/WEBP/PDF até 8 MB)"><input className={input} name="attachment" type="file" accept="image/png,image/jpeg,image/webp,application/pdf" /></L>}
       <PrivacyNotice url={props.privacyUrl} className="text-sm text-stone-600 sm:col-span-2">
         Seus dados são usados para responder este pedido e preparar o orçamento, junto com a origem da visita. Para pedir acesso, correção ou exclusão, fale com a empresa pelo mesmo canal.
       </PrivacyNotice>

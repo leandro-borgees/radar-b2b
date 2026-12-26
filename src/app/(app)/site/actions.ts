@@ -9,12 +9,12 @@ import { phoneE164 } from "@/lib/format";
 import { must, text } from "@/modules/sales/db";
 import { IMAGE_MIMES, MB, readUpload, storagePath } from "@/modules/sales/files";
 import { privacyUrl } from "@/modules/site/data";
-import { toSlug } from "@/modules/site/form";
+import { parseCustomFields, toSlug } from "@/modules/site/form";
 import { missingTable } from "@/modules/reports/sales";
 import { normalizeHost, txtMatches, txtName } from "@/modules/site/hosts";
 import { PAGE_TEMPLATES } from "@/modules/site/templates";
 import {
-  contentOf, listBlocks, listVersions, NEEDS_0046, publish, renamePage, saveDraft, startExperiment, stopExperiment, unpublishTo, type Content,
+  approveVersion as approve, contentOf, FORM_FIELDS, listBlocks, listVersions, NEEDS_0046, publish, renamePage, saveDraft, startExperiment, stopExperiment, unpublishTo, type Content,
 } from "@/modules/site/landing";
 
 const EDITORS = ["owner", "commercial_manager", "media"] as const;
@@ -79,7 +79,13 @@ export async function savePage(form: FormData) {
   try {
     // Parte do último rascunho: fotos e blocos entram por ações próprias.
     const base = (await listVersions(supabase, workspace.id, id))?.[0]?.content ?? contentOf(page!);
-    draft = await saveDraft(supabase, workspace.id, page!, { ...base, ...fields });
+    // Caixas desmarcadas não chegam no formulário: a lista vem sempre inteira daqui.
+    const config = Object.fromEntries(Object.keys(FORM_FIELDS).map((k) => [k, fields[`form_${k}`] ?? base.form[k as keyof typeof FORM_FIELDS]]));
+    draft = await saveDraft(supabase, workspace.id, page!, {
+      ...base, ...fields,
+      product_ids: form.has("products_shown") ? form.getAll("product_ids") : base.product_ids,
+      form: { ...config, custom: "custom_fields" in fields ? parseCustomFields(fields.custom_fields) : base.form.custom },
+    });
   } catch (e) {
     fail(back, e instanceof Error ? e.message : String(e));
   }
@@ -90,6 +96,13 @@ export async function savePage(form: FormData) {
     published: form.get("published") === "on",
   }).eq("workspace_id", workspace.id).eq("id", id).select("id"), back);
   done(back, "Página salva.");
+}
+
+export async function approveVersion(form: FormData) {
+  const { supabase, workspace, user } = await requireContext(["owner", "commercial_manager"]);
+  const id = text(form, "id");
+  await onPage(`/site/paginas/${id}`, "Versão aprovada. Agora ela pode ser publicada.",
+    () => approve(supabase, workspace.id, id, text(form, "version"), user.id));
 }
 
 export async function publishVersion(form: FormData) {
