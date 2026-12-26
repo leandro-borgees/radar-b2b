@@ -17,7 +17,7 @@ export async function saveChannels(f: FormData) {
   const channels = (current.data?.channels ?? {}) as Record<string, unknown>;
   const { error } = await supabase.from("radar_settings").upsert({
     workspace_id: workspace.id,
-    channels: { ...channels, webchat: { enabled: f.get("webchat") === "on", ai: f.get("ai") === "on" }, proposal: { auto_send: f.get("auto_send") === "on" } },
+    channels: { ...channels, webchat: { enabled: f.get("webchat") === "on", ai: f.get("ai") === "on" }, proposal: { auto_send: f.get("auto_send") === "on", email: f.get("proposal_email") === "on" } },
     updated_at: new Date().toISOString(),
   }, { onConflict: "workspace_id" });
   if (error) fail(PATH, error.message);

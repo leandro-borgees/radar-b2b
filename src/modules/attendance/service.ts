@@ -48,9 +48,9 @@ export async function loadLead(db: SupabaseClient, ws: string, opportunityId: st
     : [];
   const conversations = [...linked, ...loose];
   const messages = conversations.length
-    ? (must(await db.from("messages").select("body,direction,created_at").eq("workspace_id", ws)
+    ? (must(await db.from("messages").select("body,direction,created_at,conversation_id,media").eq("workspace_id", ws)
         .in("conversation_id", conversations.map((c) => c.id)).eq("direction", "in").order("created_at", { ascending: false }).limit(30)) as
-        { body: string | null; created_at: string }[]).reverse()
+        { body: string | null; created_at: string; conversation_id: string; media?: { email_from?: string } | null }[]).reverse()
     : [];
   const request = must(await db.from("quote_requests").select("id,name,company_name,quantity,city,needed_by,description,product_id,created_at")
     .eq("workspace_id", ws).eq("opportunity_id", opp.id).order("created_at", { ascending: false }).limit(1).maybeSingle()) as
@@ -179,16 +179,25 @@ export async function listInbox(db: SupabaseClient, ws: string, timezone: string
   const convs = must(await db.from("conversations").select(CONV_COLS).eq("workspace_id", ws)
     .gte("last_inbound_at", "1970-01-01").order("last_inbound_at", { ascending: false }).limit(500)) as Conversation[];
   const waiting = new Set(convs.filter((c) => c.status === "needs_human" && c.opportunity_id).map((c) => c.opportunity_id));
+  // Resposta de e-mail a um contato iniciado por nós: entra na fila mesmo sem a oportunidade ser "de entrada".
+  const listed = new Set(opps.map((o) => o.id));
+  const replied = [...waiting].filter((id): id is string => !!id && !listed.has(id));
+  const answeredByMail = new Map<string, string>();
+  if (replied.length) {
+    opps.push(...must(await db.from("opportunities").select(OPP_COLS).eq("workspace_id", ws).in("id", replied)) as Opp[]);
+    for (const c of convs) if (c.opportunity_id && !listed.has(c.opportunity_id)) answeredByMail.set(c.opportunity_id, iso(c.last_inbound_at!));
+  }
   const byOpp = new Map(quals.map((q) => [q.opportunity_id, q]));
   const rows: InboxRow[] = [];
   const row = (r: Omit<InboxRow, "sla">) => rows.push({ ...r, sla: slaState(r.since, r.respondedAt, timezone, now, calendar) });
 
   for (const o of opps) {
-    const since = inboundSince({ ...o, inbound_at: o.inbound_at && iso(o.inbound_at), created_at: iso(o.created_at) });
+    const mailed = answeredByMail.get(o.id);
+    const since = mailed ?? inboundSince({ ...o, inbound_at: o.inbound_at && iso(o.inbound_at), created_at: iso(o.created_at) });
     if (!since) continue;
     const q = byOpp.get(o.id);
-    row({ type: "opportunity", id: o.id, title: o.title, channel: channelOf(o), since,
-      respondedAt: o.first_response_at && iso(o.first_response_at), needsHuman: !!q?.needs_human || waiting.has(o.id),
+    row({ type: "opportunity", id: o.id, title: o.title, channel: mailed ? "E-mail" : channelOf(o), since,
+      respondedAt: !mailed && o.first_response_at ? iso(o.first_response_at) : null, needsHuman: !!q?.needs_human || waiting.has(o.id),
       reason: q?.handoff_reason ?? null, missing: q ? q.missing.map(fieldLabel) : null, closed: !open.has(o.stage_id) });
   }
 

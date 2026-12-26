@@ -9,9 +9,10 @@ import { FIELDS, fieldLabel } from "@/modules/attendance/rules";
 import { loadLead, loadSaved } from "@/modules/attendance/service";
 import { loadEmailSettings } from "@/modules/cadence/settings";
 import { inboundSince, slaDueAt, slaState } from "@/modules/scoring/sla";
+import { isWhatsApp } from "@/modules/whatsapp/conversations";
 import { manualBlock } from "@/modules/whatsapp/manual";
 import { WaDraft } from "../../whatsapp/wa-draft";
-import { qualifyNow, quoteDraft, registerResponse, saveFields } from "../actions";
+import { qualifyNow, quoteDraft, mailHandled, registerResponse, saveFields } from "../actions";
 
 export default async function Page({ params, searchParams }: {
   params: Promise<{ id: string }>; searchParams: Promise<{ ok?: string; erro?: string }>;
@@ -30,7 +31,8 @@ export default async function Page({ params, searchParams }: {
   const { calendar } = await loadEmailSettings(supabase, workspace.id);
   const state = since ? slaState(since, responded, workspace.timezone, new Date(), calendar) : null;
 
-  const conversation = [...conversations].sort((a, b) => String(b.last_inbound_at ?? "").localeCompare(String(a.last_inbound_at ?? "")))[0];
+  const mail = conversations.filter((c) => c.phone.startsWith("mail:"));
+  const conversation = conversations.filter((c) => isWhatsApp(c.phone)).sort((a, b) => String(b.last_inbound_at ?? "").localeCompare(String(a.last_inbound_at ?? "")))[0];
   const phone = contact?.phone?.replace(/\D/g, "");
   const blocked = !conversation && phone
     ? await manualBlock(supabase, workspace.id, { phone, permission: contact!.whatsapp_permission, lastInboundAt: null })
@@ -74,11 +76,19 @@ export default async function Page({ params, searchParams }: {
             <ul className="space-y-2">
               {messages.map((m, i) => (
                 <li key={i} className="rounded-md bg-stone-100 p-2 text-sm">
-                  <p className="text-xs text-stone-600">{date(new Date(m.created_at).toISOString(), workspace.timezone)}</p>
+                  <p className="text-xs text-stone-600">{date(new Date(m.created_at).toISOString(), workspace.timezone)}
+                    {mail.some((c) => c.id === m.conversation_id) && ` · E-mail${m.media?.email_from ? ` de ${m.media.email_from}` : ""}`}</p>
                   <p className="whitespace-pre-wrap break-words">{m.body}</p>
                 </li>
               ))}
             </ul>
+            {mail.some((c) => c.status === "needs_human") && (
+              <form action={mailHandled} className="mt-2">
+                {hidden}
+                <p className="mb-2 text-sm text-stone-600">Responda pela sua caixa de e-mail e depois marque como tratada.</p>
+                <button className={ghostCls}>Marcar e-mail como tratado</button>
+              </form>
+            )}
           </Card>
           {saved && (
             <Card title="Resposta sugerida (nada é enviado sozinho)">

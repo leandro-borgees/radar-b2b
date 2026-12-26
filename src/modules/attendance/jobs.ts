@@ -1,6 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { ModuleJobs } from "@/lib/jobs";
 import { createTask } from "@/modules/agents/runtime";
+import { isWhatsApp } from "@/modules/whatsapp/conversations";
 import { chunks } from "@/modules/reports/fetch";
 import { parseProposalPolicy, pendingProposals } from "@/modules/sales/proposal-send";
 import { parsePolicy } from "./policy";
@@ -60,8 +61,8 @@ export async function enqueueReplies(db: SupabaseClient, now = new Date()) {
       .gte("last_inbound_at", since).order("last_inbound_at").limit(PER_TICK * 5);
     if (convs.error) throw new Error(convs.error.message);
     for (const c of convs.data ?? []) {
-      // O webchat responde na própria requisição.
-      if (String(c.phone).startsWith("web:")) continue;
+      // O webchat responde na própria requisição; e-mail é respondido por uma pessoa.
+      if (!isWhatsApp(c.phone)) continue;
       const last = await db.from("messages").select("id").eq("workspace_id", workspace_id).eq("conversation_id", c.id)
         .eq("direction", "in").gte("created_at", since).order("created_at", { ascending: false }).limit(1);
       if (last.error) throw new Error(last.error.message);

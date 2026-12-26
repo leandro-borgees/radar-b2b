@@ -52,6 +52,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<Par
             <label className="flex gap-2"><input type="checkbox" name="webchat" defaultChecked={chat.enabled} /> Mostrar o chat nas páginas públicas</label>
             <label className="flex gap-2"><input type="checkbox" name="ai" defaultChecked={chat.ai} /> Usar IA para entender as mensagens do chat (consome o orçamento de IA)</label>
             <label className="flex gap-2"><input type="checkbox" name="auto_send" defaultChecked={proposal.autoSend} /> Enviar automaticamente, por WhatsApp, a proposta publicada</label>
+            <label className="flex gap-2"><input type="checkbox" name="proposal_email" defaultChecked={proposal.email} /> Sem WhatsApp possível, enviar a proposta por e-mail (só a quem já procurou a empresa ou comprou; exige e-mail em modo automático)</label>
             <p className="text-stone-600">O envio de proposta exige o agente de atendimento com autonomia de execução, margem mínima configurada e contato elegível. Sem envio real ativo, fica só simulado.</p>
             <button className={buttonCls}>Salvar</button>
           </form>

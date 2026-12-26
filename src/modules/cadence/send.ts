@@ -13,7 +13,8 @@ import { suppress } from "@/modules/contacts/suppression";
 import { zonedToIso, isoToZoned } from "@/modules/crm/util";
 import { isBusinessDay, type Calendar } from "@/modules/scoring/sla";
 import { must } from "./context";
-import { resend, type EmailProvider, type MailEvent } from "./provider";
+import { ingestReply } from "@/modules/attendance/email";
+import { fetchReceived, resend, type EmailProvider, type MailEvent, type ReceivedMail } from "./provider";
 import { draftBlock, optOut, registerContact, stopEnrollments, type Draft } from "./service";
 import { loadEmailSettings, type EmailSettings } from "./settings";
 
@@ -22,6 +23,13 @@ export function liveProvider(): EmailProvider | null {
   const key = process.env.RESEND_API_KEY;
   return flag("ALLOW_LIVE_SEND") && key && process.env.APP_ENCRYPTION_KEY && appUrl().startsWith("https://") ? resend(key) : null;
 }
+
+/** Leitura da resposta recebida. Não envia nada: não depende de ALLOW_LIVE_SEND. */
+export type MailReader = ((id: string) => Promise<ReceivedMail>) | null;
+export const liveReader = (): MailReader => {
+  const key = process.env.RESEND_API_KEY;
+  return key ? (id) => fetchReceived(key, id) : null;
+};
 
 export type Delivery = "prepared" | "scheduled" | "simulated" | "sent" | "delivered" | "failed" | "uncertain"
   | "bounced" | "replied" | "unsubscribed" | "manual" | "discarded";
@@ -208,7 +216,7 @@ async function findSent(db: SupabaseClient, e: MailEvent): Promise<Sent | null> 
 }
 
 /** Aplica um evento já verificado. Repetir ou chegar fora de ordem não rebaixa a situação. */
-export async function applyEvent(db: SupabaseClient, e: MailEvent, now = new Date()) {
+export async function applyEvent(db: SupabaseClient, e: MailEvent, now = new Date(), read: MailReader = liveReader()) {
   if (e.type === "ignored") return false;
   const m = await findSent(db, e);
   if (!m) return false;
@@ -243,23 +251,29 @@ export async function applyEvent(db: SupabaseClient, e: MailEvent, now = new Dat
     await save({}, { unsubscribed_at: now.toISOString() });
     await stop("Reclamação de spam");
   } else {
-    if (m.status === "replied") return true;
-    await save({ status: "replied" }, { replied_at: now.toISOString() });
-    await stop("Houve resposta");
-    must(await db.from("activities").insert({ workspace_id: ws, opportunity_id: m.opportunity_id, kind: "return_manual",
-      body: "Resposta recebida por e-mail. Leia na caixa do provedor.", occurred_at: now.toISOString() }));
+    // A cadência para antes de qualquer leitura: falha ao baixar o texto não mantém o envio de pé.
+    const context = { ...m.context, replied_at: m.context.replied_at ?? now.toISOString() };
+    if (m.status !== "replied") {
+      await save({ status: "replied" }, context);
+      await stop("Houve resposta");
+      must(await db.from("activities").insert({ workspace_id: ws, opportunity_id: m.opportunity_id, kind: "return_manual",
+        body: "Resposta recebida por e-mail.", occurred_at: now.toISOString() }));
+    }
+    // Cada resposta (inclusive a segunda) entra na conversa; repetir o evento não duplica.
+    const { optedOut } = await ingestReply(db, m, e, read, now);
+    if (optedOut) await save({ status: "replied" }, { ...context, unsubscribed_at: now.toISOString() });
   }
   return true;
 }
 
 /** Idempotente por svix-id em webhook_events: só conta como processado depois de aplicado. */
-export async function receiveEvent(db: SupabaseClient, eventId: string, e: MailEvent, now = new Date()) {
+export async function receiveEvent(db: SupabaseClient, eventId: string, e: MailEvent, now = new Date(), read: MailReader = liveReader()) {
   const key = { provider: "resend", dedupe_key: eventId };
   must(await db.from("webhook_events").upsert({ ...key, payload: { type: e.type, email_id: e.emailId } },
     { onConflict: "provider,dedupe_key", ignoreDuplicates: true }));
   const row = must(await db.from("webhook_events").select("processed_at").eq("provider", key.provider).eq("dedupe_key", eventId).single()) as { processed_at: string | null };
   if (row.processed_at) return false;
-  await applyEvent(db, e, now);
+  await applyEvent(db, e, now, read);
   must(await db.from("webhook_events").update({ processed_at: now.toISOString() }).eq("provider", key.provider).eq("dedupe_key", eventId));
   return true;
 }

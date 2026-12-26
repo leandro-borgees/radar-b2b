@@ -5,6 +5,7 @@
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { checkEligibility, must } from "@/modules/whatsapp/context";
+import { isWhatsApp } from "@/modules/whatsapp/conversations";
 import { isOptOut } from "@/modules/whatsapp/eligibility";
 import { replayStatuses } from "@/modules/whatsapp/inbound";
 import { dispatch, queueMessage } from "@/modules/whatsapp/send";
@@ -37,6 +38,7 @@ export async function autoReply(db: SupabaseClient, ws: string, o: {
   if (!conv?.contact_id) return stop("Conversa sem contato.");
   const channel = must(await db.from("conversations").select("phone").eq("workspace_id", ws).eq("id", conv.id).single()) as { phone: string };
   if (channel.phone.startsWith("web:")) return stop("Conversa do webchat.");
+  if (!isWhatsApp(channel.phone)) return stop("Conversa de e-mail.");
   if (conv.status !== "open") return stop("Conversa aguardando pessoa ou encerrada.");
   if (conv.assignee_id) return stop("Conversa assumida por uma pessoa.");
 

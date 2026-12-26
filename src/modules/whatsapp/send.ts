@@ -1,4 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { isWhatsApp } from "./conversations";
 import { flag } from "@/lib/env";
 import { release, reserveSlot } from "@/lib/reserve";
 import { TEMPLATE_COLS, checkEligibility, dailyLimit, must, type Template } from "./context";
@@ -71,6 +72,7 @@ export async function dispatch(admin: SupabaseClient, workspaceId: string, messa
       .eq("workspace_id", workspaceId).eq("id", msg.conversation_id).single())!;
     if (!conversation.contact_id) return await block("Conversa sem contato associado.");
     if (String(conversation.phone).startsWith("web:")) return await block("Conversa do webchat: responda pela tela do webchat.");
+    if (!isWhatsApp(conversation.phone)) return await block("Conversa de e-mail: responda pela sua caixa de e-mail.");
     if (String(conversation.phone).startsWith("bsuid:")) return await block("Usuário sem telefone visível: responda pelo aplicativo.");
     const spec = msg.media?.send ?? {};
     const template = msg.template_id

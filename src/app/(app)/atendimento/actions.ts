@@ -29,6 +29,17 @@ const aiFor = (ws: string): Ai => async (system, data, schema) => {
   }
 };
 
+/** A resposta foi dada fora do sistema: libera a conversa de e-mail. Nova resposta reabre. */
+export async function mailHandled(f: FormData) {
+  const { supabase, workspace } = await requireContext(COMMERCIAL);
+  const id = text(f, "id");
+  const path = `/atendimento/${id}`;
+  const { error } = await supabase.from("conversations").update({ status: "closed" })
+    .eq("workspace_id", workspace.id).eq("opportunity_id", id).like("phone", "mail:%");
+  if (error) fail(path, error.message);
+  done(path, "E-mail marcado como tratado.");
+}
+
 export async function qualifyNow(f: FormData) {
   const { supabase, workspace } = await requireContext(COMMERCIAL);
   const id = text(f, "id");

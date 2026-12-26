@@ -44,6 +44,30 @@ export function resend(apiKey: string, request: typeof fetch = fetch): EmailProv
   };
 }
 
+export type ReceivedMail = { ok: true; from: string; subject: string; text: string } | { ok: false; retry: boolean; error: string };
+
+/**
+ * Conteúdo de uma resposta: o webhook "email.received" traz só metadados.
+ * resend.com/docs/api-reference/emails/retrieve-received-email (conferido em 26/12/2026).
+ * Tudo que volta daqui é dado externo não confiável.
+ */
+export async function fetchReceived(apiKey: string, id: string, request: typeof fetch = fetch): Promise<ReceivedMail> {
+  if (!/^[\w-]{1,80}$/.test(id)) return { ok: false, retry: false, error: "Identificador inválido" };
+  try {
+    const res = await request(`https://api.resend.com/emails/receiving/${id}`, {
+      headers: { authorization: `Bearer ${apiKey}` }, signal: AbortSignal.timeout(15_000),
+    });
+    if (!res.ok) return { ok: false, retry: res.status === 429 || res.status >= 500, error: `HTTP ${res.status}` };
+    const b = await res.json() as { from?: unknown; subject?: unknown; text?: unknown; html?: unknown };
+    const str = (v: unknown, max: number) => (typeof v === "string" ? v.slice(0, max) : "");
+    const text = str(b.text, 50_000) || str(b.html, 200_000).replace(/<(style|script|blockquote)\b[\s\S]*?<\/\1>/gi, " ")
+      .replace(/<br\s*\/?>|<\/(p|div|li|tr)>/gi, "\n").replace(/<[^>]*>/g, " ").replace(/&nbsp;/g, " ").replace(/[ \t]+/g, " ");
+    return { ok: true, from: str(b.from, 320), subject: str(b.subject, 300), text };
+  } catch (e) {
+    return { ok: false, retry: true, error: (e instanceof Error ? e.message : "falha de rede").slice(0, 200) };
+  }
+}
+
 /** Assinatura Svix: HMAC-SHA256 de "id.timestamp.corpo", com tolerância de 5 minutos. */
 export function verifyWebhook(raw: string, headers: Headers, secret: string, now = Date.now()) {
   const id = headers.get("svix-id"), at = headers.get("svix-timestamp"), given = headers.get("svix-signature");

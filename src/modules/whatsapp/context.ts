@@ -1,4 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { isWhatsApp } from "./conversations";
 import { hasSuppression } from "@/modules/contacts/suppression";
 import { isProtected } from "@/modules/crm/service";
 import { DEFAULT_DAILY_LIMIT, NEGOTIATION_STAGES, evaluate, type Block, type Permission } from "./eligibility";
@@ -64,8 +65,8 @@ export async function checkEligibility(admin: SupabaseClient, workspaceId: strin
   return evaluate({
     now, timeZone: (ws?.timezone as string) ?? "America/Sao_Paulo",
     permission: contact.whatsapp_permission as Permission, permissionAt: contact.permission_at,
-    // Mensagem no chat do site não abre a janela de 24 h do WhatsApp.
-    lastInboundAt: conversations.filter((c) => !String(c.phone).startsWith("web:")).map((c) => c.last_inbound_at).filter(Boolean).sort().at(-1) ?? null,
+    // Chat do site e e-mail não abrem a janela de 24 h do WhatsApp.
+    lastInboundAt: conversations.filter((c) => isWhatsApp(c.phone)).map((c) => c.last_inbound_at).filter(Boolean).sort().at(-1) ?? null,
     template: t && { kind: t.kind, category: t.category, internalApproved: !!t.internal_approved_at, providerStatus: t.provider_status },
     automated: o.automated, marketing: o.marketing,
     protectedAccount: contact.company_id ? await isProtected(admin, workspaceId, contact.company_id) : false,
