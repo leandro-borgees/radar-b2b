@@ -5,7 +5,7 @@ import { done, fail } from "@/lib/flash";
 import { COMMERCIAL } from "@/lib/roles";
 import { parseSteps } from "@/modules/cadence/rules";
 import { readText, recordApplied } from "@/modules/learning/texts";
-import { advanceDue, discardDraft, ensureDefaultCadences, enroll, markDone, resume, scheduleReevaluation, stopEnrollments, type Outcome } from "@/modules/cadence/service";
+import { advanceDue, discardDraft, ensureDefaultCadences, enroll, markDone, resume, saveDraft, scheduleReevaluation, stopEnrollments, type Outcome } from "@/modules/cadence/service";
 import { adminClient } from "@/lib/supabase/admin";
 import { sendDraft } from "@/modules/cadence/send";
 import { warningFor } from "@/modules/quality/preflight";
@@ -118,10 +118,9 @@ export async function handleDraft(form: FormData) {
     if (!(await discardDraft(supabase, workspace.id, message))) fail("/cadencias", "Rascunho já tratado.");
     done("/cadencias", "Rascunho descartado e tarefa do passo concluída.");
   }
-  const body = String(form.get("body") ?? "").trim().slice(0, 4000);
-  if (action !== "save" || !body) fail("/cadencias", "Ação inválida ou texto vazio.");
-  const { data, error } = await supabase.from("outreach_messages").update({ body })
-    .eq("workspace_id", workspace.id).eq("id", message).eq("status", "draft").select("id");
-  if (error || !data?.length) fail("/cadencias", "Não foi possível salvar.");
+  if (action !== "save") fail("/cadencias", "Ação inválida ou texto vazio.");
+  const problem = await attempt(() => saveDraft(supabase, workspace.id, message, String(form.get("body") ?? ""),
+    String(form.get("shown") ?? "") || undefined));
+  if (problem) fail("/cadencias", problem);
   done("/cadencias", "Texto salvo. Nada foi enviado.");
 }

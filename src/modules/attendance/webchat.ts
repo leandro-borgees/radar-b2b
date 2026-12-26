@@ -16,6 +16,7 @@ import { classify } from "@/modules/marketing/channels";
 import { parseOrigin } from "@/modules/site/origin";
 import { emergencyReason } from "@/modules/maintenance/emergency";
 import { preflight } from "@/modules/quality/preflight";
+import { messageReview } from "@/modules/quality/semantic";
 import { must } from "@/modules/whatsapp/context";
 import { parsePolicy } from "./policy";
 import { activeSkill, holdReason, traced } from "@/modules/skills/active";
@@ -120,7 +121,7 @@ export async function handleWebchat(db: SupabaseClient, input: WebchatInput, dep
     }
     // Pessoa no comando ou automações paradas: só registra.
     if (conv.status === "open" && !conv.assignee_id && !settings?.automations_paused) {
-      await answer(db, ws, conv, `webchat:out:${conv.id}:${input.messageId}`, chat.ai ? deps.ai?.(ws.id) : undefined, now);
+      await answer(db, ws, conv, `webchat:out:${conv.id}:${input.messageId}`, chat.ai ? deps.ai?.(ws.id) : undefined, chat.ai, now);
     }
     if (conv.opportunity_id) await syncCrm(db, ws, conv.opportunity_id, parsePolicy(settings?.channels).billedBy);
   }
@@ -159,7 +160,7 @@ export async function sessionTexts(db: SupabaseClient, workspaceId: string, conv
 }
 
 /** Resposta montada pelo mesmo motor do atendimento: texto fixo, base pública e nomes do catálogo. Sem preço. */
-async function answer(db: SupabaseClient, ws: Workspace, conv: Conv, key: string, ai: Ai | undefined, now: Date) {
+async function answer(db: SupabaseClient, ws: Workspace, conv: Conv, key: string, ai: Ai | undefined, aiOn: boolean, now: Date) {
   if (must(await db.from("messages").select("id").eq("workspace_id", ws.id).eq("idempotency_key", key).maybeSingle())) return;
   // Pausa de "Tudo": o assistente também não responde; a conversa fica para uma pessoa.
   if (await emergencyReason(db, ws.id, "all")) {
@@ -192,7 +193,14 @@ async function answer(db: SupabaseClient, ws: Workspace, conv: Conv, key: string
   const quality = await preflight(db, ws.id, {
     channel: "webchat", origin: "automated", subjectId: key, to: "web:", text: body, conversationId: conv.id,
     opportunityId: conv.opportunity_id, now,
+    // Chat com a IA desligada pela empresa não chama a IA para revisar.
+    review: aiOn ? messageReview(ws.id) : undefined,
   });
+  // A revisão demora: a pausa pode ter sido ligada enquanto isso.
+  if (quality.reviewed && await emergencyReason(db, ws.id, "all")) {
+    must(await db.from("conversations").update({ status: "needs_human" }).eq("workspace_id", ws.id).eq("id", conv.id));
+    return;
+  }
   // Retida: o visitante não recebe o texto e uma pessoa assume.
   if (!quality.allowed) {
     await handOff(db, ws.id, { conversationId: conv.id, opportunityId: conv.opportunity_id, reason: "Resposta retida pelo fiscal de qualidade", now });

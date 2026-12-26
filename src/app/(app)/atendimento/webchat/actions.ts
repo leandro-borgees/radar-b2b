@@ -8,6 +8,7 @@ import { adminClient } from "@/lib/supabase/admin";
 import { noteResponse } from "@/modules/attendance/response";
 import { emergencyReason } from "@/modules/maintenance/emergency";
 import { preflight, warningFor } from "@/modules/quality/preflight";
+import { messageReview } from "@/modules/quality/semantic";
 
 const MANAGERS: Role[] = ["owner", "commercial_manager"];
 const PATH = "/atendimento/webchat";
@@ -57,8 +58,11 @@ export async function replyWebchat(f: FormData) {
   const key = text(f, "key") || randomUUID();
   const quality = await preflight(admin, workspace.id, {
     channel: "webchat", origin: "human", subjectId: key, to: String(conv!.phone), text: body, opportunityId: conv!.opportunity_id, conversationId: id,
+    review: messageReview(workspace.id),
   });
   if (!quality.allowed) fail(back, quality.reason);
+  const paused = quality.reviewed ? await emergencyReason(admin, workspace.id, "all") : null;
+  if (paused) fail(back, paused);
   // "manual_log" conta como resposta de pessoa e fica fora do limite de envios do WhatsApp.
   const { error } = await supabase.from("messages").insert({
     workspace_id: workspace.id, conversation_id: id, direction: "manual_log", body, actor_id: user.id,

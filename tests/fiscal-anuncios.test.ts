@@ -2,19 +2,19 @@
 import type { PGlite } from "@electric-sql/pglite";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
-import type { AdAdapter, RemoteState } from "@/modules/ads/adapter";
+import { contentLines, providerAdapter, type AdAdapter, type RemoteState } from "@/modules/ads/adapter";
 import { analyze, saveRecommendations } from "@/modules/ads/analysis";
-import { postCheck, preflightAd, reportDivergence } from "@/modules/ads/check";
+import { expectedContent, mergeCheck, postCheck, preflightAd, reportDivergence } from "@/modules/ads/check";
 import { publishCampaign } from "@/modules/ads/publish";
 import { propose } from "@/modules/ads/proposals";
 import { requestAdChange } from "@/modules/ads/executor";
 import { initialSpec, specFromForm } from "@/modules/ads/form";
 import { encrypt } from "@/lib/crypto";
-import { specHash } from "@/modules/ads/spec";
-import { applyPiece, keepPiece, pieceBlockers } from "@/modules/ads/studio-piece";
+import { specHash, validateCampaign } from "@/modules/ads/spec";
+import { applyPiece, attachImage, imageBytes, keepImage, keepPiece, pieceBlockers, usableImage } from "@/modules/ads/studio-piece";
 import type { AiDeps } from "@/modules/ai/client";
-import { preflightContent, type Reviewer } from "@/modules/quality/preflight";
-import { semanticReview } from "@/modules/quality/semantic";
+import { decide, preflight, preflightContent, type Reviewer } from "@/modules/quality/preflight";
+import { forReview, semanticReview } from "@/modules/quality/semantic";
 import { loadAsset } from "@/modules/studio/service";
 import { freshDb, seedWorkspace } from "./db-harness";
 import { pgClient } from "./pg-client";
@@ -262,5 +262,158 @@ describe("propostas", () => {
     expect(list.map((r) => r.kind)).toContain("ab_test");
     await saveRecommendations(db, ws, list);
     expect((await saveRecommendations(db, ws, list)).created).toBe(0);
+  });
+});
+
+
+describe("imagem do estúdio no anúncio", () => {
+  const bytes = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 1, 2, 3]);
+  const image = async () => {
+    const row = await one("insert into creative_assets (workspace_id, kind, storage_path, source, status, is_simulation) values ($1,'image',$2,'ai','approved',true) returning id",
+      [ws, `${ws}/studio/x/${crypto.randomUUID()}.png`]);
+    return (await loadAsset(db, ws, row.id))!;
+  };
+
+  it("o hash cobre os bytes; formulário mantém; outra imagem ou revogação derrubam; mockup não entra", async () => {
+    const a = await image();
+    const spec = attachImage(ig(), a, bytes);
+    const base = { channel: "instagram", name: "n", connection_id: null, daily_budget_cents: 1 };
+    expect(spec).toMatchObject({ imageHash: "", imageUrl: "", studioImage: { assetId: a.id } });
+    expect(specHash({ ...base, spec })).not.toBe(specHash({ ...base, spec: attachImage(ig(), a, new Uint8Array([9])) }));
+    expect(validateCampaign({ channel: "instagram", daily_budget_cents: 1, spec })).toEqual([]);
+    const { studioImage, ...form } = spec;
+    expect(keepImage(spec, { ...form, imageHash: "" }).spec).toMatchObject({ studioImage });
+    expect(keepImage(spec, { ...form, imageHash: "zz" })).toMatchObject({ dropped: true });
+    expect(await imageBytes(db, ws, studioImage, async () => bytes)).toEqual(bytes);
+    await expect(imageBytes(db, ws, studioImage, async () => new Uint8Array([9]))).rejects.toThrow("difere");
+    expect(await pieceBlockers(db, ws, spec)).toEqual([]);
+    await pg.query("update creative_assets set status = 'rejected' where id = $1", [a.id]);
+    expect((await pieceBlockers(db, ws, spec)).join()).toContain("imagem do estúdio");
+    expect(usableImage({ ...a, kind: "mockup" })).toBe(false);
+  });
+
+  it("plataforma falsa: envia os bytes uma vez, usa o hash devolvido e confere o texto; arquivo trocado não chama", async () => {
+    const conn = await one("insert into connections (workspace_id, provider, external_account_id, display_name, status, config) values ($1,'instagram_ads','900','c','connected','{\"currency\":\"BRL\",\"pageId\":\"1\",\"instagramUserId\":\"2\"}') returning id", [ws]);
+    await pg.query("insert into connection_secrets (connection_id, ciphertext) values ($1,$2)", [conn.id, encrypt(JSON.stringify({ access_token: "t" }))]);
+    const a = await image();
+    const spec = attachImage(ig({ publisher_platforms: ["instagram"] }), a, bytes);
+    const create = async (name: string) => {
+      const c = await one("insert into campaigns (workspace_id, channel, name, connection_id, daily_budget_cents, spec) values ($1,'instagram',$2,$3,1000,$4) returning id",
+        [ws, name, conn.id, JSON.stringify(spec)]);
+      await pg.query("update campaigns set status='approved', approved_hash=$2, approved_by=$3, approved_at=now() where id=$1",
+        [c.id, specHash({ channel: "instagram", name, connection_id: conn.id, daily_budget_cents: 1000, spec }), user]);
+      return c.id;
+    };
+    vi.stubEnv("ALLOW_LIVE_ADS", "true");
+    const calls: { url: string; body: URLSearchParams | null }[] = [];
+    vi.stubGlobal("fetch", vi.fn(async (url: string | URL | Request, init?: RequestInit) => {
+      calls.push({ url: String(url), body: init?.body instanceof URLSearchParams ? init.body : null });
+      if (String(url).includes("/adimages")) return Response.json({ images: { bytes: { hash: "IMG1" } } });
+      if (!init?.body) return Response.json({ targeting: {}, effective_publisher_platforms: ["instagram"], effective_instagram_positions: ["stream"], status: "PAUSED" });
+      return Response.json({ id: "77" });
+    }));
+    const platform = (text: string): AdAdapter => ({
+      read: async () => ({ status: "paused", budgetCents: 1000, blockers: [] }), write: async () => {},
+      content: async () => ({ groups: { "": contentLines([["texto", text], ["destino", "https://exemplo.com.br/"]]) }, imageHash: "IMG1" }),
+    });
+
+    const swapped = await publishCampaign(db, db, ws, await create("trocada"), { download: async () => new Uint8Array([9]) });
+    expect(swapped.message).toContain("difere do que foi aprovado");
+    expect(calls).toEqual([]);
+
+    const id = await create("certa");
+    const out = await publishCampaign(db, db, ws, id, { download: async () => bytes, adapter: platform("Garrafas  para eventos") });
+    expect(out).toMatchObject({ ok: true });
+    expect(out.message).toContain("texto conferem");
+    expect(calls.filter((c) => c.url.includes("/adimages"))).toHaveLength(1);
+    expect(calls[0].body!.get("bytes")).toBe(Buffer.from(bytes).toString("base64"));
+    expect(calls.find((c) => c.url.includes("/adcreatives"))!.body!.get("object_story_spec")).toContain('"image_hash":"IMG1"');
+    // O hash devolvido fica no progresso, nunca no conteúdo aprovado.
+    const row = (await pg.query<{ spec: unknown; effective_config: unknown }>("select spec, effective_config from campaigns where id=$1", [id])).rows[0];
+    expect(JSON.stringify(row.spec)).not.toContain("IMG1");
+    expect(row.effective_config).toMatchObject({ partial: { imageHash: "IMG1" } });
+
+    // Falha depois do envio da imagem: a nova tentativa não envia de novo.
+    const again = await create("repetida");
+    const ok = globalThis.fetch;
+    let fail = true;
+    vi.stubGlobal("fetch", vi.fn((url: string | URL | Request, init?: RequestInit) =>
+      fail && String(url).includes("/adcreatives") ? Promise.resolve(new Response("{}", { status: 500 })) : ok(url, init)));
+    calls.length = 0;
+    const retry = () => publishCampaign(db, db, ws, again, { download: async () => bytes, adapter: platform("Garrafas para eventos") });
+    expect((await retry()).ok).toBe(false);
+    fail = false;
+    await pg.query("update campaigns set status = 'approved' where id = $1", [again]);
+    expect((await retry()).ok).toBe(true);
+    expect(calls.filter((c) => c.url.includes("/adimages"))).toHaveLength(1);
+  });
+});
+
+describe("texto remoto", () => {
+  const spec = ig();
+  const expected = expectedContent("instagram", spec);
+  const run = (content?: AdAdapter["content"]) => postCheck(
+    { read: async () => ({ status: "paused", budgetCents: 1000, blockers: [] }), write: async () => {}, content },
+    { connectionId: "c", externalId: "1" }, { status: "paused", dailyBudgetCents: 1000, content: expected });
+
+  it("diferente diverge; ilegível é não conferido e não apaga divergência de texto", async () => {
+    const changed = await run(async () => ({ groups: { "": contentLines([["texto", "Outro"], ["destino", spec.linkUrl as string]]) } }));
+    expect(changed).toMatchObject({ status: "divergente", textDiverged: true });
+    for (const unread of [await run(), await run(async () => null), await run(async () => { throw new Error("403"); })]) {
+      expect(unread).toMatchObject({ status: "nao_conferido", partial: true });
+      expect(mergeCheck(changed, unread)).toBeNull();
+      expect(mergeCheck({ status: "divergente", detail: "verba", at: "" }, unread)).toBe(unread);
+    }
+    expect((await run(async () => expected)).status).toBe("conferido");
+  });
+});
+
+describe("leitura dos textos nas plataformas", () => {
+  it("monta o conteúdo a partir das respostas do Google e da Meta", async () => {
+    vi.stubEnv("GOOGLE_OAUTH_CLIENT_ID", "id");
+    vi.stubEnv("GOOGLE_OAUTH_CLIENT_SECRET", "s");
+    vi.stubEnv("GOOGLE_ADS_DEVELOPER_TOKEN", "d");
+    const connect = async (provider: string, secret: object) => {
+      const c = await one("insert into connections (workspace_id, provider, external_account_id, display_name, status, config) values ($1,$2,'4242','r','connected','{\"currency\":\"BRL\"}') returning id", [ws, provider]);
+      await pg.query("insert into connection_secrets (connection_id, ciphertext) values ($1,$2)", [c.id, encrypt(JSON.stringify(secret))]);
+      return { connectionId: c.id, externalId: "55" };
+    };
+    const google = await connect("google_ads", { refreshToken: "r" });
+    const meta = await connect("instagram_ads", { access_token: "t" });
+    const f = vi.fn(async (url: string | URL | Request) => Response.json(
+      String(url).includes("oauth2") ? { access_token: "t" }
+        : String(url).includes("googleAds:search") ? { results: [{ adGroup: { name: "g" }, adGroupAd: { ad: { finalUrls: ["https://x.invalid/"],
+          responsiveSearchAd: { headlines: [{ text: "um" }], descriptions: [{ text: "d" }] } } } }] }
+          : { data: [{ status: "PAUSED", creative: { object_story_spec: { link_data: { message: "m", link: "https://x.invalid", image_hash: "H" } } } }] }));
+    const adapter = providerAdapter(db, ws, f as never);
+    expect(await adapter.content!(google)).toEqual({ groups: { g: ["descrição: d", "destino: https://x.invalid", "título: um"] } });
+    expect(await adapter.content!(meta)).toEqual({ groups: { "": ["destino: https://x.invalid", "texto: m"] }, imageHash: "H" });
+  });
+});
+
+describe("o que vai para a revisão por IA de mensagens", () => {
+  it("aprovação vale para o texto exato: editar o rascunho liberado volta a reter", async () => {
+    const send = (text: string) => preflight(db, ws, { channel: "email", origin: "automated", subjectId: "e1", to: "a@b.test", text });
+    expect((await send("Menor preço garantido.")).allowed).toBe(false);
+    const row = await one("select id from quality_findings where subject_id = 'e1'");
+    expect(await decide(db, ws, row.id, user, "released")).toBe(true);
+    expect((await send("Menor preço garantido.")).allowed).toBe(true);
+    expect((await send("Menor preço garantido hoje.")).allowed).toBe(false);
+  });
+
+  it("sem links, nomes conhecidos nem o nome da saudação; regra crítica não chama", async () => {
+    const out = forReview("Olá Bruno, a Ana Souza da Acme Ltda pediu: https://app.teste/p/abcDEF123 e radar.app/p/xyz", ["Ana Souza"], ["Acme Ltda"]);
+    for (const secret of ["Bruno", "Ana", "Souza", "Acme", "abcDEF123", "xyz"]) expect(out).not.toContain(secret);
+    expect(out).toContain("[link]");
+    const review = vi.fn(says("x"));
+    const base = { channel: "webchat" as const, origin: "human" as const, to: "web:x", review };
+    expect((await preflight(db, ws, { ...base, subjectId: "h", text: "senha: Abc12345" })).allowed).toBe(false);
+    expect(review).not.toHaveBeenCalled();
+    const soft = await preflight(db, ws, { ...base, subjectId: "s", text: "Pode deixar x", origin: "automated" });
+    expect(soft).toMatchObject({ allowed: false, result: "REVISAO_HUMANA", reviewed: true });
+    // Retida pela regra: a IA não é chamada, nem na nova tentativa.
+    review.mockClear();
+    for (let i = 0; i < 2; i++) await preflight(db, ws, { ...base, subjectId: "r", text: "Fica por R$ 1,00", origin: "automated" });
+    expect(review).not.toHaveBeenCalled();
   });
 });

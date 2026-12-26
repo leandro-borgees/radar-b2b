@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { sha256 } from "@/lib/crypto";
 import { Badge, buttonCls, Card, Empty, Field, Flash, ghostCls, inputCls, PageHeader, Pagination } from "@/components/ui";
 import { requireContext } from "@/lib/auth";
 import { date } from "@/lib/format";
@@ -105,6 +106,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<Rec
               {block && <p className="text-sm text-amber-900">Não elegível: {block}.</p>}
               <form action={handleDraft} className="mt-2 space-y-2">
                 <input type="hidden" name="id" value={m.id} />
+                <input type="hidden" name="shown" value={sha256(m.body)} />
                 <textarea className={inputCls} name="body" rows={4} defaultValue={m.body} aria-label="Texto do rascunho" />
                 <input className={inputCls} name="result" placeholder="Resultado (opcional)" aria-label="Resultado do contato" />
                 <div className="flex flex-wrap gap-2">

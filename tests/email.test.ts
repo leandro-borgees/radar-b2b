@@ -1,10 +1,11 @@
 import { createHmac } from "node:crypto";
-import { beforeAll, describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it, vi } from "vitest";
 import type { PGlite } from "@electric-sql/pglite";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { parseEvent, resend, verifyWebhook, type EmailProvider, type Mail, type SendResult } from "@/modules/cadence/provider";
 import { applyEvent, deliveryStatus, readToken, receiveEvent, sendDraft, sendDue, unsubscribe, unsubscribeToken } from "@/modules/cadence/send";
-import { advanceDue, autoEnroll, ensureDefaultCadences } from "@/modules/cadence/service";
+import { advanceDue, autoEnroll, ensureDefaultCadences, saveDraft } from "@/modules/cadence/service";
+import { sha256 } from "@/lib/crypto";
 import { parseSettings } from "@/modules/cadence/settings";
 import { DEFAULT_CALENDAR, slaDueAt } from "@/modules/scoring/sla";
 import { freshDb, seedWorkspace } from "./db-harness";
@@ -104,6 +105,42 @@ describe("envio com provedor simulado", () => {
     expect((await row(d.id)).status).toBe("draft");
     expect(deliveryStatus(await row(d.id))).toBe("simulated");
     expect(outbox).toHaveLength(0);
+  });
+
+  it("fiscal por IA: não roda sem envio de verdade, não recebe o nome, segura o automático e não solta na repetição", async () => {
+    await settings(on);
+    const d = await draft();
+    await pg.query("update outreach_messages set body='Olá Ana, fechado para você.' where id=$1", [d.id]);
+    const review = vi.fn(async (text: string) => ({ status: "achados" as const, issues: [{ excerpt: "fechado", reason: text }] }));
+    const go = (p: EmailProvider | null, at = now) => sendDraft(db, ws, d.id, { provider: p, now: at, auto: false, review });
+    await go(null);
+    await go(provider, new Date("2027-03-07T14:00:00Z"));
+    expect(review).not.toHaveBeenCalled();
+    const before = outbox.length;
+    await settings({ ...on, mode: "auto" });
+    const held = await sendDraft(db, ws, d.id, { provider, now, auto: true, review });
+    expect(held.status).toBe("blocked");
+    expect(review.mock.calls[0][0]).not.toContain("Ana");
+    // A IA "muda de ideia": o que ficou retido continua retido, sem nova chamada.
+    review.mockImplementation(async () => ({ status: "achados", issues: [] }));
+    expect((await sendDraft(db, ws, d.id, { provider, now, auto: true, review })).status).toBe("blocked");
+    expect(review).toHaveBeenCalledTimes(1);
+    expect(outbox.length).toBe(before);
+  });
+
+  it("edição no meio do envio: o texto conferido não é o gravado, então nada sai", async () => {
+    await settings(on);
+    const d = await draft();
+    const before = outbox.length;
+    const review = async () => {
+      expect((await saveDraft(db, ws, d.id, "Texto novo", sha256("Texto"))).ok).toBe(true);
+      return { status: "sem_achados" as const, issues: [] };
+    };
+    expect((await sendDraft(db, ws, d.id, { provider, now, review })).status).toBe("deferred");
+    expect(outbox.length).toBe(before);
+    expect((await row(d.id)).status).toBe("draft");
+    // Tela aberta antes da mudança não sobrescreve.
+    expect(await saveDraft(db, ws, d.id, "Outro", sha256("Texto"))).toMatchObject({ ok: false });
   });
 
   it("e-mail frio é recusado, mesmo rotulado como inbound", async () => {

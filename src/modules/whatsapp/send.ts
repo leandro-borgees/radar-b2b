@@ -3,6 +3,7 @@ import { isWhatsApp } from "./conversations";
 import { flag } from "@/lib/env";
 import { release, reserveSlot } from "@/lib/reserve";
 import { preflight } from "@/modules/quality/preflight";
+import { messageReview } from "@/modules/quality/semantic";
 import { UNREADABLE, emergencyReason } from "@/modules/maintenance/emergency";
 import { TEMPLATE_COLS, checkEligibility, dailyLimit, must, type Template } from "./context";
 import { MetaError, getConnection, getToken, graph } from "./meta";
@@ -86,11 +87,15 @@ export async function dispatch(admin: SupabaseClient, workspaceId: string, messa
           .eq("workspace_id", workspaceId).eq("id", msg.template_id).maybeSingle()) as Template | null)
       : null;
     if (msg.template_id && !template) return await block("Modelo removido.");
-    const refusal = await checkEligibility(admin, workspaceId, {
-      contactId: conversation.contact_id, template, automated: !!spec.automated, marketing: !!spec.marketing,
+    const eligibility = () => checkEligibility(admin, workspaceId, {
+      contactId: conversation.contact_id!, template, automated: !!spec.automated, marketing: !!spec.marketing,
       fromHour: spec.fromHour, toHour: spec.toHour, excludeMessageId: messageId,
     });
+    const refusal = await eligibility();
     if (refusal) return await block(refusal.reason);
+
+    const connection = await getConnection(admin, workspaceId);
+    const token = flag("ALLOW_LIVE_SEND") && connection?.status === "connected" ? await getToken(admin, connection.id) : null;
 
     // Fiscal independente: vale também para o envio simulado.
     const automated = !!spec.automated || /^(auto|seq|proposal):/.test(msg.idempotency_key ?? "");
@@ -100,11 +105,14 @@ export async function dispatch(admin: SupabaseClient, workspaceId: string, messa
       text: msg.body ?? "", idempotencyKey: msg.idempotency_key, conversationId: msg.conversation_id,
       opportunityId: conversation.opportunity_id as string | null,
       approvedTexts: template?.internal_approved_at ? [template.body] : [],
+      // A IA só revê o que vai sair de verdade e não é modelo já aprovado (pela empresa ou pela Meta).
+      review: token && !template?.internal_approved_at && template?.kind !== "provider_template" ? messageReview(workspaceId) : undefined,
     });
     if (!quality.allowed) return await block(quality.reason);
+    // A revisão demora: um descadastro pode ter chegado enquanto isso.
+    const changed = quality.reviewed ? await eligibility() : null;
+    if (changed) return await block(changed.reason);
 
-    const connection = await getConnection(admin, workspaceId);
-    const token = flag("ALLOW_LIVE_SEND") && connection?.status === "connected" ? await getToken(admin, connection.id) : null;
     if (!token || !connection) return await finish({ status: "recorded", status_detail: SIMULATED });
 
     const file = msg.media?.file;

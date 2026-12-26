@@ -3,7 +3,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { sha256 } from "@/lib/crypto";
 import { finding } from "@/modules/quality/rules";
 import { preflightContent, type Reviewer } from "@/modules/quality/preflight";
-import type { AdAdapter } from "./adapter";
+import { contentLines, type AdAdapter, type AdContent } from "./adapter";
 import { googleSpecSchema, instagramSpecSchema, type Channel } from "./spec";
 
 export function adText(channel: Channel, spec: unknown) {
@@ -13,6 +13,32 @@ export function adText(channel: Channel, spec: unknown) {
   }
   return googleSpecSchema.parse(spec).adGroups
     .flatMap((g) => [...g.headlines, ...g.descriptions, g.finalUrl, g.path1, g.path2]).filter(Boolean).join("\n");
+}
+
+/** O que o rascunho pede que esteja no anúncio; null = rascunho sem texto para comparar. */
+export function expectedContent(channel: Channel, spec: unknown, imageHash?: string): AdContent | null {
+  if (channel === "instagram") {
+    const s = instagramSpecSchema.parse(spec);
+    const lines = contentLines([["texto", s.primaryText], ["título", s.headline], ["destino", s.linkUrl]]);
+    return s.primaryText ? { groups: { "": lines }, imageHash: imageHash || s.imageHash || undefined } : null;
+  }
+  const groups = Object.fromEntries(googleSpecSchema.parse(spec).adGroups.map((g) => [g.name.replace(/\s+/g, " ").trim(), contentLines([
+    ...g.headlines.map((h): [string, string] => ["título", h]), ...g.descriptions.map((d): [string, string] => ["descrição", d]),
+    ["destino", g.finalUrl], ["caminho 1", g.path1], ["caminho 2", g.path2],
+  ])]));
+  return Object.keys(groups).length ? { groups } : null;
+}
+
+function contentProblems(expected: AdContent, remote: AdContent) {
+  const out: string[] = [];
+  for (const group of new Set([...Object.keys(expected.groups), ...Object.keys(remote.groups)])) {
+    const want = expected.groups[group] ?? [], have = remote.groups[group] ?? [];
+    const diff = [...have.filter((l) => !want.includes(l)).map((l) => `a mais na plataforma ${l}`),
+      ...want.filter((l) => !have.includes(l)).map((l) => `ausente na plataforma ${l}`)];
+    if (diff.length) out.push(`${group ? `grupo ${group}, ` : ""}${diff[0]}${diff.length > 1 ? ` (e mais ${diff.length - 1})` : ""}`);
+  }
+  if (expected.imageHash && remote.imageHash && remote.imageHash !== expected.imageHash) out.push("imagem diferente da pedida");
+  return out;
 }
 
 type Prices = { price_tiers: { unit_price_cents: number }[] | null; supplier_lead_days: number | null; art_days: number | null; personalization_days: number | null };
@@ -32,15 +58,21 @@ export async function preflightAd(admin: SupabaseClient, ws: string, c: { id: st
   });
 }
 
-export type PostCheck = { status: "conferido" | "divergente" | "nao_conferido"; detail: string; at: string };
+export type PostCheck = {
+  status: "conferido" | "divergente" | "nao_conferido"; detail: string; at: string;
+  /** Situação e verba conferem; só o texto não pôde ser lido. */
+  partial?: boolean; textUnread?: boolean; textDiverged?: boolean;
+};
 
 /**
  * Lê o estado na plataforma e compara situação e verba (o texto do anúncio remoto não é comparado).
  * `expected.status` nulo: só a verba, porque ativar no gerenciador é o caminho normal depois de criar.
  */
 export async function postCheck(adapter: AdAdapter, target: { connectionId: string; externalId: string },
-  expected: { status: "paused" | "active" | null; dailyBudgetCents: number }, now = new Date()): Promise<PostCheck> {
+  expected: { status: "paused" | "active" | null; dailyBudgetCents: number; content?: AdContent | null },
+  now = new Date()): Promise<PostCheck> {
   const at = now.toISOString();
+  const why = (e: unknown) => (e instanceof Error ? e.message : String(e)).slice(0, 200);
   try {
     const remote = await adapter.read(target, { action: "pause", newDailyBudgetCents: null });
     const problems = [
@@ -48,13 +80,36 @@ export async function postCheck(adapter: AdAdapter, target: { connectionId: stri
       ...remote.budgetCents !== null && remote.budgetCents !== expected.dailyBudgetCents
         ? [`verba diária na plataforma: ${remote.budgetCents} centavos, pedida: ${expected.dailyBudgetCents}`] : [],
     ];
-    if (problems.length) return { status: "divergente", detail: problems.join("; "), at };
-    return remote.budgetCents === null
-      ? { status: "nao_conferido", detail: "A plataforma não informa a verba em vigor.", at }
-      : { status: "conferido", detail: "Situação e verba conferem.", at };
+    // `content` ausente: quem chama não pediu a conferência do texto.
+    let text: "igual" | "nao_conferido" | "diferente" | null = expected.content === undefined ? null : "nao_conferido";
+    if (expected.content && adapter.content) {
+      const found = await adapter.content(target).catch(() => null);
+      if (found) {
+        const diff = contentProblems(expected.content, found);
+        text = diff.length ? "diferente" : "igual";
+        problems.push(...diff);
+      }
+    }
+    if (problems.length) {
+      return { status: "divergente", detail: problems.join("; ").slice(0, 400), at, textDiverged: text === "diferente", textUnread: text === "nao_conferido" };
+    }
+    if (remote.budgetCents === null) return { status: "nao_conferido", detail: "A plataforma não informa a verba em vigor.", at };
+    if (text === "nao_conferido") {
+      return { status: "nao_conferido", detail: "Situação e verba conferem; texto do anúncio não conferido.", at, partial: true, textUnread: true };
+    }
+    return { status: "conferido", detail: text ? "Situação, verba e texto conferem." : "Situação e verba conferem.", at };
   } catch (e) {
-    return { status: "nao_conferido", detail: (e instanceof Error ? e.message : String(e)).slice(0, 200), at };
+    return { status: "nao_conferido", detail: why(e), at };
   }
+}
+
+/**
+ * Resultado a gravar na campanha, ou null para manter o anterior. Sem leitura não se apaga uma
+ * divergência; sem ler o texto, não se apaga uma divergência de texto.
+ */
+export function mergeCheck(previous: PostCheck | undefined, next: PostCheck): PostCheck | null {
+  if (next.status === "nao_conferido") return next.partial && !previous?.textDiverged ? next : null;
+  return next.textUnread && previous?.textDiverged ? { ...next, textDiverged: true } : next;
 }
 
 /** Divergência vira uma tarefa para o responsável e, com a 0048, um achado crítico no painel. */

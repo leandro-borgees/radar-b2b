@@ -6,12 +6,13 @@ import { flag } from "@/lib/env";
 import { brl, date } from "@/lib/format";
 import { approvalValid, type CampaignRow } from "@/modules/ads/gate";
 import type { PostCheck } from "@/modules/ads/check";
-import { applyPiece, PIECE_KINDS } from "@/modules/ads/studio-piece";
+import { applyPiece, PIECE_KINDS, storageDownload, usableImage } from "@/modules/ads/studio-piece";
+import { adminClient } from "@/lib/supabase/admin";
 import { sha256 } from "@/lib/crypto";
 import { loadAsset } from "@/modules/studio/service";
 import { ALLOWED_POSITIONS } from "@/modules/ads/placements";
 import { googleSpecSchema, instagramSpecSchema, specHash, SUGGESTED_KEYWORDS, validateCampaign, WHATSAPP_BLOCK_REASON } from "@/modules/ads/spec";
-import { approveBudget, duplicateCampaign, publish, recheckRemote, reviewContent, saveCampaign, usePiece } from "../actions";
+import { approveBudget, duplicateCampaign, publish, recheckRemote, reviewContent, saveCampaign, useImage, usePiece } from "../actions";
 import { CHANNEL, STATUS } from "../labels";
 
 const POSITION: Record<string, string> = { stream: "Feed", story: "Stories", reels: "Reels" };
@@ -102,7 +103,7 @@ function InstagramFields({ spec }: { spec: unknown }) {
 }
 
 export default async function Page({ params, searchParams }: {
-  params: Promise<{ id: string }>; searchParams: Promise<{ ok?: string; erro?: string; peca?: string; grupo?: string }>;
+  params: Promise<{ id: string }>; searchParams: Promise<{ ok?: string; erro?: string; peca?: string; grupo?: string; imagem?: string }>;
 }) {
   const { id } = await params;
   const sp = await searchParams;
@@ -129,6 +130,19 @@ export default async function Page({ params, searchParams }: {
   const editable = (role === "owner" || role === "media") && !c.external_id && c.status !== "publishing";
   const approved = approvalValid(c);
   const hidden = <input type="hidden" name="id" value={c.id} />;
+  const attached = c.channel === "instagram" ? instagramSpecSchema.safeParse(c.spec).data?.studioImage : undefined;
+  const uuid = (v?: string) => (v && /^[0-9a-f-]{36}$/.test(v) ? v : null);
+  const [images, attachedAsset, pickedAsset] = await Promise.all([
+    supabase.from("creative_assets").select("id,version,format,created_at").eq("workspace_id", workspace.id).eq("kind", "image")
+      .in("status", ["approved", "exported"]).order("created_at", { ascending: false }).limit(30),
+    attached ? loadAsset(supabase, workspace.id, attached.assetId) : null,
+    editable && c.channel === "instagram" && uuid(sp.imagem) ? loadAsset(supabase, workspace.id, uuid(sp.imagem)!) : null,
+  ]);
+  // O acesso já passou pela RLS na leitura da peça; o arquivo privado é lido pelo servidor.
+  const attachedUrl = attachedAsset?.storage_path
+    ? (await adminClient().storage.from("private-files").createSignedUrl(attachedAsset.storage_path, 300)).data?.signedUrl : null;
+  const picked = usableImage(pickedAsset) ? pickedAsset : null;
+  const pickedBytes = picked ? await storageDownload(adminClient())(picked.storage_path).catch(() => null) : null;
   const preview = editable && chosen ? applyPiece(c.channel, c.spec, chosen, group) : null;
   const current = { name: c.name, daily_budget_cents: Number(c.daily_budget_cents), spec: c.spec };
   const snapshot = (lastApproved.data?.[0]?.change as { snapshot?: unknown } | undefined)?.snapshot;
@@ -197,7 +211,7 @@ export default async function Page({ params, searchParams }: {
                 )}
                 <button className={ghostCls}>Ver antes e depois</button>
               </form>
-            ) : <p className="text-sm text-stone-600">Nenhuma peça de texto aprovada. Imagens ainda não são anexadas por aqui.</p>}
+            ) : <p className="text-sm text-stone-600">Nenhuma peça de texto aprovada.</p>}
             {preview && "error" in preview && <p role="alert" className="mt-2 text-sm text-red-900">{preview.error}</p>}
             {preview && "spec" in preview && (
               <form action={usePiece} className="mt-3 space-y-2 text-sm">
@@ -208,6 +222,47 @@ export default async function Page({ params, searchParams }: {
                 <input type="hidden" name="group" value={group} />
                 <Diff before={current} after={{ ...current, spec: preview.spec }} />
                 <button className={buttonCls}>Aplicar ao rascunho</button>
+              </form>
+            )}
+          </Card>
+        )}
+        {c.channel === "google_search" ? (
+          editable && <Card title="Imagem"><p className="text-sm text-stone-600">O anúncio de pesquisa responsivo do Google, o tipo criado aqui, é só texto: não aceita imagem.</p></Card>
+        ) : (editable || attached) && (
+          <Card title="Imagem do anúncio">
+            {attached && (
+              <figure className="mb-3 text-sm">
+                {attachedUrl ? (
+                  // eslint-disable-next-line @next/next/no-img-element -- URL assinada e temporária
+                  <img src={attachedUrl} alt="Imagem anexada ao anúncio" className="max-h-80 rounded-md" />
+                ) : <p role="alert" className="text-red-900">Não foi possível carregar a imagem anexada.</p>}
+                <figcaption>Imagem do estúdio anexada: versão {attached.version} (arquivo {attached.sha256.slice(0, 8)}). A aprovação da verba cobre este arquivo.
+                  {attachedAsset?.is_simulation && " Ilustração: não é foto do produto."}</figcaption>
+              </figure>
+            )}
+            {editable && (images.data?.length ? (
+              <form className="flex flex-wrap items-end gap-3">
+                <Field label="Imagem aprovada no estúdio">
+                  <select name="imagem" defaultValue={sp.imagem ?? ""} className={inputCls}>
+                    {images.data.map((i) => <option key={i.id} value={i.id}>v{i.version} · {i.format} · {date(i.created_at, workspace.timezone)}</option>)}
+                  </select>
+                </Field>
+                <button className={ghostCls}>Ver prévia</button>
+              </form>
+            ) : <p className="text-sm text-stone-600">Nenhuma imagem aprovada no estúdio.</p>)}
+            {picked && !pickedBytes && <p role="alert" className="mt-2 text-sm text-red-900">Não foi possível ler o arquivo da imagem escolhida.</p>}
+            {picked && pickedBytes && (
+              <form action={useImage} className="mt-3 space-y-2 text-sm">
+                {hidden}
+                <input type="hidden" name="image" value={picked.id} />
+                <input type="hidden" name="sha" value={sha256(pickedBytes)} />
+                <input type="hidden" name="hash" value={specHash(c)} />
+                {/* eslint-disable-next-line @next/next/no-img-element -- prévia dos mesmos bytes que o hash cobre */}
+                <img src={`data:image/png;base64,${Buffer.from(pickedBytes).toString("base64")}`} alt="Prévia da imagem escolhida" className="max-h-80 rounded-md" />
+                {picked.is_simulation && (
+                  <label className="flex gap-2"><input type="checkbox" name="ilustracao" required /> Sei que é uma ilustração (não é foto do produto) e quero usá-la no anúncio</label>
+                )}
+                <button className={buttonCls}>Usar esta imagem</button>
               </form>
             )}
           </Card>
@@ -257,7 +312,8 @@ function flatten(v: unknown, path = "", out = new Map<string, string>()) {
   if (v && typeof v === "object" && !Array.isArray(v)) {
     for (const [k, x] of Object.entries(v)) {
       const s = x as { version?: number; hash?: string };
-      if (k === "studio") out.set("peça do estúdio", `versão ${s.version} (${s.hash?.slice(0, 8)})`);
+      if (k === "studioImage") out.set("imagem do estúdio", `versão ${s.version} (arquivo ${(x as { sha256?: string }).sha256?.slice(0, 8)})`);
+      else if (k === "studio") out.set("peça do estúdio", `versão ${s.version} (${s.hash?.slice(0, 8)})`);
       else flatten(x, path ? `${path}.${k}` : k, out);
     }
   } else if (Array.isArray(v) && v.some((x) => x && typeof x === "object")) {

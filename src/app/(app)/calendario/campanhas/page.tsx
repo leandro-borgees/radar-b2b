@@ -5,7 +5,7 @@ import { brl, date, today } from "@/lib/format";
 import { COMMERCIAL } from "@/lib/roles";
 import { CHANNEL_NAME } from "@/modules/cadence/eligibility";
 import { audience, loadPlans, missingTable, planResult, playbookState, UNAVAILABLE } from "@/modules/seasonal/service";
-import { loadLinks, unpausedPlans, type Link as PlanLink } from "@/modules/seasonal/links";
+import { loadLinks, pendingRemovals, unpausedPlans, type Link as PlanLink } from "@/modules/seasonal/links";
 import { approve, cancel, landing, linkAd, pauseAds, prepare, removed, step } from "./actions";
 
 const STATUS = { planned: "Aguardando aprovação", approved: "Aprovada", on_hold: "Suspensa", cancelled: "Cancelada" } as const;
@@ -23,6 +23,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ p
   }
   const process = await playbookState(supabase, workspace.id);
   const unpaused = await unpausedPlans(supabase, workspace.id);
+  const toRemove = await pendingRemovals(supabase, workspace.id);
   const open = plans.find((p) => p.id === params.plano);
   const icp = params.icp === "1";
   const people = open && open.status !== "cancelled" ? await audience(supabase, workspace.id, open.id, workspace.timezone, { prospects: icp }) : null;
@@ -53,6 +54,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ p
                 <h2 className="font-medium">{p.event_name} {p.edition}</h2>
                 <Badge tone={p.status === "approved" ? "good" : "warn"}>{STATUS[p.status]}</Badge>
                 {unpaused.has(p.id) && <Badge tone="bad">Anúncio sem pausa confirmada</Badge>}
+                {toRemove.has(p.id) && <Badge tone="bad">Retirada manual pendente</Badge>}
                 {p.status !== "cancelled" && late > 0 && <Badge tone="warn">{late} passo(s) atrasado(s)</Badge>}
               </div>
               <p>Data: {date(p.target_date)} · planejar {p.windows.planning}, qualificar {p.windows.qualification}, campanha {p.windows.campaign} e acompanhar {p.windows.followup} dias antes
@@ -132,6 +134,9 @@ const AD_STATE: Record<PlanLink["state"], string> = {
   pause_failed: "não pausado", unpublish_pending: "retirada manual pendente", unpublished: "retirada informada",
 };
 
+const RemovalState = ({ state }: { state: PlanLink["state"] }) =>
+  <Badge tone={state === "unpublished" ? "good" : "bad"}>{state === "unpublished" ? "fora do ar" : AD_STATE[state]}</Badge>;
+
 /** O que a campanha preparou e o que ainda precisa ser retirado. */
 function PlanLinks({ links, names, manager }: { links: PlanLink[]; names: Map<string, string>; manager: boolean }) {
   return (
@@ -140,7 +145,8 @@ function PlanLinks({ links, names, manager }: { links: PlanLink[]; names: Map<st
         <li key={l.id} className="flex flex-wrap items-center gap-2">
           {l.kind === "campaign" && <><Link className="underline" href={`/anuncios/${l.ref_id}`}>Anúncio {names.get(l.ref_id!) ?? ""}</Link><Badge tone={l.state.startsWith("pause_") ? "warn" : "neutral"}>{AD_STATE[l.state]}</Badge></>}
           {l.kind === "brief" && <Link className="underline" href={`/estudio/briefing/${l.ref_id}`}>Peças em rascunho (briefing)</Link>}
-          {l.kind === "material" && <Link className="underline" href={`/marketing/materiais/${l.ref_id}`}>Material preparado</Link>}
+          {l.kind === "material" && <><Link className="underline" href={`/marketing/materiais/${l.ref_id}`}>Material preparado</Link>{l.state !== "linked" && <RemovalState state={l.state} />}</>}
+          {l.kind === "landing" && <><span>Página da campanha</span><RemovalState state={l.state} /></>}
           {l.kind === "publication" && <><span>Publicação</span><Badge tone={l.state === "unpublished" ? "good" : "warn"}>{AD_STATE[l.state]}</Badge></>}
           {l.detail && <span className="break-all text-stone-600">{l.detail}</span>}
           {manager && l.state === "unpublish_pending" && <form action={removed}><input type="hidden" name="link" value={l.id} /><button className="underline">Já retirei</button></form>}

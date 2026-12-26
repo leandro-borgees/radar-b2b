@@ -10,6 +10,7 @@ import { linkCheck, proposalCheck } from "@/modules/sales/proposal-check";
 import { readLink } from "@/modules/sales/proposal-link";
 import { publicItems } from "@/modules/sales/pricing";
 import { must } from "@/modules/whatsapp/context";
+import { forReview } from "./semantic";
 import { RULES, amountsIn, checkContent, finding, validRecipient, verdict, type Backing, type Finding, type Origin, type Result } from "./rules";
 
 export const HELD = "Retido para revisão de qualidade";
@@ -44,8 +45,10 @@ export type Action = {
   /** Só o corpo, quando `text` inclui o assunto. */
   repeatText?: string;
   now?: Date;
+  /** Revisor por IA: camada extra, só quando as regras deixariam passar. Nunca libera nada. */
+  review?: Reviewer;
 };
-export type Preflight = { allowed: boolean; result: Result; findings: Finding[]; reason: string };
+export type Preflight = { allowed: boolean; result: Result; findings: Finding[]; reason: string; reviewed?: boolean };
 
 const missingTable = (e: { code?: string }) => e.code === "42P01" || e.code === "PGRST205";
 
@@ -172,7 +175,50 @@ export async function preflight(db: SupabaseClient, ws: string, a: Action): Prom
     // O texto fixo do atendimento pode se repetir no chat, onde o visitante pergunta duas vezes.
     ...a.channel !== "webchat" && await repeated(db, ws, a, now) ? [finding("repetida", "soft")] : [],
   ];
-  return judge(db, ws, a, findings, now);
+  const ai = await messageFindings(db, ws, a, findings);
+  return { ...await judge(db, ws, a, [...findings, ...ai.findings], now), reviewed: ai.reviewed };
+}
+
+/** Nomes da conversa, do contato e da empresa, para não irem à IA. */
+async function knownNames(db: SupabaseClient, ws: string, a: Action) {
+  const conv = a.conversationId ? must(await db.from("conversations").select("contact_id,referral").eq("workspace_id", ws)
+    .eq("id", a.conversationId).maybeSingle()) as { contact_id: string | null; referral: { name?: string; company?: string } | null } | null : null;
+  const opp = a.opportunityId ? must(await db.from("opportunities").select("contact_id,company_id").eq("workspace_id", ws)
+    .eq("id", a.opportunityId).maybeSingle()) as { contact_id: string | null; company_id: string | null } | null : null;
+  const ids = [a.contactId, conv?.contact_id, opp?.contact_id].filter((i): i is string => !!i);
+  const contacts = ids.length ? (must(await db.from("contacts").select("name,company_id").eq("workspace_id", ws).in("id", ids)) ?? []) as
+    { name: string | null; company_id: string | null }[] : [];
+  const companyIds = [opp?.company_id, ...contacts.map((c) => c.company_id)].filter((i): i is string => !!i);
+  const companies = companyIds.length
+    ? (must(await db.from("companies").select("name").eq("workspace_id", ws).in("id", companyIds)) ?? []) as { name: string | null }[] : [];
+  return {
+    people: [conv?.referral?.name, ...contacts.map((c) => c.name)].filter((n): n is string => !!n),
+    companies: [conv?.referral?.company, ...companies.map((c) => c.name)].filter((n): n is string => !!n),
+  };
+}
+
+/**
+ * Pontos da IA sobre a mensagem. Não chama quando a regra já bloqueou, quando o texto é fixo e
+ * aprovado (modelo ou proposta) ou quando este texto já foi decidido ou retido pela IA: nesses casos
+ * vale o que está gravado, para uma nova tentativa não soltar o que ficou retido. Falha da IA não muda nada.
+ */
+async function messageFindings(db: SupabaseClient, ws: string, a: Action, rules: Finding[]): Promise<{ findings: Finding[]; reviewed: boolean }> {
+  const skip = { findings: [], reviewed: false };
+  if (!a.review || !a.text.trim() || verdict(rules, a.origin) !== "APROVADO"
+    || a.idempotencyKey?.startsWith("proposal:") || a.approvedTexts?.includes(a.text)) return skip;
+  try {
+    const saved = await db.from("quality_findings").select("status,findings").eq("workspace_id", ws)
+      .eq("channel", a.channel).eq("subject_id", a.subjectId).eq("content_hash", sha256(`${a.to}\n${a.text}`)).maybeSingle();
+    const row = (saved.data ?? null) as { status: string; findings: Finding[] } | null;
+    const kept = (row?.findings ?? []).filter((f) => f.rule === "revisao_ia");
+    if (row && (kept.length || row.status === "released" || row.status === "dismissed")) return { findings: kept, reviewed: false };
+    const { people, companies } = await knownNames(db, ws, a);
+    const review = await a.review(forReview(a.text, people, companies));
+    return { findings: review.issues.map((i) => finding("revisao_ia", "soft", `${i.excerpt} (${i.reason})`)), reviewed: true };
+  } catch (e) {
+    console.error("revisão por IA", e instanceof Error ? e.message : e);
+    return { findings: [], reviewed: true };
+  }
 }
 
 /** O que mostrar a quem publica: os avisos das regras e da IA, e o estado da revisão. */

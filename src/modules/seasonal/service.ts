@@ -15,7 +15,7 @@ import { loadPurchases } from "@/modules/retention/service";
 import { toSlug } from "@/modules/site/form";
 import { computedDate } from "./dates";
 import { missingTable } from "./due";
-import { withdrawLinked, type AdPauser, type Withdrawal } from "./links";
+import { forgetLandingWithdrawal, withdrawLinked, type AdPauser, type Withdrawal } from "./links";
 import { stepDue, windowsFor, type Windows } from "./rules";
 
 export const UNAVAILABLE = "Aplique a migração 0037 para usar campanhas sazonais.";
@@ -164,6 +164,7 @@ export async function createPlan(db: SupabaseClient, ws: string, eventId: string
   if (old) {
     must(await db.from("seasonal_plans").update({ ...values, revision: old.revision + 1 }).eq("workspace_id", ws).eq("id", old.id));
     must(await db.from("seasonal_steps").delete().eq("workspace_id", ws).eq("plan_id", old.id));
+    await forgetLandingWithdrawal(db, ws, old.id);
   } else {
     const inserted = await db.from("seasonal_plans").insert({ workspace_id: ws, calendar_event_id: eventId, ...values }).select("id").single();
     if (inserted.error?.code === "23505") return createPlan(db, ws, eventId, o);

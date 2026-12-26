@@ -183,7 +183,7 @@ describe("Drive", () => {
     await sync();
     expect(drive.calls.filter((c) => c.includes("/d1/export"))).toHaveLength(1);
     expect(await data()).toMatchObject({
-      d1: { text: "Briefing v1", textStatus: "indexed" }, p1: { textStatus: "unsupported" },
+      d1: { text: "Briefing v1", textStatus: "indexed" }, p1: { textStatus: "unreadable" },
       big: { textStatus: "too_big" }, bad: { textStatus: "error" },
     });
     version = "2";

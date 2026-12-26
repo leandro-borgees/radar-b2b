@@ -5,13 +5,15 @@ import { Badge, buttonCls, Card, Empty, Field, ghostCls, inputCls } from "@/comp
 import { brl, date, today } from "@/lib/format";
 import { COMMERCIAL, ROLE_LABEL, type Role } from "@/lib/roles";
 import { adminClient } from "@/lib/supabase/admin";
+import { sha256 } from "@/lib/crypto";
+import { CHANNEL_NAME, type Channel } from "@/modules/cadence/eligibility";
 import { memoryForOpportunities } from "@/modules/companies/memory-context";
 import { loadBriefing } from "@/modules/director/briefing";
 import { parseBriefing } from "@/modules/director/config";
 import { canApprove, canAssign, outcomes, STATUS_LABEL, type Action } from "@/modules/director/decisions";
 import type { Reason } from "@/modules/director/score";
 import { missingTable } from "@/modules/reports/sales";
-import { closeMonthNow, decidePlanItem, generateNow, reviewNow, saveBriefingConfig } from "./briefing-actions";
+import { closeMonthNow, decidePlanItem, generateNow, reviewNow, saveBriefingConfig, saveItemDraft } from "./briefing-actions";
 
 type Item = { key: string; skill_task_id: string | null; id: string; day: string; title: string; href: string; score: number; reasons: Reason[]; next_action: string; dependency: string | null;
   status: string; note: string | null; opportunity_id: string | null; agent_task_id: string | null; crm_task_id: string | null };
@@ -54,10 +56,11 @@ export async function BriefingCard({ db, workspaceId, channels, timeZone }:
   const taskIds = items.flatMap((i) => (i.status === "taken_over" && i.crm_task_id) || []);
   const assigned = new Map(taskIds.length ? ((await db.from("tasks").select("id,assignee_id").eq("workspace_id", workspaceId).in("id", taskIds)).data ?? [])
     .map((t) => [t.id as string, t.assignee_id as string | null] as const) : []);
-  // Rascunho de mensagem pendente da oportunidade: editado onde sempre foi, em Cadências.
+  // Rascunhos pendentes das oportunidades do plano: os mesmos de Cadências, editáveis aqui.
   const oppIds = items.flatMap((i) => i.opportunity_id ?? []);
-  const drafts = new Set(oppIds.length ? ((await db.from("outreach_messages").select("opportunity_id").eq("workspace_id", workspaceId)
-    .eq("status", "draft").in("opportunity_id", oppIds)).data ?? []).map((m) => m.opportunity_id as string) : []);
+  const drafts = (oppIds.length ? (await db.from("outreach_messages").select("id,opportunity_id,channel,subject,body").eq("workspace_id", workspaceId)
+    .eq("status", "draft").in("opportunity_id", oppIds).order("created_at")).data ?? [] : []) as
+    { id: string; opportunity_id: string; channel: string; subject: string | null; body: string }[];
   const review = weekly?.content.review;
 
   return (
@@ -89,7 +92,19 @@ export async function BriefingCard({ db, workspaceId, channels, timeZone }:
                       <summary className="cursor-pointer text-stone-600">{i.score} pontos: por quê e decidir</summary>
                       <ul className="list-disc pl-5">{i.reasons.map((r) => <li key={r.reason}>+{r.points} {r.factor}: {r.reason}</li>)}</ul>
                       {i.note && <p>Observação: {i.note}</p>}
-                      {drafts.has(i.opportunity_id ?? "") && <p><Link className="underline" href={`/cadencias?opp=${i.opportunity_id}`}>Editar rascunho da mensagem</Link></p>}
+                      {drafts.filter((m) => m.opportunity_id === i.opportunity_id).map((m) => (
+                        <form key={m.id} action={saveItemDraft} className="mt-2 space-y-2">
+                          <input type="hidden" name="message" value={m.id} />
+                          <input type="hidden" name="shown" value={sha256(m.body)} />
+                          <textarea className={inputCls} name="body" rows={4} maxLength={4000} defaultValue={m.body} required
+                            aria-label={`Rascunho de ${CHANNEL_NAME[m.channel as Channel]}${m.subject ? `: ${m.subject}` : ""}`} />
+                          <div className="flex flex-wrap items-center gap-2">
+                            <button className={ghostCls}>Salvar rascunho ({CHANNEL_NAME[m.channel as Channel]})</button>
+                            <span className="text-stone-600">Salvar não aprova nem envia.</span>
+                            <Link className="underline" href={`/cadencias?opp=${i.opportunity_id}`}>Contato e envio</Link>
+                          </div>
+                        </form>
+                      ))}
                       <MemoryContext memory={memory.get(i.opportunity_id ?? "")} />
                       {i.skill_task_id && <p><Link className="underline" href={`/agentes/${i.skill_task_id}`}>Ver a sugestão da Skill</Link></p>}
                       <form action={decidePlanItem} className="mt-2 flex flex-wrap gap-2">

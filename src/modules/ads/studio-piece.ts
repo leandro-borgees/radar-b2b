@@ -1,11 +1,12 @@
 /**
- * Peça aprovada no estúdio usada no anúncio (só texto; imagem não). O texto é copiado sem cortes para o
- * spec junto com a identidade e o hash da peça; na publicação a peça é relida e tem de ser a mesma.
+ * Peça aprovada no estúdio usada no anúncio. O texto é copiado sem cortes para o spec junto com a
+ * identidade e o hash da peça; a imagem entra pela identidade e o hash dos bytes. Na publicação ambos
+ * são relidos e têm de ser os mesmos.
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { sha256 } from "@/lib/crypto";
 import { loadAsset, recheckAsset, type AssetRow } from "@/modules/studio/service";
-import { googleSpecSchema, instagramSpecSchema, type Channel, type StudioRef } from "./spec";
+import { googleSpecSchema, instagramSpecSchema, type Channel, type StudioImage, type StudioRef } from "./spec";
 
 export const PIECE_KINDS = ["ad_text", "post", "banner"];
 const APPROVED = ["approved", "exported"];
@@ -57,8 +58,49 @@ export function keepPiece<T extends object>(previous: unknown, next: T): { spec:
     ? { spec: { ...next, studio }, dropped: false } : { spec: next, dropped: true };
 }
 
+/** Imagem aprovada do estúdio (ilustração por IA inclusive; mockup leva arte de cliente e fica de fora). */
+export const usableImage = (a: AssetRow | null): a is AssetRow & { storage_path: string } =>
+  !!a && a.kind === "image" && APPROVED.includes(a.status) && !!a.storage_path;
+
+export type Download = (path: string) => Promise<Uint8Array>;
+export const storageDownload = (admin: SupabaseClient): Download => async (path) => {
+  const { data, error } = await admin.storage.from("private-files").download(path);
+  if (error || !data) throw new Error(`Imagem não encontrada no armazenamento${error ? `: ${error.message}` : "."}`);
+  return new Uint8Array(await data.arrayBuffer());
+};
+
+/** A imagem escolhida substitui o hash ou a URL digitados. Só campanha do Instagram (Meta) aceita. */
+export function attachImage(spec: unknown, a: AssetRow, bytes: Uint8Array) {
+  const s = instagramSpecSchema.parse(spec);
+  return { ...s, imageHash: "", imageUrl: "", studioImage: { assetId: a.id, version: a.version, sha256: sha256(bytes) } };
+}
+
+/** O formulário não carrega a referência: ela continua, a menos que se digite outra imagem. */
+export function keepImage<T extends object>(previous: unknown, next: T): { spec: T; dropped: boolean } {
+  const studioImage = (previous as { studioImage?: StudioImage } | null)?.studioImage;
+  if (!studioImage) return { spec: next, dropped: false };
+  const typed = next as { imageHash?: string; imageUrl?: string };
+  return typed.imageHash || typed.imageUrl ? { spec: next, dropped: true } : { spec: { ...next, studioImage }, dropped: false };
+}
+
+/** Os bytes que vão para a plataforma: a imagem segue aprovada e é exatamente a que o hash cobre. */
+export async function imageBytes(db: SupabaseClient, ws: string, ref: StudioImage, download: Download): Promise<Uint8Array> {
+  const a = await loadAsset(db, ws, ref.assetId);
+  if (!usableImage(a)) throw new Error(IMAGE_REVOKED);
+  const bytes = await download(a.storage_path);
+  if (sha256(bytes) !== ref.sha256) throw new Error("O arquivo da imagem difere do que foi aprovado. Anexe de novo.");
+  return bytes;
+}
+const IMAGE_REVOKED = "A imagem do estúdio usada no anúncio não está mais aprovada.";
+
 /** Na publicação: a peça ainda existe, segue aprovada, é a mesma e o cadastro não mudou. */
 export async function pieceBlockers(db: SupabaseClient, ws: string, spec: unknown): Promise<string[]> {
+  const image = (spec as { studioImage?: StudioImage } | null)?.studioImage;
+  const revoked = image && !usableImage(await loadAsset(db, ws, image.assetId)) ? [IMAGE_REVOKED] : [];
+  return [...revoked, ...await textBlockers(db, ws, spec)];
+}
+
+async function textBlockers(db: SupabaseClient, ws: string, spec: unknown): Promise<string[]> {
   const studio = (spec as { studio?: StudioRef } | null)?.studio;
   if (!studio) return [];
   const a = await loadAsset(db, ws, studio.assetId);

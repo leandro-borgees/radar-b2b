@@ -3,6 +3,7 @@
  * os passos viram tarefas e rascunhos. Aceita cliente do usuário (RLS) ou admin.
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { sha256 } from "@/lib/crypto";
 import { fetchAll } from "@/modules/reports/fetch";
 import { renderApproach } from "@/modules/crm/approach";
 import { loadContext, must, purposeOf, type Context } from "./context";
@@ -356,6 +357,23 @@ export async function markDone(db: SupabaseClient, ws: string, messageId: string
   }
   await registerContact(db, ws, m.opportunity_id, `Contato feito manualmente (${m.channel})${result ? `: ${result.slice(0, 500)}` : ""}`, now);
   return { ok: true, id: m.id };
+}
+
+/**
+ * Gravação única do texto de um rascunho (Cadências e diretor). Salvar não aprova nem envia: o fiscal
+ * confere o texto novo na saída, e uma liberação anterior vale só para o texto antigo.
+ * `shownHash`: sha256 do texto que a pessoa abriu; se outra pessoa mudou nesse meio tempo, recusa.
+ */
+export async function saveDraft(db: SupabaseClient, ws: string, messageId: string, body: string, shownHash?: string): Promise<Outcome> {
+  const text = body.trim().slice(0, 4000);
+  if (!text) return { ok: false, reason: "Ação inválida ou texto vazio." };
+  const current = must(await db.from("outreach_messages").select("body").eq("workspace_id", ws).eq("id", messageId)
+    .eq("status", "draft").maybeSingle()) as { body: string } | null;
+  if (!current) return { ok: false, reason: "Rascunho não encontrado ou já tratado." };
+  if (shownHash && sha256(current.body) !== shownHash) return { ok: false, reason: "O texto mudou desde que a tela foi aberta. Atualize e edite de novo." };
+  const saved = must(await db.from("outreach_messages").update({ body: text })
+    .eq("workspace_id", ws).eq("id", messageId).eq("status", "draft").select("id")) as unknown[];
+  return saved.length ? { ok: true, id: messageId } : { ok: false, reason: "Não foi possível salvar." };
 }
 
 /** Descarta o rascunho e conclui a tarefa do passo, para a cadência não travar. */

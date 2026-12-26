@@ -2,9 +2,9 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { flag } from "@/lib/env";
 import { getConnection, googleAuth, metaToken } from "./connections";
 import { providerAdapter, type AdAdapter } from "./adapter";
-import { postCheck, preflightAd, reportDivergence, type PostCheck } from "./check";
+import { expectedContent, postCheck, preflightAd, reportDivergence, type PostCheck } from "./check";
 import { publishBlockers, type CampaignRow } from "./gate";
-import { pieceBlockers } from "./studio-piece";
+import { imageBytes, pieceBlockers, storageDownload, type Download } from "./studio-piece";
 import { qualitySummary, type Reviewer } from "@/modules/quality/preflight";
 import { guardedFetch } from "@/modules/maintenance/emergency";
 import { campaignOperations, mutate } from "./google";
@@ -16,7 +16,7 @@ import { googleSpecSchema, instagramSpecSchema, specHash, validateCampaign } fro
  * autor); `admin` faz o que o gatilho reserva ao servidor. Cria sempre pausado.
  */
 export async function publishCampaign(db: SupabaseClient, admin: SupabaseClient, workspaceId: string, id: string,
-  opts: { review?: Reviewer; adapter?: AdAdapter } = {}):
+  opts: { review?: Reviewer; adapter?: AdAdapter; download?: Download } = {}):
   Promise<{ ok: boolean; message: string }> {
   const { data, error } = await db.from("campaigns").select("*").eq("workspace_id", workspaceId).eq("id", id).single();
   if (error) throw new Error(error.message);
@@ -32,6 +32,15 @@ export async function publishCampaign(db: SupabaseClient, admin: SupabaseClient,
     approverIsOwner: approver?.role === "owner",
   });
   blockers.push(...await pieceBlockers(admin, workspaceId, c.spec));
+  const studioImage = c.channel === "instagram" ? instagramSpecSchema.safeParse(c.spec).data?.studioImage : undefined;
+  let image: Uint8Array | undefined;
+  if (studioImage && !blockers.length) {
+    try {
+      image = await imageBytes(admin, workspaceId, studioImage, opts.download ?? storageDownload(admin));
+    } catch (e) {
+      blockers.push(e instanceof Error ? e.message : String(e));
+    }
+  }
   // A IA só é chamada quando nada mais impede a publicação.
   let notes = "";
   if (!validateCampaign(c).length) {
@@ -80,7 +89,7 @@ export async function publishCampaign(db: SupabaseClient, admin: SupabaseClient,
       partial = await publishInstagram(remote, token, {
         accountId: conn.external_account_id, pageId: conn.config.pageId ?? "",
         instagramUserId: conn.config.instagramUserId ?? "", name: c.name,
-        dailyBudgetCents: Number(c.daily_budget_cents), spec: instagramSpecSchema.parse(c.spec),
+        dailyBudgetCents: Number(c.daily_budget_cents), spec: instagramSpecSchema.parse(c.spec), image,
       }, partial, async (p) => { partial = { ...p }; await save({ effective_config: { partial } }); });
       externalId = partial.campaignId!;
       effective = { partial };
@@ -91,15 +100,17 @@ export async function publishCampaign(db: SupabaseClient, admin: SupabaseClient,
     let check: PostCheck | null = null;
     try {
       check = await postCheck(opts.adapter ?? providerAdapter(admin, workspaceId), { connectionId: conn.id, externalId },
-        { status: "paused", dailyBudgetCents: Number(c.daily_budget_cents) });
+        { status: "paused", dailyBudgetCents: Number(c.daily_budget_cents),
+          content: expectedContent(c.channel, c.spec, partial.imageHash) });
       await save({ effective_config: { ...effective, postCheck: check } });
       await log({ type: "post_check", ...check });
       await reportDivergence(admin, workspaceId, id, check);
     } catch (e) {
       console.error("conferência pós-envio", e instanceof Error ? e.message : e);
     }
-    const remoteNote = check?.status === "conferido" ? "Situação e verba conferidas na plataforma."
-      : check?.status === "divergente" ? `DIVERGENTE na plataforma: ${check.detail}.` : "Estado na plataforma: não conferido.";
+    const remoteNote = check?.status === "conferido" ? `Na plataforma: ${check.detail}`
+      : check?.status === "divergente" ? `DIVERGENTE na plataforma: ${check.detail}.`
+      : check?.partial ? `Não conferido: ${check.detail}` : "Estado na plataforma: não conferido.";
     return { ok: true, message: `Campanha criada PAUSADA. Revise e ative no gerenciador da plataforma. ${remoteNote} ${notes}`.trim() };
   } catch (e) {
     const message = (e instanceof Error ? e.message : String(e)).slice(0, 500);

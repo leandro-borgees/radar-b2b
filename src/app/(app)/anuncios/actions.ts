@@ -10,8 +10,8 @@ import { checkConnection, getConnection } from "@/modules/ads/connections";
 import { initialSpec, specFromForm } from "@/modules/ads/form";
 import type { CampaignRow } from "@/modules/ads/gate";
 import { providerAdapter } from "@/modules/ads/adapter";
-import { postCheck, preflightAd, reportDivergence } from "@/modules/ads/check";
-import { applyPiece, keepPiece } from "@/modules/ads/studio-piece";
+import { expectedContent, mergeCheck, postCheck, preflightAd, reportDivergence, type PostCheck } from "@/modules/ads/check";
+import { applyPiece, attachImage, keepImage, keepPiece, storageDownload, usableImage } from "@/modules/ads/studio-piece";
 import { contentReview } from "@/modules/quality/reviewer";
 import { qualitySummary } from "@/modules/quality/preflight";
 import { loadAsset } from "@/modules/studio/service";
@@ -77,7 +77,8 @@ export async function saveCampaign(f: FormData) {
     spec: specFromForm(c.channel, f),
   };
   const piece = keepPiece(c.spec, next.spec);
-  next.spec = piece.spec;
+  const image = keepImage(c.spec, piece.spec);
+  next.spec = image.spec;
   const hash = specHash(next);
   const changed = hash !== specHash(c);
   const { data, error } = await ctx.supabase.from("campaigns")
@@ -91,7 +92,7 @@ export async function saveCampaign(f: FormData) {
       after: { name, daily_budget_cents: budget, spec: next.spec },
     });
   }
-  done(back, changed ? `Rascunho salvo. A aprovação anterior deixou de valer.${piece.dropped ? " O texto da peça do estúdio foi alterado: o vínculo com ela foi removido." : ""}` : "Nada mudou.");
+  done(back, changed ? `Rascunho salvo. A aprovação anterior deixou de valer.${piece.dropped ? " O texto da peça do estúdio foi alterado: o vínculo com ela foi removido." : ""}${image.dropped ? " Outra imagem foi informada: a imagem do estúdio foi removida." : ""}` : "Nada mudou.");
 }
 
 export async function approveBudget(f: FormData) {
@@ -157,6 +158,40 @@ export async function usePiece(f: FormData) {
   done(back, "Peça aplicada ao rascunho. A aprovação anterior deixou de valer.");
 }
 
+/** Anexa a imagem aprovada do estúdio ao rascunho do Instagram; volta a exigir aprovação de verba. */
+export async function useImage(f: FormData) {
+  const ctx = await requireContext(EDITORS);
+  const c = await load(ctx, field(f, "id"));
+  const back = `/anuncios/${c.id}`;
+  if (c.external_id || c.status === "publishing") fail(back, "Status não permite alterar o conteúdo.");
+  if (c.channel !== "instagram") fail(back, "Este tipo de anúncio não aceita imagem.");
+  const asset = await loadAsset(ctx.supabase, ctx.workspace.id, field(f, "image"));
+  if (!usableImage(asset)) fail(back, "Só imagem aprovada no estúdio entra no anúncio.");
+  if (asset!.is_simulation && f.get("ilustracao") !== "on") fail(back, "Confirme que é uma ilustração, não foto do produto.");
+  let bytes: Uint8Array | null = null;
+  try {
+    bytes = await storageDownload(adminClient())(asset!.storage_path!);
+  } catch (e) {
+    console.error(e);
+  }
+  if (!bytes) fail(back, "Não foi possível ler o arquivo da imagem.");
+  const spec = attachImage(c.spec, asset!, bytes!);
+  // A tela mostrou esta imagem sobre este rascunho; se algo mudou, mostra de novo.
+  if (field(f, "hash") !== specHash(c) || field(f, "sha") !== spec.studioImage.sha256) {
+    fail(back, "O conteúdo mudou desde a prévia. Escolha a imagem de novo.");
+  }
+  const hash = specHash({ ...c, spec });
+  const { data, error } = await ctx.supabase.from("campaigns").update({ spec, spec_hash: hash, status: "draft", last_error: null })
+    .eq("workspace_id", ctx.workspace.id).eq("id", c.id).is("external_id", null).select("id");
+  if (error || !data?.length) fail(back, error?.message ?? "Não foi possível salvar.");
+  await log(ctx, c.id, {
+    type: "edited", spec_hash: hash, image: asset!.id,
+    before: { name: c.name, daily_budget_cents: c.daily_budget_cents, spec: c.spec },
+    after: { name: c.name, daily_budget_cents: c.daily_budget_cents, spec },
+  });
+  done(back, "Imagem aplicada ao rascunho. A aprovação anterior deixou de valer.");
+}
+
 /** Fiscal sob demanda, antes de aprovar a verba. */
 export async function reviewContent(f: FormData) {
   const ctx = await requireContext(EDITORS);
@@ -174,7 +209,7 @@ export async function reviewContent(f: FormData) {
   done(back, message);
 }
 
-/** Refaz a conferência da campanha já criada: compara a verba e informa a situação. */
+/** Refaz a conferência da campanha já criada: compara verba e texto e informa a situação. */
 export async function recheckRemote(f: FormData) {
   const ctx = await requireContext(EDITORS);
   const c = await load(ctx, field(f, "id"));
@@ -183,10 +218,13 @@ export async function recheckRemote(f: FormData) {
   if (!flag("ALLOW_LIVE_ADS")) fail(back, "Não conferido: acesso à plataforma desligado (ALLOW_LIVE_ADS).");
   const admin = adminClient();
   const check = await postCheck(providerAdapter(admin, ctx.workspace.id),
-    { connectionId: c.connection_id!, externalId: c.external_id! }, { status: null, dailyBudgetCents: Number(c.daily_budget_cents) });
-  // Sem leitura não se apaga uma divergência anterior.
-  if (check.status !== "nao_conferido") {
-    const saved = await admin.from("campaigns").update({ effective_config: { ...c.effective_config, postCheck: check } })
+    { connectionId: c.connection_id!, externalId: c.external_id! }, {
+      status: null, dailyBudgetCents: Number(c.daily_budget_cents),
+      content: expectedContent(c.channel, c.spec, (c.effective_config as { partial?: { imageHash?: string } } | null)?.partial?.imageHash),
+    });
+  const keep = mergeCheck((c.effective_config as { postCheck?: PostCheck } | null)?.postCheck, check);
+  if (keep) {
+    const saved = await admin.from("campaigns").update({ effective_config: { ...c.effective_config, postCheck: keep } })
       .eq("workspace_id", ctx.workspace.id).eq("id", c.id);
     if (saved.error) fail(back, saved.error.message);
   }

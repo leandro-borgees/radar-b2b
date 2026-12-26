@@ -10,7 +10,8 @@ import { today } from "@/lib/format";
 import { release, reserve, reserveSlot } from "@/lib/reserve";
 import { fetchAll } from "@/modules/reports/fetch";
 import { emergencyReason } from "@/modules/maintenance/emergency";
-import { preflight } from "@/modules/quality/preflight";
+import { preflight, type Reviewer } from "@/modules/quality/preflight";
+import { messageReview } from "@/modules/quality/semantic";
 import { stopSequences } from "@/modules/whatsapp/sequences";
 import { suppress } from "@/modules/contacts/suppression";
 import { zonedToIso, isoToZoned } from "@/modules/crm/util";
@@ -88,7 +89,7 @@ export function withinHours(s: EmailSettings, calendar: Calendar, timeZone: stri
 export type SendOutcome = { status: "sent" | "simulated" | "blocked" | "deferred" | "failed" | "uncertain"; reason?: string };
 
 export async function sendDraft(db: SupabaseClient, ws: string, messageId: string,
-  o: { provider?: EmailProvider | null; now?: Date; auto?: boolean } = {}): Promise<SendOutcome> {
+  o: { provider?: EmailProvider | null; now?: Date; auto?: boolean; review?: Reviewer } = {}): Promise<SendOutcome> {
   const no = (reason: string): SendOutcome => ({ status: "blocked", reason });
   const later = (reason: string): SendOutcome => ({ status: "deferred", reason });
   const now = o.now ?? new Date();
@@ -112,21 +113,24 @@ export async function sendDraft(db: SupabaseClient, ws: string, messageId: strin
   if (check.block !== null) return no(check.block);
   const { contact, purpose } = check;
   const to = contact.email!.trim().toLowerCase();
-  const quality = await preflight(db, ws, {
-    channel: "email", origin: o.auto ? "automated" : "human", subjectId: m.id, to, text: `${m.subject ?? ""}\n${m.body}`.trim(),
-    opportunityId: m.opportunity_id, contactId: contact.id, repeatText: m.body, idempotencyKey: m.idempotency_key, now,
-  });
-  if (!quality.allowed) return no(quality.reason);
-
-  if (!withinHours(s, calendar, workspace.timezone, now)) return later("Fora do horário de envio.");
+  // Contas de adiamento antes do fiscal: a IA (paga) só revê o que de fato está para sair.
   const dayStart = zonedToIso(`${today(workspace.timezone, now)}T00:00`, workspace.timezone)!;
   // Contagem do histórico primeiro; quem garante o teto sob concorrência é a reserva logo antes do envio.
   const recent = must(await db.from("outreach_messages").select("context,occurred_at").eq("workspace_id", ws).eq("channel", "email")
     .gte("occurred_at", new Date(Math.min(Date.parse(dayStart), now.getTime() - 86_400_000)).toISOString())
     .in("status", ["sent", "replied", "bounced", "failed"]).limit(1000)) as { context: { to?: string }; occurred_at: string }[];
   const provided = recent.filter((r) => r.context?.to);
-  if (provided.filter((r) => Date.parse(r.occurred_at) >= Date.parse(dayStart)).length >= s.dailyLimit) return later("Limite diário atingido.");
-  if (provided.some((r) => r.context.to === to && now.getTime() - Date.parse(r.occurred_at) < 86_400_000)) return later("Este endereço já recebeu um e-mail nas últimas 24 horas.");
+  const wait = !withinHours(s, calendar, workspace.timezone, now) ? "Fora do horário de envio."
+    : provided.filter((r) => Date.parse(r.occurred_at) >= Date.parse(dayStart)).length >= s.dailyLimit ? "Limite diário atingido."
+    : provided.some((r) => r.context.to === to && now.getTime() - Date.parse(r.occurred_at) < 86_400_000)
+      ? "Este endereço já recebeu um e-mail nas últimas 24 horas." : null;
+  const quality = await preflight(db, ws, {
+    channel: "email", origin: o.auto ? "automated" : "human", subjectId: m.id, to, text: `${m.subject ?? ""}\n${m.body}`.trim(),
+    opportunityId: m.opportunity_id, contactId: contact.id, repeatText: m.body, idempotencyKey: m.idempotency_key, now,
+    review: provider && !wait ? o.review ?? messageReview(ws) : undefined,
+  });
+  if (!quality.allowed) return no(quality.reason);
+  if (wait) return later(wait);
 
   if (!provider) {
     // Continua rascunho: simulação não consome a mensagem nem conta como envio.
@@ -147,10 +151,17 @@ export async function sendDraft(db: SupabaseClient, ws: string, messageId: strin
   // Reserva antes de chamar: se o processo cair no meio, fica "incerto" e nunca é reenviado sozinho.
   const context = { ...m.context, to, purpose, provider: provider.name, delivery: "uncertain" };
   const claimed = must(await db.from("outreach_messages").update({ status: "failed", occurred_at: now.toISOString(), result: "Enviando", context })
-    .eq("workspace_id", ws).eq("id", m.id).eq("status", "draft").select("id")) as unknown[];
+    .eq("workspace_id", ws).eq("id", m.id).eq("status", "draft").select("subject,body")) as { subject: string | null; body: string }[];
   if (!claimed.length) {
     await free();
     return no("Rascunho já tratado.");
+  }
+  // Editado depois da conferência: o texto lido não é mais o do rascunho, e nada sai.
+  if (claimed[0].body !== m.body || claimed[0].subject !== m.subject) {
+    must(await db.from("outreach_messages").update({ status: "draft", occurred_at: null, result: null, context: m.context })
+      .eq("workspace_id", ws).eq("id", m.id).eq("status", "failed"));
+    await free();
+    return later("O texto do rascunho mudou durante o envio.");
   }
 
   // Última conferência, logo antes da chamada: devolve o rascunho intacto e libera as vagas.

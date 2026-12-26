@@ -3,15 +3,17 @@ import { Badge, buttonCls, Card, Empty, Field, Flash, ghostCls, inputCls, PageHe
 import { requireContext } from "@/lib/auth";
 import { loadFacts } from "@/modules/learning/data";
 import { DIMENSIONS, group, MIN_SAMPLE } from "@/modules/learning/stats";
+import { areaBottlenecks } from "@/modules/reports/bottlenecks";
 import { goalStatus } from "@/modules/reports/goal";
 import { GoalCard } from "./goal-card";
 import { label, money, pct, query } from "./view";
 
 export default async function Page({ searchParams }: { searchParams: Promise<{ dim?: string; de?: string; ate?: string; ok?: string; erro?: string }> }) {
   const params = await searchParams;
-  const { supabase, workspace, user } = await requireContext(["owner", "commercial_manager"]);
+  const { supabase, workspace, user, role } = await requireContext(["owner", "commercial_manager"]);
   const q = query(params, workspace.timezone);
   const goal = await goalStatus(supabase, workspace.id);
+  const areas = await areaBottlenecks(supabase, workspace.id, role, workspace.timezone);
   const facts = await loadFacts(supabase, workspace.id, { from: q.from, to: q.to, timezone: workspace.timezone });
   const result = group(facts, (f) => f[q.dimension]);
   const ai = group(facts, (f) => (f.aiAssisted ? "Com IA registrada" : "Sem IA registrada"));
@@ -44,7 +46,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ d
         </nav>
       </PageHeader>
       <Flash params={params} />
-      <div className="mb-4"><GoalCard goal={goal} /></div>
+      <div className="mb-4"><GoalCard goal={goal} areas={areas} /></div>
       <form className="mb-4 flex flex-wrap items-end gap-2">
         <Field label="Agrupar por">
           <select name="dim" defaultValue={q.dimension} className={inputCls}>

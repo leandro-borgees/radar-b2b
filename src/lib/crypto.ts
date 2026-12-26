@@ -2,7 +2,7 @@ import { createCipheriv, createDecipheriv, createHash, randomBytes } from "node:
 import { env } from "@/lib/env";
 
 const key = () => Buffer.from(env("APP_ENCRYPTION_KEY"), "base64");
-export const sha256 = (v: string) => createHash("sha256").update(v).digest("hex");
+export const sha256 = (v: string | Uint8Array) => createHash("sha256").update(v).digest("hex");
 export const newToken = () => randomBytes(24).toString("base64url");
 
 export function encrypt(plain: string) {

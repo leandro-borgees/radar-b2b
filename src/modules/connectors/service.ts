@@ -9,7 +9,10 @@ import { saveSecret, type Secret } from "@/modules/ads/connections";
 import { fetchAll } from "@/modules/reports/fetch";
 import { missingColumn } from "@/modules/meetings/confirmed";
 import type { Fetch } from "@/modules/ads/http";
-import { cleanText, isGoogleDoc, isTextDocument, isUnsupportedDocument, readMail, TEXT_LIMITS, type MailPart } from "./content";
+import {
+  cleanText, isGoogleDoc, isTextDocument, isUnsupportedDocument, readMail, TEXT_LIMITS, type Attachment, type MailPart, type TextStatus,
+} from "./content";
+import { documentKind, extractText, maxBytes, type Kind } from "./documents";
 import { CALENDAR, DRIVE, get, GMAIL, ProviderError, refresh, revokeToken, SERVICES, type Client, type Service } from "./google";
 
 export type Connector = {
@@ -25,7 +28,7 @@ export type Deps = { fetch: Fetch; client: Client; now?: Date };
 const PROVIDERS = Object.keys(SERVICES);
 const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 /** Limites por recurso e por execução: o que sobrar entra na próxima. */
-export const LIMITS = { gmailListed: 500, gmailPages: 2, gmailNew: 50, historyPages: 10, drivePages: 10, driveTexts: 20, documentBytes: 1024 * 1024, calendarPages: 10 };
+export const LIMITS = { gmailListed: 500, gmailPages: 2, gmailNew: 50, historyPages: 10, drivePages: 10, driveTexts: 20, mailFiles: 3, mailBackfill: 5, calendarPages: 10 };
 
 export const missingTable = (e: { code?: string } | null | undefined) => !!e && (e.code === "42P01" || e.code === "PGRST205");
 function ok<T>(r: { data: unknown; error: { message: string; code?: string } | null }) {
@@ -217,7 +220,7 @@ async function markRemoved(db: SupabaseClient, ws: string, ids: string[]) {
 }
 
 type Mail = { id: string; threadId: string; labelIds?: string[]; snippet?: string; internalDate?: string; payload?: MailPart };
-type KnownMessage = { id: string; external_id: string; resource_id: string; data: { body?: string }; erased_at: string | null; removed_at: string | null };
+type KnownMessage = { id: string; external_id: string; resource_id: string; data: { body?: string; attachments?: Attachment[] }; erased_at: string | null; removed_at: string | null };
 const DISCARDED = ["TRASH", "SPAM"];
 
 const knownMessages = (db: SupabaseClient, conn: Connector, ids: string[]) => selectIn<KnownMessage>(ids, (part) => db.from("connector_items")
@@ -225,12 +228,46 @@ const knownMessages = (db: SupabaseClient, conn: Connector, ids: string[]) => se
 /** Falta ler: nunca gravada, gravada antes de o corpo ser lido, ou removida que voltou. */
 const unread = (k: KnownMessage | undefined) => !k || (!k.erased_at && (k.data.body === undefined || !!k.removed_at));
 
+/** Anexo legível ainda sem texto (mensagem antiga) ou que falhou. */
+const filesPending = (k: KnownMessage) => !!k.data.attachments?.some((a) =>
+  documentKind(a.mimeType, a.name) && (!a.textStatus || a.textStatus === "pending" || a.textStatus === "error"));
+
+function textFields(bytes: Uint8Array, kind: Kind, max: number): { textStatus: TextStatus; text?: string; textTruncated?: boolean } {
+  const raw = extractText(bytes, kind);
+  const clean = raw === null ? null : cleanText(raw, max);
+  return clean?.text ? { textStatus: "indexed", text: clean.text, textTruncated: clean.truncated } : { textStatus: "unreadable" };
+}
+
+/** Texto dos anexos legíveis. Falha em um anexo não impede a mensagem. */
+async function readFiles(token: string, deps: Deps, messageId: string, attachments: Attachment[], files: NonNullable<MailPart["body"]>[]) {
+  let count = 0, budget = TEXT_LIMITS.messageAttachments;
+  for (const [i, a] of attachments.entries()) {
+    const kind = documentKind(a.mimeType, a.name);
+    if (!kind) { a.textStatus = "unsupported"; continue; }
+    if (a.size > maxBytes(kind)) { a.textStatus = "too_big"; continue; }
+    if (count >= LIMITS.mailFiles || budget <= 0) { a.textStatus = "over_limit"; continue; }
+    count++;
+    try {
+      const file = files[i];
+      const data = file.data ?? (file.attachmentId ? (await get<{ data?: string }>(deps.fetch, token,
+        `${GMAIL}/messages/${encodeURIComponent(messageId)}/attachments/${encodeURIComponent(file.attachmentId)}`)).data : undefined);
+      if (data === undefined) throw new Error("Anexo sem conteúdo.");
+      Object.assign(a, textFields(Buffer.from(data, "base64url"), kind, Math.min(TEXT_LIMITS.attachment, budget)));
+      budget -= a.text?.length ?? 0;
+    } catch (e) {
+      console.error("anexo", messageId, e instanceof Error ? e.message : e);
+      a.textStatus = "error";
+    }
+  }
+  return attachments;
+}
+
 /**
  * Lê uma mensagem e acerta o que está gravado: grava, move para outro rótulo selecionado ou marca como removida.
  * `labels` liga cada rótulo selecionado ao seu recurso.
  */
 async function applyMessage(db: SupabaseClient, conn: Connector, r: Resource, token: string, deps: Deps,
-  id: string, known: KnownMessage | undefined, labels: Map<string, string>) {
+  id: string, known: KnownMessage | undefined, labels: Map<string, string>, reread = false) {
   // Anonimizada: nem se busca de novo.
   if (known?.erased_at) return;
   let m: Mail | null = null;
@@ -245,11 +282,13 @@ async function applyMessage(db: SupabaseClient, conn: Connector, r: Resource, to
     if (known && !known.removed_at) await markRemoved(db, conn.workspace_id, [known.id]);
     return;
   }
-  if (unread(known)) {
+  if (unread(known) || reread) {
     const header = (name: string) => cleanText(m.payload?.headers?.find((h) => h.name.toLowerCase() === name)?.value ?? "", 500).text;
+    const { files, ...mail } = readMail(m.payload);
+    await readFiles(token, deps, id, mail.attachments, files);
     await store(db, conn, r, "message", [{
       external_id: id, version: id, title: header("subject"), occurred_at: iso(Number(m.internalDate) || undefined),
-      data: { threadId: m.threadId, from: header("from"), to: header("to"), snippet: cleanText(m.snippet ?? "", 300).text, ...readMail(m.payload) },
+      data: { threadId: m.threadId, from: header("from"), to: header("to"), snippet: cleanText(m.snippet ?? "", 300).text, ...mail },
       emails: addresses(`${header("from")} ${header("to")} ${header("cc")}`),
     }]);
   } else if (known && ![...labels].some(([label, resource]) => resource === known.resource_id && kept.includes(label))) {
@@ -298,8 +337,33 @@ async function gmailChanges(db: SupabaseClient, conn: Connector, r: Resource, to
 const saveCursor = async (db: SupabaseClient, conn: Connector, r: Resource, cursor: Resource["cursor"]) =>
   ok(await db.from("connector_resources").update({ cursor }).eq("workspace_id", conn.workspace_id).eq("id", r.id));
 
+/** Completa anexos de mensagens já gravadas, aos poucos (o histórico não volta a listá-las). */
+async function backfillFiles(db: SupabaseClient, conn: Connector, r: Resource, token: string, deps: Deps, labels: Map<string, string>) {
+  const pending: KnownMessage[] = [];
+  for (let from = 0; pending.length < LIMITS.mailBackfill; from += 500) {
+    const page = ok<KnownMessage[]>(await db.from("connector_items").select("id,external_id,resource_id,data,erased_at,removed_at")
+      .eq("workspace_id", conn.workspace_id).eq("resource_id", r.id).is("removed_at", null).is("erased_at", null)
+      .order("synced_at").order("id").range(from, from + 499));
+    pending.push(...page.filter(filesPending));
+    if (page.length < 500) break;
+  }
+  for (const k of pending.slice(0, LIMITS.mailBackfill)) {
+    // Uma mensagem antiga com problema não trava as demais.
+    try {
+      await applyMessage(db, conn, r, token, deps, k.external_id, k, labels, true);
+    } catch (e) {
+      console.error("anexos antigos", k.id, e instanceof Error ? e.message : e);
+    }
+  }
+}
+
 async function syncGmail(db: SupabaseClient, conn: Connector, r: Resource, token: string, deps: Deps, labels: Map<string, string>) {
-  if (r.cursor?.historyId && await gmailChanges(db, conn, r, token, deps, labels)) return;
+  if (!(r.cursor?.historyId && await gmailChanges(db, conn, r, token, deps, labels))) await readGmailLabel(db, conn, r, token, deps, labels);
+  await backfillFiles(db, conn, r, token, deps, labels);
+}
+
+/** Releitura completa do rótulo. */
+async function readGmailLabel(db: SupabaseClient, conn: Connector, r: Resource, token: string, deps: Deps, labels: Map<string, string>) {
   // O marcador é pego antes da listagem: o que mudar durante a leitura reaparece no histórico.
   const { historyId } = await get<{ historyId?: string }>(deps.fetch, token, `${GMAIL}/profile`);
   const listed: string[] = [];
@@ -337,12 +401,14 @@ async function downloadFile(deps: Deps, token: string, id: string, exportAs: str
   const url = exportAs ? `${file}/export?mimeType=${exportAs}` : `${file}?alt=media`;
   const res = await deps.fetch(url, { headers: { Authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(30_000) });
   if (!res.ok) throw new ProviderError(`O Drive respondeu ${res.status}.`, res.status);
+  // Recusa antes de carregar, quando o tamanho vem informado.
+  if (Number(res.headers.get("content-length") ?? 0) > max) throw new Error(`Arquivo acima de ${max / 1024 / 1024} MB.`);
   const bytes = new Uint8Array(await res.arrayBuffer());
   if (bytes.length > max) throw new Error(`Arquivo acima de ${max / 1024 / 1024} MB.`);
   return bytes;
 }
 
-type FileData = { mimeType: string; text?: string; textStatus?: "indexed" | "pending" | "too_big" | "unsupported" | "error"; [k: string]: unknown };
+type FileData = { mimeType: string; text?: string; textStatus?: TextStatus; [k: string]: unknown };
 
 /** Texto dos documentos selecionados. Só baixa o que mudou; o que falhar ou sobrar fica para a próxima. */
 async function indexTexts(db: SupabaseClient, conn: Connector, files: DriveFile[], token: string, deps: Deps): Promise<Found[]> {
@@ -357,16 +423,17 @@ async function indexTexts(db: SupabaseClient, conn: Connector, files: DriveFile[
     found.push(item);
     if (isUnsupportedDocument(file.mimeType)) item.data.textStatus = "unsupported";
     if (before?.erased_at || !isTextDocument(file.mimeType)) continue;
-    if (before && before.version === item.version && (before.data.textStatus === "indexed" || before.data.textStatus === "too_big")) {
+    if (before && before.version === item.version && ["indexed", "too_big", "unreadable"].includes(before.data.textStatus ?? "")) {
       const { text, textStatus, textHash, textTruncated } = before.data;
       Object.assign(item.data, { text, textStatus, textHash, textTruncated });
-    } else if (Number(file.size ?? 0) > LIMITS.documentBytes) {
+    } else if (Number(file.size ?? 0) > maxBytes(documentKind(file.mimeType) ?? "text")) {
       item.data.textStatus = "too_big";
     } else if (budget-- > 0) {
       try {
-        const bytes = await downloadFile(deps, token, file.id, isGoogleDoc(file.mimeType) ? "text/plain" : null, LIMITS.documentBytes);
-        const { text, truncated } = cleanText(new TextDecoder().decode(bytes), TEXT_LIMITS.document);
-        Object.assign(item.data, { text, textStatus: "indexed", textHash: sha256(text), textTruncated: truncated });
+        const kind = documentKind(file.mimeType) ?? "text";
+        const bytes = await downloadFile(deps, token, file.id, isGoogleDoc(file.mimeType) ? "text/plain" : null, maxBytes(kind));
+        const read = textFields(bytes, kind, TEXT_LIMITS.document);
+        Object.assign(item.data, read, read.text ? { textHash: sha256(read.text) } : {});
       } catch (e) {
         Object.assign(item.data, { textStatus: "error", textError: (e instanceof Error ? e.message : "Falha.").slice(0, 200) });
       }

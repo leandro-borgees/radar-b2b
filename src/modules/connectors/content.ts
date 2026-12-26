@@ -3,8 +3,9 @@
  * sem caracteres invisíveis e com tamanho limitado. Nunca é interpretado como instrução.
  */
 import { decodeEntities } from "@/modules/radar/text";
+import { documentKind } from "./documents";
 
-export const TEXT_LIMITS = { body: 20_000, document: 40_000, attachments: 20, parts: 100, depth: 10 };
+export const TEXT_LIMITS = { body: 20_000, document: 40_000, attachment: 20_000, messageAttachments: 40_000, attachments: 20, parts: 100, depth: 10 };
 
 /** Controles (inclusive NUL, que o banco recusa), marcas de direção e caracteres de largura zero. */
 const INVISIBLE = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F-\u009F\u00AD\u200B-\u200F\u202A-\u202E\u2060-\u2064\u2066-\u2069\uFEFF]|[\u{E0000}-\u{E007F}]/gu;
@@ -29,7 +30,8 @@ export type MailPart = {
   mimeType?: string; filename?: string; headers?: { name: string; value: string }[];
   body?: { size?: number; data?: string; attachmentId?: string }; parts?: MailPart[];
 };
-export type Attachment = { name: string; mimeType: string; size: number };
+export type Attachment = { name: string; mimeType: string; size: number; textStatus?: TextStatus; text?: string; textTruncated?: boolean };
+export type TextStatus = "indexed" | "pending" | "too_big" | "over_limit" | "unsupported" | "unreadable" | "error";
 
 function decode(part: MailPart) {
   const bytes = Buffer.from(part.body?.data ?? "", "base64url");
@@ -37,16 +39,21 @@ function decode(part: MailPart) {
   try { return new TextDecoder(charset ?? "utf-8").decode(bytes); } catch { return new TextDecoder().decode(bytes); }
 }
 
-/** Corpo (texto puro de preferência; senão o HTML sem marcação) e só os metadados dos anexos. */
+/**
+ * Corpo (texto puro de preferência; senão o HTML sem marcação) e os metadados dos anexos.
+ * `files` diz onde buscar cada anexo, na mesma ordem; não é gravado.
+ */
 export function readMail(payload: MailPart | undefined) {
   const plain: string[] = [], html: string[] = [];
   const attachments: Attachment[] = [];
+  const files: NonNullable<MailPart["body"]>[] = [];
   let seen = 0, omitted = false;
   const walk = (part: MailPart, depth: number) => {
     if (depth > TEXT_LIMITS.depth || ++seen > TEXT_LIMITS.parts) return;
     const mime = (part.mimeType ?? "").toLowerCase();
     if (part.filename) {
       if (attachments.length < TEXT_LIMITS.attachments) {
+        files.push(part.body ?? {});
         attachments.push({ name: cleanText(part.filename, 200).text, mimeType: cleanText(mime, 100).text, size: Number(part.body?.size) || 0 });
       }
       return;
@@ -61,12 +68,12 @@ export function readMail(payload: MailPart | undefined) {
   if (payload) walk(payload, 0);
   const raw = plain.join("\n").trim() ? plain.join("\n") : htmlToText(html.join("\n").slice(0, TEXT_LIMITS.body * 20));
   const body = cleanText(raw, TEXT_LIMITS.body);
-  return { body: body.text, bodyTruncated: body.truncated || omitted, attachments };
+  return { body: body.text, bodyTruncated: body.truncated || omitted, attachments, files };
 }
 
 const GOOGLE_DOC = "application/vnd.google-apps.document";
-export const isTextDocument = (mime: string) => [GOOGLE_DOC, "text/plain", "text/markdown", "text/x-markdown"].includes(mime);
+export const isTextDocument = (mime: string) => mime === GOOGLE_DOC || documentKind(mime) !== null;
 export const isGoogleDoc = (mime: string) => mime === GOOGLE_DOC;
 /** Formatos de documento que o Radar ainda não extrai. */
 export const isUnsupportedDocument = (mime: string) =>
-  mime === "application/pdf" || mime === "application/msword" || mime.includes("wordprocessingml") || mime.includes("opendocument.text");
+  mime === "application/msword" || (mime.includes("wordprocessingml") && !documentKind(mime)) || mime.includes("opendocument.text");

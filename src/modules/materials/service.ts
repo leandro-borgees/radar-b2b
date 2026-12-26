@@ -87,7 +87,9 @@ async function insertVersion(db: SupabaseClient, ws: string, row: {
 }
 
 export async function generate(db: SupabaseClient, ws: string, type: MaterialType,
-  o: { userId: string | null; siteBase: string; interest?: string | null; now?: Date; segment?: string; objective?: string; focus?: string }) {
+  o: { userId: string | null; siteBase: string; interest?: string | null; now?: Date; segment?: string; objective?: string; focus?: string;
+    /** Endereço próprio sem mudar título nem interesse (campanha sazonal). */
+    slugSuffix?: string }) {
   const segment = o.segment?.trim().slice(0, 60) ?? "", objective = o.objective?.trim().slice(0, 500) ?? "", focus = o.focus ?? "";
   if (focus && !segment) throw new Error("Informe o segmento para usar um recorte.");
   // Recorte sem efeito geraria uma "variação" igual ao material geral.
@@ -99,7 +101,7 @@ export async function generate(db: SupabaseClient, ws: string, type: MaterialTyp
   const content = segment ? { ...built, title: `${built.title} · ${segment}` } : built;
   // Segmento tem endereço próprio: publicar a variação não aposenta o material geral.
   if (segment && !toSlug(segment)) throw new Error("Informe o segmento com letras ou números.");
-  const slug = [toSlug(TYPES[type]), segment && toSlug(segment)].filter(Boolean).join("-").slice(0, 80);
+  const slug = [toSlug(TYPES[type]), segment && toSlug(segment), o.slugSuffix && toSlug(o.slugSuffix)].filter(Boolean).join("-").slice(0, 80);
   return insertVersion(db, ws, {
     type, slug, content, as_of: source.today, interest: segment || o.interest || null, created_by: o.userId,
     briefing: segment || objective ? { segment, objective, focus } : null,

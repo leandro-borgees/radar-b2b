@@ -4,6 +4,7 @@ import { z } from "zod";
 import { requireContext } from "@/lib/auth";
 import { done, fail } from "@/lib/flash";
 import { adminClient } from "@/lib/supabase/admin";
+import { saveDraft } from "@/modules/cadence/service";
 import { generateBriefing } from "@/modules/director/briefing";
 import { briefingSchema, validZone } from "@/modules/director/config";
 import { decideItem } from "@/modules/director/decisions";
@@ -51,6 +52,21 @@ export async function decidePlanItem(form: FormData) {
   if (!ok) return fail(PATH, "Não foi possível: o item mudou de situação. Atualize a página.");
   revalidatePath(PATH);
   done(PATH, "Decisão registrada.");
+}
+
+/** Edita na própria tela do item o mesmo rascunho de Cadências, com a mesma gravação. */
+export async function saveItemDraft(form: FormData) {
+  const { supabase, workspace } = await requireContext([...MANAGERS]);
+  const input = z.object({ message: z.uuid(), shown: z.string().length(64), body: z.string() }).safeParse(Object.fromEntries(form));
+  if (!input.success) return fail(PATH, "Pedido inválido.");
+  let problem = "Não foi possível salvar.";
+  try {
+    const r = await saveDraft(supabase, workspace.id, input.data.message, input.data.body, input.data.shown);
+    problem = r.ok ? "" : r.reason;
+  } catch (e) { console.error(e); }
+  if (problem) return fail(PATH, problem);
+  revalidatePath(PATH);
+  done(PATH, "Texto do rascunho salvo. Nada foi aprovado nem enviado.");
 }
 
 export async function saveBriefingConfig(form: FormData) {

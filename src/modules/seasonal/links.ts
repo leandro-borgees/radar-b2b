@@ -1,6 +1,7 @@
 /**
  * O que a campanha prepara (rascunhos para revisão) e o que precisa retirar quando é cancelada ou remarcada.
- * O Radar não publica em rede social nem tira publicação do ar: registra a retirada para uma pessoa fazer.
+ * No cancelamento, a página e os materiais do próprio sistema saem do ar sozinhos. Rede social não:
+ * o Radar registra a retirada para uma pessoa fazer.
  * Anúncio só consta como pausado depois de conferido por leitura na plataforma.
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
@@ -8,9 +9,10 @@ import { initialSpec } from "@/modules/ads/form";
 import { pauseCampaigns, type PauseOptions } from "@/modules/ads/emergency-pause";
 import { specHash } from "@/modules/ads/spec";
 import { stopEnrollments } from "@/modules/cadence/service";
-import { generate } from "@/modules/materials/service";
+import { generate, revoke } from "@/modules/materials/service";
 import { cancel as cancelPublication } from "@/modules/marketing/publications";
 import { unpublish } from "@/modules/site/landing";
+import { toSlug } from "@/modules/site/form";
 import { draftText } from "@/modules/studio/service";
 import { brl } from "@/lib/format";
 import { missingTable } from "./due";
@@ -25,12 +27,15 @@ export type LinkedPlan = {
   budget_cents: number | null; landing_slug: string | null;
 };
 export type Link = {
-  id: string; plan_id: string; kind: "campaign" | "brief" | "material" | "publication"; key: string; ref_id: string | null;
+  id: string; plan_id: string; kind: "campaign" | "brief" | "material" | "publication" | "landing"; key: string; ref_id: string | null;
   state: "linked" | "pause_pending" | "paused" | "pause_uncertain" | "pause_failed" | "unpublish_pending" | "unpublished";
   detail: string | null;
 };
+/** `ok: false` = não saiu do ar (ou não deu para saber): fica como pendência para uma pessoa. */
+export type Result = { ok: boolean; detail: string };
 export type Withdrawal = {
   scheduledCancelled: number; toRemove: number; cadences: number;
+  page: Result | null; materials: Result[];
   ads: { campaignId: string; name: string; state: Link["state"]; detail: string }[];
 };
 
@@ -58,13 +63,16 @@ const mark = async (db: SupabaseClient, ws: string, id: string, state: Link["sta
 /* ---------- Rascunhos ---------- */
 
 type Draft = "campaign" | "brief" | "material";
+/** Marca do plano no endereço do material: duas datas de mesmo nome e ano não se confundem. */
+const planTag = (planId: string) => planId.slice(0, 8);
 /**
  * Um rascunho por tipo e por plano. O vínculo é gravado antes: duas execuções não duplicam.
  * Devolve false se já havia um.
  */
 async function once(db: SupabaseClient, ws: string, planId: string, kind: Draft, links: Link[], create: () => Promise<string>) {
   const existing = links.find((l) => l.kind === kind && l.key === "draft");
-  if (existing?.ref_id) return false;
+  // Retirado num cancelamento e campanha reaberta: prepara de novo no mesmo vínculo.
+  if (existing?.ref_id && existing.state !== "unpublished") return false;
   let id = existing?.id;
   if (!id) {
     const claim = await db.from("seasonal_links").insert({ workspace_id: ws, plan_id: planId, kind, key: "draft" }).select("id").single();
@@ -73,7 +81,7 @@ async function once(db: SupabaseClient, ws: string, planId: string, kind: Draft,
   }
   try {
     const ref = await create();
-    must(await db.from("seasonal_links").update({ ref_id: ref }).eq("workspace_id", ws).eq("id", id));
+    must(await db.from("seasonal_links").update({ ref_id: ref, state: "linked", detail: null }).eq("workspace_id", ws).eq("id", id));
     return true;
   } catch (e) {
     must(await db.from("seasonal_links").delete().eq("workspace_id", ws).eq("id", id));
@@ -139,7 +147,8 @@ export async function prepareDrafts(db: SupabaseClient, ws: string, plan: Linked
 
   await attempt("Material", async () => {
     const made = await once(db, ws, plan.id, "material", (await loadLinks(db, ws, plan.id))!, () =>
-      generate(db, ws, "gift_guide", { userId: o.userId, siteBase: o.siteBase }));
+      // Endereço próprio: o cancelamento retira este material sem tocar no geral nem no de outra campanha.
+      generate(db, ws, "gift_guide", { userId: o.userId, siteBase: o.siteBase, slugSuffix: `${toSlug(title)!.slice(0, 40)}-${planTag(plan.id)}` }));
     return made ? "Material (guia de brindes) em rascunho." : null;
   });
   return notes;
@@ -250,28 +259,105 @@ export async function unpausedPlans(db: SupabaseClient, ws: string) {
   return new Set(rows.map((r) => r.plan_id));
 }
 
+/** Campanha reaberta: o registro da página retirada deixa de valer. */
+export async function forgetLandingWithdrawal(db: SupabaseClient, ws: string, planId: string) {
+  const r = await db.from("seasonal_links").delete().eq("workspace_id", ws).eq("plan_id", planId).eq("kind", "landing");
+  if (r.error && !missingTable(r.error)) must(r);
+}
+
+/** Planos com algo esperando retirada manual. */
+export async function pendingRemovals(db: SupabaseClient, ws: string) {
+  const rows = optional<{ plan_id: string }>(await db.from("seasonal_links").select("plan_id").eq("workspace_id", ws)
+    .eq("state", "unpublish_pending").limit(500));
+  return new Set(rows.map((r) => r.plan_id));
+}
+
 /** A pessoa informa que tirou a publicação do ar. */
 export async function confirmRemoved(db: SupabaseClient, ws: string, linkId: string, userId: string, now = new Date()) {
   must(await db.from("seasonal_links").update({ state: "unpublished", updated_by: userId, updated_at: now.toISOString() })
-    .eq("workspace_id", ws).eq("id", linkId).eq("kind", "publication").eq("state", "unpublish_pending"));
+    .eq("workspace_id", ws).eq("id", linkId).in("kind", ["publication", "material", "landing"]).eq("state", "unpublish_pending"));
 }
 
-/** Página sai do ar e o teste A/B é interrompido, com registro. */
-async function withdrawLanding(db: SupabaseClient, ws: string, slug: string | null) {
-  if (!slug) return;
+/** Registro do que aconteceu na retirada. Devolve false se o banco ainda não aceita o tipo (sem a 0051). */
+async function record(db: SupabaseClient, ws: string, planId: string, kind: "material" | "landing", key: string, refId: string, r: Result) {
+  const done = await db.from("seasonal_links").upsert({
+    workspace_id: ws, plan_id: planId, kind, key, ref_id: refId, state: r.ok ? "unpublished" : "unpublish_pending",
+    detail: r.detail, updated_at: new Date().toISOString(),
+  }, { onConflict: "workspace_id,plan_id,kind,key" });
+  if (!done.error) return true;
+  if (done.error.code === "23514" || missingTable(done.error)) return false;
+  must(done);
+  return false;
+}
+
+/** Página da campanha sai do ar e o teste A/B é interrompido. Página usada por outra campanha fica. */
+async function withdrawLanding(db: SupabaseClient, ws: string, plan: LinkedPlan, mode: "cancel" | "replan"): Promise<Result | null> {
+  const slug = plan.landing_slug;
+  if (!slug) return null;
   const page = must(await db.from("landing_pages").select("id,published").eq("workspace_id", ws).eq("slug", slug).maybeSingle()) as
     { id: string; published: boolean } | null;
-  if (!page) return;
+  if (!page) return null;
+  const others = must(await db.from("seasonal_plans").select("id").eq("workspace_id", ws).eq("landing_slug", slug)
+    .neq("status", "cancelled").neq("id", plan.id).limit(1)) as { id: string }[];
+  if (others.length) return { ok: true, detail: `Página /${slug} mantida: é usada por outra campanha.` };
   const running = optional<{ id: string }>(await db.from("landing_experiments").select("id")
     .eq("workspace_id", ws).eq("page_id", page.id).eq("status", "running"));
-  if (!page.published && !running.length) return;
+  if (!page.published && !running.length) return null;
+  let result: Result = { ok: true, detail: `Página /${slug} fora do ar.` }, failure: unknown = null;
   try {
-    await unpublish(db, ws, page.id);
+    try {
+      await unpublish(db, ws, page.id);
+    } catch (e) {
+      // Sem a migração 0038 não há versões nem teste: basta tirar do ar.
+      console.error("despublicação", page.id, message(e));
+      must(await db.from("landing_pages").update({ published: false }).eq("workspace_id", ws).eq("id", page.id));
+    }
   } catch (e) {
-    // Sem a migração 0038 não há versões nem teste: basta tirar do ar.
-    console.error("despublicação", page.id, message(e));
-    must(await db.from("landing_pages").update({ published: false }).eq("workspace_id", ws).eq("id", page.id));
+    failure = e;
+    result = { ok: false, detail: `Página /${slug} NÃO saiu do ar, tire manualmente: ${message(e)}` };
   }
+  const saved = mode === "cancel" && await record(db, ws, plan.id, "landing", page.id, page.id, result);
+  // Sem onde registrar a pendência, o erro sobe e a retirada é tentada de novo.
+  if (failure && !saved) throw failure;
+  return result;
+}
+
+type MaterialRow = { id: string; slug: string; title: string; status: string };
+
+/**
+ * Materiais publicados preparados por esta campanha saem do ar. Cada campanha tem o próprio endereço
+ * (todas as versões dele são dela); material antigo, no endereço geral, só sai se a versão no ar for
+ * exatamente a ligada. Rascunho não está no ar e fica como está.
+ */
+async function withdrawMaterials(db: SupabaseClient, ws: string, plan: LinkedPlan, links: Link[]): Promise<Result[]> {
+  const mine = links.filter((l) => l.kind === "material" && l.ref_id && l.state !== "unpublished");
+  if (!mine.length) return [];
+  const shared = new Set((must(await db.from("seasonal_links").select("ref_id,plan_id").eq("workspace_id", ws).eq("kind", "material")
+    .neq("plan_id", plan.id).in("ref_id", mine.map((l) => l.ref_id!))) as { ref_id: string; plan_id: string }[]).map((l) => l.ref_id));
+  const out: Result[] = [];
+  for (const link of mine.filter((l) => !shared.has(l.ref_id!))) {
+    let result: Result, ref = link.ref_id!;
+    try {
+      const base = must(await db.from("materials").select("id,slug,title,status").eq("workspace_id", ws).eq("id", ref).maybeSingle()) as MaterialRow | null;
+      if (!base) continue;
+      const live = must(await db.from("materials").select("id,slug,title,status").eq("workspace_id", ws).eq("slug", base.slug)
+        .eq("status", "published").maybeSingle()) as MaterialRow | null;
+      if (!live) continue;
+      if (live.id !== base.id && !base.slug.endsWith(`-${planTag(plan.id)}`)) {
+        result = { ok: false, detail: `Material "${live.title}" continua no ar: outra versão no endereço geral. Confira se é desta campanha.` };
+      } else {
+        ref = live.id;
+        await revoke(db, ws, live.id);
+        result = { ok: true, detail: `Material "${live.title}" fora do ar.` };
+      }
+    } catch (e) {
+      console.error("retirada de material", ref, message(e));
+      result = { ok: false, detail: `Material NÃO saiu do ar, revogue manualmente: ${message(e)}` };
+    }
+    await record(db, ws, plan.id, "material", link.key, ref, result);
+    out.push(result);
+  }
+  return out;
 }
 
 /**
@@ -316,17 +402,21 @@ export async function withdrawLinked(db: SupabaseClient, ws: string, plan: Linke
   const paused = await pauseLinkedAds(db, ws, plan.id, ads);
   const links = await loadLinks(db, ws, plan.id);
   const pieces = await withdrawPieces(db, ws, plan, links, reason, mode);
-  await withdrawLanding(db, ws, plan.landing_slug);
-  return { ...pieces, cadences: await withdrawCadences(db, ws, plan, mode), ads: paused };
+  // Remarcação não revoga material: a campanha continua.
+  const materials = mode === "cancel" ? await withdrawMaterials(db, ws, plan, links ?? []) : [];
+  const page = await withdrawLanding(db, ws, plan, mode);
+  return { ...pieces, page, materials, cadences: await withdrawCadences(db, ws, plan, mode), ads: paused };
 }
 
 const AD_TEXT = { paused: "pausado (conferido)", pause_uncertain: "pausa não confirmada", pause_failed: "NÃO pausado", pause_pending: "NÃO pausado" };
 /** Frase para a tela, sem afirmar o que não foi conferido. */
 export function withdrawalText(w: Withdrawal) {
   return [
-    "Alertas abertos descartados e página fora do ar.",
+    "Alertas abertos descartados.",
+    w.page?.detail ?? "",
+    ...w.materials.map((m) => m.detail),
     w.scheduledCancelled ? `${w.scheduledCancelled} publicação(ões) agendada(s) cancelada(s).` : "",
-    w.toRemove ? `${w.toRemove} peça(s) já publicada(s): retire manualmente.` : "",
+    w.toRemove ? `PENDENTE em rede social: ${w.toRemove} peça(s) já publicada(s), retire manualmente.` : "",
     w.cadences ? `${w.cadences} cadência(s) encerrada(s).` : "",
     ...w.ads.map((a) => `Anúncio "${a.name}": ${AD_TEXT[a.state as keyof typeof AD_TEXT]}.`),
   ].filter(Boolean).join(" ");

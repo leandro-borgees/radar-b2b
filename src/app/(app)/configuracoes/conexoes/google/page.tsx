@@ -17,13 +17,13 @@ type Item = {
   removed_at: string | null;
   data: {
     from?: string; snippet?: string; mimeType?: string; location?: string; body?: string; bodyTruncated?: boolean;
-    attachments?: { name: string; mimeType: string; size: number }[]; start?: string; text?: string; textStatus?: string; textTruncated?: boolean;
+    attachments?: { name: string; mimeType: string; size: number; textStatus?: string; text?: string; textTruncated?: boolean }[]; start?: string; text?: string; textStatus?: string; textTruncated?: boolean;
   };
 };
 
 const TEXT_STATUS: Record<string, string> = {
-  indexed: "Texto indexado", pending: "Texto na fila da próxima sincronização", too_big: "Acima de 1 MB: não indexado",
-  unsupported: "PDF e Word ainda não são lidos: não indexado", error: "Falha ao ler o texto; nova tentativa na próxima sincronização",
+  indexed: "Texto indexado", pending: "Texto na fila da próxima sincronização", too_big: "Acima do limite de leitura (1 MB para texto, 5 MB para Word e PDF): não indexado",
+  over_limit: "Não lido: limite de anexos por mensagem", unsupported: "Formato não lido: não indexado", unreadable: "Não foi possível ler o conteúdo", error: "Falha ao ler o texto; nova tentativa na próxima sincronização",
 };
 
 export default async function Page({ searchParams }: { searchParams: Promise<{ ok?: string; erro?: string; escolher?: string; busca?: string; texto?: string }> }) {
@@ -34,7 +34,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ o
   let found = supabase.from("connector_items").select("id,kind,title,occurred_at,company_id,opportunity_id,removed_at,data")
     .eq("workspace_id", ws).order("occurred_at", { ascending: false }).limit(50);
   const term = sp.texto ? likeTerm(sp.texto).replace(/["]/g, " ") : "";
-  if (term) found = found.or(`title.ilike."${term}",data->>body.ilike."${term}",data->>text.ilike."${term}"`);
+  if (term) found = found.or(`title.ilike."${term}",data->>body.ilike."${term}",data->>text.ilike."${term}",data->>attachments.ilike."${term}"`);
   const [conns, resources, items, companies, opportunities, meetings] = await Promise.all([
     supabase.from("connections").select("id,workspace_id,provider,display_name,status,permissions,last_checked_at,last_error,config")
       .eq("workspace_id", ws).in("provider", Object.keys(SERVICES)),
@@ -152,8 +152,13 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ o
               <td><strong>{i.title}</strong>
                 <p className="text-xs text-stone-600">{i.data.from} {i.data.snippet ?? i.data.location ?? ""}</p>
                 {i.data.textStatus && <p className="text-xs text-stone-600">{TEXT_STATUS[i.data.textStatus]}</p>}
-                {!!i.data.attachments?.length && <p className="text-xs text-stone-600">Anexos (não baixados): {i.data.attachments
-                  .map((a) => `${a.name} (${Math.ceil(a.size / 1024)} KB)`).join(", ")}</p>}
+                {i.data.attachments?.map((a, n) => <div key={n} className="text-xs text-stone-600">
+                  <p>Anexo: {a.name} ({Math.ceil(a.size / 1024)} KB). {a.textStatus ? TEXT_STATUS[a.textStatus] : "Ainda não lido"}</p>
+                  {a.text && <details><summary className="cursor-pointer underline">Ver texto do anexo</summary>
+                    <p className="max-h-64 max-w-xl overflow-auto whitespace-pre-wrap break-words">{a.text.slice(0, 2000)}</p>
+                    {(a.textTruncated || a.text.length > 2000) && <p className="text-stone-500">Prévia: o conteúdo está cortado.</p>}
+                  </details>}
+                </div>)}
                 {(i.data.body || i.data.text) && <details className="text-xs"><summary className="cursor-pointer underline">Ver conteúdo</summary>
                   <p className="max-h-64 max-w-xl overflow-auto whitespace-pre-wrap break-words">{(i.data.body || i.data.text)?.slice(0, 2000)}</p>
                   {(i.data.bodyTruncated || i.data.textTruncated || (i.data.body || i.data.text || "").length > 2000) &&

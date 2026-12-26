@@ -20,7 +20,18 @@ export type RemoteState = {
   blockers: string[];
   notice?: string;
 };
+/** Textos do anúncio por grupo ("campo: valor"); `imageHash` só na Meta. */
+export type AdContent = { groups: Record<string, string[]>; imageHash?: string };
+const clean = (v: string) => v.replace(/\s+/g, " ").trim();
+/** Campos vazios ficam de fora; a barra final do endereço não é diferença. */
+export const contentLines = (fields: [string, string | undefined][]) => [...new Set(fields.flatMap(([k, v]) => {
+  const value = clean(v ?? "");
+  return value ? [`${k}: ${k === "destino" ? value.replace(/\/$/, "") : value}`] : [];
+}))].sort();
+
 export type AdAdapter = {
+  /** Lê os textos que estão na plataforma; null = a API não permite afirmar o que está lá. */
+  content?: (target: Target) => Promise<AdContent | null>;
   read: (target: Target, desired: Desired) => Promise<RemoteState>;
   /** Só depois de um `read` bem-sucedido do mesmo alvo. */
   write: (target: Target, desired: Desired) => Promise<void>;
@@ -33,6 +44,15 @@ type GoogleCampaignRow = {
   campaign: { resourceName: string; status: string };
   campaignBudget?: { resourceName?: string; amountMicros?: string; explicitlyShared?: boolean };
 };
+type GoogleAdRow = {
+  adGroup?: { name?: string };
+  adGroupAd?: { ad?: { finalUrls?: string[]; responsiveSearchAd?: {
+    headlines?: { text: string }[]; descriptions?: { text: string }[]; path1?: string; path2?: string;
+  } } };
+};
+type MetaAd = { status?: string; creative?: { object_story_spec?: { link_data?: {
+  message?: string; name?: string; link?: string; image_hash?: string;
+} } } };
 type MetaBudget = { daily_budget?: string; lifetime_budget?: string };
 type MetaCampaign = MetaBudget & { account_id?: string; status?: string };
 type MetaAdSet = MetaBudget & { id: string; status?: string } & Record<string, unknown>;
@@ -50,6 +70,37 @@ export function providerAdapter(admin: SupabaseClient, workspaceId: string, f: F
   };
 
   return {
+    async content(target) {
+      const conn = await connection(target);
+      const groups: AdContent["groups"] = {};
+      if (conn.provider === "google_ads") {
+        const rows = await search<GoogleAdRow>(f, await googleAuth(admin, conn, f), digits(conn.external_account_id),
+          "SELECT ad_group.name, ad_group_ad.ad.final_urls, ad_group_ad.ad.responsive_search_ad.headlines, " +
+          "ad_group_ad.ad.responsive_search_ad.descriptions, ad_group_ad.ad.responsive_search_ad.path1, " +
+          `ad_group_ad.ad.responsive_search_ad.path2 FROM ad_group_ad WHERE campaign.id = ${target.externalId} ` +
+          "AND ad_group_ad.status != 'REMOVED'");
+        for (const row of rows) {
+          const ad = row.adGroupAd?.ad, rsa = ad?.responsiveSearchAd;
+          if (!ad || !rsa || !row.adGroup?.name) return null;
+          const name = clean(row.adGroup.name);
+          groups[name] = [...new Set([...groups[name] ?? [], ...contentLines([
+            ...(rsa.headlines ?? []).map((h): [string, string] => ["título", h.text]),
+            ...(rsa.descriptions ?? []).map((d): [string, string] => ["descrição", d.text]),
+            ...(ad.finalUrls ?? []).map((u): [string, string] => ["destino", u]),
+            ["caminho 1", rsa.path1], ["caminho 2", rsa.path2],
+          ])])].sort();
+        }
+        return rows.length ? { groups } : null;
+      }
+      const list = await metaGet<{ data: MetaAd[]; paging?: { next?: string } }>(f, await metaToken(admin, conn),
+        `${target.externalId}/ads`, { fields: "status,creative{object_story_spec}", limit: "50" });
+      const ads = list.data.filter((a) => a.status !== "DELETED" && a.status !== "ARCHIVED");
+      const links = ads.map((a) => a.creative?.object_story_spec?.link_data);
+      if (list.paging?.next || !links.length || links.some((l) => !l)) return null;
+      groups[""] = [...new Set(links.flatMap((l) => contentLines([["texto", l!.message], ["título", l!.name], ["destino", l!.link]])))].sort();
+      const images = [...new Set(links.flatMap((l) => l!.image_hash ?? []))];
+      return { groups, imageHash: images.length ? images.join(",") : undefined };
+    },
     async read(target, desired) {
       send = null;
       const conn = await connection(target);

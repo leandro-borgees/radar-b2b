@@ -11,6 +11,10 @@ const lines = z.array(z.string().trim().min(1));
 const studioRef = z.object({ assetId: z.string(), version: z.number().int(), hash: z.string(), texts: z.array(z.string()) });
 export type StudioRef = z.infer<typeof studioRef>;
 
+/** Imagem aprovada no estúdio: `sha256` é dos bytes do arquivo, então a aprovação cobre a imagem exata. */
+const studioImage = z.object({ assetId: z.string(), version: z.number().int(), sha256: z.string() });
+export type StudioImage = z.infer<typeof studioImage>;
+
 export const googleSpecSchema = z.object({
   geoTargetIds: z.array(z.string()).default([]),
   languageId: z.string().default("1014"),
@@ -45,6 +49,7 @@ export const instagramSpecSchema = z.object({
   publisher_platforms: z.array(z.string()).default([]),
   instagram_positions: z.array(z.string()).default([]),
   studio: studioRef.optional(),
+  studioImage: studioImage.optional(),
 }).passthrough();
 export type InstagramSpec = z.infer<typeof instagramSpecSchema>;
 
@@ -97,7 +102,7 @@ export function validateInstagram(s: InstagramSpec): string[] {
   if (s.destination === "whatsapp") e.push(WHATSAPP_BLOCK_REASON);
   else if (!isHttps(s.linkUrl)) e.push("Destino deve ser uma URL https.");
   if (!s.primaryText) e.push("Informe o texto principal.");
-  if (!s.imageHash && !isHttps(s.imageUrl)) e.push("Informe o hash da imagem na conta de anúncios ou uma URL https.");
+  if (!s.studioImage && !s.imageHash && !isHttps(s.imageUrl)) e.push("Use uma imagem aprovada do estúdio, o hash da imagem na conta de anúncios ou uma URL https.");
   if (!s.countries.length || s.countries.some((c) => !/^[A-Z]{2}$/.test(c))) e.push("Países: use siglas de 2 letras.");
   if (s.ageMin < 18 || s.ageMax > 65 || s.ageMin > s.ageMax) e.push("Idade deve ficar entre 18 e 65.");
   return e;

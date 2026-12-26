@@ -2,6 +2,7 @@ import Link from "next/link";
 import { Badge, buttonCls, Card, Field, ghostCls, inputCls, Table } from "@/components/ui";
 import { brl, date } from "@/lib/format";
 import { MIN_SAMPLE } from "@/modules/learning/stats";
+import type { Area } from "@/modules/reports/bottlenecks";
 import type { Assumption, GoalStatus } from "@/modules/reports/goal";
 import { EXCLUSION_REASON } from "@/modules/reports/sales";
 import { excludeOrder, includeOrder, saveGoal } from "./goal-actions";
@@ -11,7 +12,9 @@ const TARGET = { configured: "definida para o mês", inherited: "herdada do mês
 const reais = (cents: number | null) => (cents === null ? "" : (cents / 100).toFixed(2).replace(".", ","));
 const percent = (bps: number) => `${(bps / 100).toLocaleString("pt-BR")}%`;
 
-export function GoalCard({ goal: g }: { goal: GoalStatus }) {
+const STATE = { bottleneck: "hipótese de gargalo", no_signal: "sem sinal", small_sample: "amostra insuficiente", not_informed: "não informado" } as const;
+
+export function GoalCard({ goal: g, areas }: { goal: GoalStatus; areas: Area[] }) {
   const editable = g.exclusionsAvailable;
   const typed = (a: Assumption, f: (v: number) => string) => (a.source === "hypothesis" ? f(a.value!) : "");
   const described = (a: Assumption, f: (v: number) => string) =>
@@ -55,6 +58,12 @@ export function GoalCard({ goal: g }: { goal: GoalStatus }) {
           + (s.recent[1] < MIN_SAMPLE || s.baseline[1] < MIN_SAMPLE ? " (amostra insuficiente)" : "")).join("; ")}.
         Contato e resposta só contam quando registrados.
       </p>
+
+      <h3 className="mt-4 text-sm font-medium">Margem, preço, follow-up, páginas e anúncios</h3>
+      <ul className="text-sm">{areas.map((a) => (
+        <li key={a.area}><strong>{a.label}:</strong> <Badge tone={a.state === "bottleneck" ? "warn" : "neutral"}>{STATE[a.state]}</Badge> {a.note}</li>
+      ))}</ul>
+      <p className="text-xs text-stone-600">Últimos 90 dias; preço considera oportunidades dos últimos 12 meses.</p>
 
       <h3 className="mt-4 text-sm font-medium">Tempo até cada etapa (entradas dos últimos 12 meses)</h3>
       <ul className="text-sm">{g.times.map((t) => (

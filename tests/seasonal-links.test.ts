@@ -1,7 +1,7 @@
 import type { PGlite } from "@electric-sql/pglite";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { beforeAll, describe, expect, it, vi } from "vitest";
-import { confirmRemoved, linkCampaign, loadLinks, pauseLinkedAds, prepareDrafts, unpausedPlans, withdrawalText } from "@/modules/seasonal/links";
+import { confirmRemoved, linkCampaign, loadLinks, pauseLinkedAds, pendingRemovals, prepareDrafts, unpausedPlans, withdrawalText } from "@/modules/seasonal/links";
 import { approvePlan, audience, cancelPlan, createLandingDraft, createPlan, loadPlans, syncPlans } from "@/modules/seasonal/service";
 import { asUser, freshDb, seedWorkspace } from "./db-harness";
 import { pgClient } from "./pg-client";
@@ -226,5 +226,88 @@ describe("público com perfil ideal e sinais", () => {
     expect(wide.eligible.find((m) => m.companyId === icp.id)!.basis).toBe("Perfil ideal: segmento Escolas");
     expect(wide.excluded.map((m) => m.company)).toContain("Saiu");
     expect(await approvePlan(db, s.ws, s.planId, s.user, TZ, now, { prospects: true })).toBe(2);
+  });
+});
+
+describe("despublicação no cancelamento", () => {
+  const material = (s: { ws: string }, slug: string, version: number, status: string) => id(
+    "insert into materials (workspace_id,type,slug,version,title,content,content_hash,as_of,status) values ($1,'gift_guide',$2,$3,'Guia','{}','h','2027-06-01',$4)",
+    [s.ws, slug, version, status]);
+  const statusOf = async (m: string) => (await rows("select status from materials where id=$1", [m]))[0].status;
+  const linked = async (s: { ws: string }) => (await rows("select ref_id from seasonal_links where workspace_id=$1 and kind='material'", [s.ws]))[0].ref_id;
+
+  it("tira do ar o material (mesmo editado) e a página desta campanha, e nada de fora dela", async () => {
+    const s = await scene();
+    await pg.query("insert into products (workspace_id,name,slug,published,available,min_quantity) values ($1,'Caneca','caneca',true,true,50)", [s.ws]);
+    await s.prepare();
+    const draft = await linked(s);
+    const { slug } = (await rows("select slug from materials where id=$1", [draft]))[0];
+    expect(slug).toContain("natal-2027");
+    await pg.query("update materials set status='superseded' where id=$1", [draft]);
+    const edited = await material(s, slug, 2, "published");
+    const general = await material(s, "guia-de-brindes", 1, "published");
+    const other = await material(s, "guia-de-brindes-pascoa-2027", 1, "published");
+    const landing = await createLandingDraft(db, s.ws, s.planId);
+    await pg.query("update landing_pages set published=true where workspace_id=$1", [s.ws]);
+
+    const report = await cancelPlan(db, s.ws, s.planId, "teste");
+    expect(await statusOf(edited)).toBe("revoked");
+    expect(await statusOf(general)).toBe("published");
+    expect(await statusOf(other)).toBe("published");
+    expect((await rows<{ published: boolean }>("select published from landing_pages where slug=$1 and workspace_id=$2", [landing, s.ws]))[0].published).toBe(false);
+    expect(withdrawalText(report)).toContain("fora do ar");
+    expect((await s.links()).filter((l) => l.kind === "material" || l.kind === "landing").map((l) => [l.kind, l.state]).sort())
+      .toEqual([["landing", "unpublished"], ["material", "unpublished"]]);
+
+    // Reaberta, a campanha prepara material novo e não diz mais que a página está fora do ar.
+    await createPlan(db, s.ws, s.event, { userId: s.user, timezone: TZ, now, budgetCents: 60_000 });
+    await s.prepare();
+    expect((await s.links()).some((l) => l.kind === "landing")).toBe(false);
+    expect(await linked(s)).not.toBe(edited);
+    expect((await statusOf(await linked(s)))).toBe("draft");
+  });
+  it("datas de mesmo nome e ano não se confundem, e o material segue seu após a data mudar de ano", async () => {
+    const s = await scene();
+    await pg.query("insert into products (workspace_id,name,slug,published,available,min_quantity) values ($1,'Caneca','caneca',true,true,50)", [s.ws]);
+    const twin = await id("insert into calendar_events (workspace_id,name,year,month,starts_on,source_name) values ($1,'Natal!',2027,12,'2027-12-24','t2')", [s.ws]);
+    const other = (await createPlan(db, s.ws, twin, { userId: s.user, timezone: TZ, now, budgetCents: null })).id;
+    await s.prepare();
+    await prepareDrafts(db, s.ws, (await loadPlans(db, s.ws)).find((p) => p.id === other)!, { userId: s.user, siteBase: "http://x" });
+    const refOf = async (plan: string) => (await loadLinks(db, s.ws, plan))!.find((l) => l.kind === "material")!.ref_id!;
+    const [mine, theirs] = [await refOf(s.planId), await refOf(other)];
+    await pg.query("update materials set status='published' where id in ($1,$2)", [mine, theirs]);
+    await pg.query("update seasonal_plans set edition=2028 where id=$1", [s.planId]);
+    await cancelPlan(db, s.ws, s.planId, "teste");
+    expect([await statusOf(mine), await statusOf(theirs)]).toEqual(["revoked", "published"]);
+  });
+
+  it("material antigo no endereço geral com outra versão no ar vira pendência, sem revogar", async () => {
+    const s = await scene();
+    const old = await material(s, "guia-de-brindes", 1, "superseded");
+    const live = await material(s, "guia-de-brindes", 2, "published");
+    await pg.query("insert into seasonal_links (workspace_id,plan_id,kind,key,ref_id) values ($1,$2,'material','draft',$3)", [s.ws, s.planId, old]);
+    const report = await cancelPlan(db, s.ws, s.planId, "teste");
+    expect(await statusOf(live)).toBe("published");
+    expect(report.materials[0]).toMatchObject({ ok: false });
+    const pending = (await s.links()).find((l) => l.kind === "material")!;
+    expect(pending.state).toBe("unpublish_pending");
+    expect((await pendingRemovals(db, s.ws)).has(s.planId)).toBe(true);
+    await confirmRemoved(db, s.ws, pending.id, s.user);
+    expect((await pendingRemovals(db, s.ws)).has(s.planId)).toBe(false);
+  });
+
+  it("sem a migração 0051 tira a página do ar do mesmo jeito", async () => {
+    const s = await scene();
+    await createLandingDraft(db, s.ws, s.planId);
+    await pg.query("update landing_pages set published=true where workspace_id=$1", [s.ws]);
+    await pg.query("alter table seasonal_links add constraint sem_0051 check (kind <> 'landing') not valid");
+    try {
+      const report = await cancelPlan(db, s.ws, s.planId, "teste");
+      expect(report.page).toMatchObject({ ok: true });
+      expect((await s.plan()).status).toBe("cancelled");
+      expect((await rows<{ published: boolean }>("select published from landing_pages where workspace_id=$1", [s.ws]))[0].published).toBe(false);
+    } finally {
+      await pg.query("alter table seasonal_links drop constraint sem_0051");
+    }
   });
 });

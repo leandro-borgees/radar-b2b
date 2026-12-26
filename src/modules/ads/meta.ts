@@ -49,7 +49,7 @@ export function creativeParams(name: string, pageId: string, instagramUserId: st
   };
 }
 
-export type Progress = { hash: string; campaignId?: string; adSetId?: string; creativeId?: string; adId?: string; adSet?: unknown };
+export type Progress = { hash: string; imageHash?: string; campaignId?: string; adSetId?: string; creativeId?: string; adId?: string; adSet?: unknown };
 
 /**
  * Cria a estrutura pausada. Campanha, conjunto e anúncio passam por validate_only
@@ -58,6 +58,8 @@ export type Progress = { hash: string; campaignId?: string; adSetId?: string; cr
  */
 export async function publishInstagram(f: Fetch, token: string, input: {
   accountId: string; pageId: string; instagramUserId: string; name: string; dailyBudgetCents: number; spec: InstagramSpec;
+  /** Bytes já conferidos da imagem do estúdio. */
+  image?: Uint8Array;
 }, progress: Progress, save: (p: Progress) => Promise<void>): Promise<Progress> {
   if (!input.pageId || !input.instagramUserId) throw new Error("Configure a Página e o ID do usuário do Instagram na conexão.");
   const violations = instagramViolations(input.spec);
@@ -70,6 +72,15 @@ export async function publishInstagram(f: Fetch, token: string, input: {
     return r.id;
   };
   const p = { ...progress };
+  // Antes de criar qualquer objeto: se o envio da imagem falhar, não sobra campanha órfã.
+  if (input.image && !p.imageHash) {
+    const r = await metaPost(f, token, `${act}/adimages`, { bytes: Buffer.from(input.image).toString("base64") }) as
+      { images?: Record<string, { hash?: string }> };
+    p.imageHash = Object.values(r.images ?? {})[0]?.hash;
+    if (!p.imageHash) throw new Error("Meta não retornou o hash da imagem enviada.");
+    await save(p);
+  }
+  const spec = p.imageHash ? { ...input.spec, imageHash: p.imageHash } : input.spec;
   if (!p.campaignId) {
     const params = campaignParams(input.name);
     await metaPost(f, token, `${act}/campaigns`, { ...params, ...validate });
@@ -97,7 +108,7 @@ export async function publishInstagram(f: Fetch, token: string, input: {
   await check();
   if (!p.creativeId) {
     p.creativeId = await create("adcreatives",
-      creativeParams(`${input.name} - criativo`, input.pageId, input.instagramUserId, input.spec));
+      creativeParams(`${input.name} - criativo`, input.pageId, input.instagramUserId, spec));
     await save(p);
   }
   if (!p.adId) {
