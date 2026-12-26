@@ -1,0 +1,28 @@
+name: monitor
+
+# Monitor externo (Q22-03): roda fora do Radar, então avisa mesmo com app e worker parados.
+# Falha do job = e-mail do GitHub para quem acompanha o repositório.
+# Agendamentos só rodam na branch padrão e podem atrasar alguns minutos.
+on:
+  schedule:
+    - cron: "*/15 * * * *"
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  saude:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Conferir /api/health
+        env:
+          URL: ${{ vars.RADAR_URL || 'https://radar-b2b-ruddy.vercel.app' }}
+        run: |
+          body=$(curl -sS --max-time 30 --retry 2 --retry-delay 20 --retry-all-errors \
+            -w '\n%{http_code}' "$URL/api/health")
+          code=$(printf '%s' "$body" | tail -n1)
+          status=$(printf '%s' "$body" | head -n -1 | jq -r .status)
+          echo "HTTP $code, estado: $status"
+          [ "$status" = "degraded" ] && echo "::warning::Radar degradado (fila atrasada ou falhas)"
+          test "$code" = "200"
