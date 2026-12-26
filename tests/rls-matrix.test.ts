@@ -1,8 +1,7 @@
 /**
  * Matriz de RLS das tabelas e RPCs criadas a partir da migração 0011, por papel e por operação.
  * O esperado vem da intenção (apply_rls, políticas removidas, gatilhos, telas e documentação).
- * Onde o banco permite mais do que deveria, o caso está em "defeitos conhecidos" como it.fails:
- * ao corrigir a migração, o teste passa a "falhar" e deve virar um `it` normal.
+ * As permissões que sobravam foram fechadas pela 0020 e têm casos próprios no fim.
  */
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -49,9 +48,9 @@ const TABLES: Record<string, Spec & { as?: keyof Ctx }> = {
   calendar_events: spec(CM, M, (c, n) => ({ workspace_id: c.ws, name: `Data ${n}`, year: 2027, month: 3, source_name: "teste" })),
   competitors: { ...spec(CM, M, (c, n) => ({ workspace_id: c.ws, name: `Concorrente ${n}` })), as: "competitor" },
   competitor_observations: spec(CM, C, (c) => ({ workspace_id: c.ws, competitor_id: c.competitor, kind: "product", title: "t", source_url: "https://exemplo.invalid" })),
-  contact_evidence: spec(C, C, (c) => ({ workspace_id: c.ws, contact_id: c.contact, field: "email", value: "a@b.invalid", method: "teste" })),
+  contact_evidence: spec(C, C, (c) => ({ workspace_id: c.ws, contact_id: c.contact, field: "email", value: "a@b.invalid", method: "teste" }), { update: NONE, delete: NONE }),
   suppressions: spec(C, C, (c, n) => ({ workspace_id: c.ws, channel: "email", value: `${n}@teste.invalid`, reason: "pedido" }), { update: NONE, delete: NONE }),
-  cadences: { ...spec(C, M, (c, n) => ({ workspace_id: c.ws, name: `Cadência ${n}`, purpose: "prospecting" })), as: "cadence" },
+  cadences: { ...spec(C, M, (c, n) => ({ workspace_id: c.ws, name: `Cadência ${n}`, purpose: "prospecting" }), { delete: NONE }), as: "cadence" },
   cadence_enrollments: {
     // A linha semeada fica "stopped" para não colidir com o índice de uma cadência aberta por oportunidade.
     ...spec(C, C, (c, n) => ({ workspace_id: c.ws, cadence_id: c.cadence, opportunity_id: c.opportunity, contact_id: c.contact, status: "stopped", dedupe_key: n }), { delete: NONE }),
@@ -74,7 +73,7 @@ const TABLES: Record<string, Spec & { as?: keyof Ctx }> = {
   public_tenders: spec(C, C, (c, n) => ({ workspace_id: c.ws, external_id: n, agency: "órgão", object: "brindes", url: "https://exemplo.invalid", opportunity_id: c.opportunity }), { delete: NONE }),
   retention_actions: spec(C, C, (c, n) => ({ workspace_id: c.ws, company_id: c.company, opportunity_id: c.opportunity, kind: "repurchase", due_on: "2027-01-01", title: "t", basis: "b", dedupe_key: n }), { delete: NONE }),
   experiments: { ...spec(CM, M, (c, n) => ({ workspace_id: c.ws, name: `Experimento ${n}`, hypothesis: "h", metric: "reply", variants: '["a","b"]' }), { delete: NONE }), as: "experiment" },
-  experiment_assignments: spec(C, C, (c) => ({ workspace_id: c.ws, experiment_id: c.experiment, opportunity_id: c.opportunity, variant: "a" }), { delete: NONE }),
+  experiment_assignments: spec(C, C, (c) => ({ workspace_id: c.ws, experiment_id: c.experiment, opportunity_id: c.opportunity, variant: "a" }), { update: NONE, delete: NONE }),
   strategy_changes: spec(M, O, (c) => ({ workspace_id: c.ws, area: "icp", before: "{}", after: "{}", reason: "r", proposed_by: "p" }), { delete: NONE }),
   director_reports: spec(M, NONE, (c) => ({ workspace_id: c.ws, kind: "daily", period_start: "2026-01-01", content: "{}" })),
 };
@@ -352,7 +351,7 @@ describe("travas de gatilho", () => {
   });
 });
 
-describe("defeitos conhecidos: o banco permite mais do que deveria", () => {
+describe("permissões fechadas pela 0020", () => {
   /** Prepara como servidor, age como o ator e devolve o que o servidor vê depois. Tudo é desfeito. */
   async function scenario<T>(actor: Role, prepare: string[], action: [string, unknown[]], check: string): Promise<T> {
     await pg.exec("begin");
@@ -379,30 +378,28 @@ describe("defeitos conhecidos: o banco permite mais do que deveria", () => {
     expect(await scenario("sales", sent(), ["delete from contacts where id = $1", [A.contact]], messagesLeft())).toBe(1);
   });
 
-  // ALTA
-  it.fails("gestão não apaga o histórico de mensagens ao excluir a cadência (cascata)", async () => {
+  it("gestão não apaga o histórico de mensagens ao excluir a cadência (cascata)", async () => {
     expect(await scenario("commercial_manager", sent(), ["delete from cadences where id = $1", [A.cadence]], messagesLeft())).toBe(1);
   });
 
-  it.fails("mensagem já enviada não é reescrita pela API", async () => {
+  it("mensagem já enviada não é reescrita pela API", async () => {
     expect(await scenario("sales", sent(),
       ["update outreach_messages set body = 'reescrito', status = 'draft' where workspace_id = $1", [A.ws]],
       `select body || '/' || status as v from outreach_messages where workspace_id = '${A.ws}'`)).toBe("corpo/sent");
   });
 
-  // MÉDIA
-  it.fails("mídia não apaga a autorização do proprietário ao excluir a campanha (cascata)", async () => {
+  it("mídia não apaga a autorização do proprietário ao excluir a campanha (cascata)", async () => {
     expect(await scenario("media", [], ["delete from campaigns where id = $1", [A.campaign]],
       `select count(*)::int as v from ad_authorizations where workspace_id = '${A.ws}'`)).toBe(1);
   });
 
-  it.fails("só o proprietário declara um canal homologado (hoje só a tela confere)", async () => {
+  it("só o proprietário declara um canal homologado (hoje só a tela confere)", async () => {
     expect(await scenario("media", [],
       ["update channel_configs set status = 'homologated' where workspace_id = $1", [A.ws]],
       `select status as v from channel_configs where workspace_id = '${A.ws}'`)).toBe("not_connected");
   });
 
-  it.fails("experimento iniciado não volta a rascunho para ter as variantes trocadas", async () => {
+  it("experimento iniciado não volta a rascunho para ter as variantes trocadas", async () => {
     await pg.exec("begin");
     let variants: unknown;
     try {
@@ -422,7 +419,7 @@ describe("defeitos conhecidos: o banco permite mais do que deveria", () => {
     expect(variants).toEqual(["a", "b"]);
   });
 
-  it.fails("variante já atribuída a uma oportunidade não é trocada", async () => {
+  it("variante já atribuída a uma oportunidade não é trocada", async () => {
     expect(await scenario("sales", [],
       ["update experiment_assignments set variant = 'b' where workspace_id = $1", [A.ws]],
       `select variant as v from experiment_assignments where workspace_id = '${A.ws}'`)).toBe("a");
@@ -431,47 +428,70 @@ describe("defeitos conhecidos: o banco permite mais do que deveria", () => {
   const approved = () => [`update creative_assets set status = 'approved' where workspace_id = '${A.ws}'`];
   const creative = () => `select coalesce(max(status), 'apagado') as v from creative_assets where workspace_id = '${A.ws}'`;
 
-  it.fails("vendas não recusa nem desfaz material aprovado (a tela exige aprovador)", async () => {
+  it("vendas não recusa nem desfaz material aprovado (a tela exige aprovador)", async () => {
     expect(await scenario("sales", approved(),
       ["update creative_assets set status = 'rejected' where workspace_id = $1", [A.ws]], creative())).toBe("approved");
   });
 
-  it.fails("vendas não apaga material aprovado", async () => {
+  it("vendas não apaga material aprovado", async () => {
     expect(await scenario("sales", approved(),
       ["delete from creative_assets where workspace_id = $1", [A.ws]], creative())).toBe("approved");
   });
 
-  it.fails("evidência de contato é proveniência: vendas não reescreve", async () => {
+  it("evidência de contato é proveniência: vendas não reescreve", async () => {
     expect(await scenario("sales", [],
       ["update contact_evidence set value = 'outro@b.invalid', method = 'inventado' where workspace_id = $1", [A.ws]],
       `select value as v from contact_evidence where workspace_id = '${A.ws}'`)).toBe("a@b.invalid");
   });
 
-  // BAIXA: autoria informada pela API (o mesmo princípio da migração 0019).
-  it.fails("quem registrou o descadastro é quem está logado", async () => {
+  // Autoria informada pela API (o mesmo princípio da migração 0019).
+  it("quem registrou o descadastro é quem está logado", async () => {
     expect(await scenario("sales", [],
       ["insert into suppressions (workspace_id, channel, value, reason, created_by) values ($1,'email','z@b.invalid','x',$2)", [A.ws, users.owner]],
       "select created_by as v from suppressions where value = 'z@b.invalid'")).toBe(users.sales);
   });
 
-  it.fails("o autor da mensagem é quem está logado", async () => {
+  it("o autor da mensagem é quem está logado", async () => {
     expect(await scenario("sales", [],
       ["insert into outreach_messages (workspace_id, opportunity_id, channel, body, actor_id) values ($1,$2,'email','forjada',$3)", [A.ws, A.opportunity, users.owner]],
       "select actor_id as v from outreach_messages where body = 'forjada'")).toBe(users.sales);
   });
 
-  it.fails("responsável pela parceria é alguém da própria operação", async () => {
+  it("responsável pela parceria é alguém da própria operação", async () => {
     expect(await scenario("sales", [],
       ["update partnerships set owner_id = $2 where workspace_id = $1", [A.ws, ownerB]],
       `select owner_id as v from partnerships where workspace_id = '${A.ws}'`)).toBeNull();
   });
 
-  it.fails("quem deixou de ser comercial não relê a conversa antiga com o assistente", async () => {
+  it("quem deixou de ser comercial não relê a conversa antiga com o assistente", async () => {
     await pg.exec("begin");
     try {
       await insert("assistant_messages", { workspace_id: A.ws, user_id: users.production, role: "assistant", body: "margem" });
       await pg.exec(`set request.jwt.claim.sub = '${users.production}'; set role authenticated;`);
       expect((await pg.query("select 1 from assistant_messages")).rows).toEqual([]);
+    } finally {
+      await pg.exec("rollback; reset role; set request.jwt.claim.sub = '';");
+    }
+  });
+});
+
+describe("0020 não barra o uso normal das telas", () => {
+  it("rascunho vira feito, aprovado é exportado e mídia salva canal já homologado", async () => {
+    await pg.exec("begin");
+    try {
+      await pg.query("update creative_assets set status = 'approved' where workspace_id = $1", [A.ws]);
+      await pg.query("update channel_configs set status = 'homologated' where workspace_id = $1", [A.ws]);
+      const { channel } = (await pg.query<{ channel: string }>("select channel from channel_configs where workspace_id = $1", [A.ws])).rows[0];
+      await pg.exec(`set request.jwt.claim.sub = '${users.sales}'; set role authenticated;`);
+      for (const sql of [
+        "update outreach_messages set status = 'done_manual', occurred_at = now() where workspace_id = $1 returning 1",
+        "update outreach_messages set status = 'replied' where workspace_id = $1 returning 1",
+        "update creative_assets set status = 'exported' where workspace_id = $1 returning 1",
+      ]) expect((await pg.query(sql, [A.ws])).rows, sql).toHaveLength(1);
+      await pg.exec(`set request.jwt.claim.sub = '${users.media}';`);
+      await expect(pg.query(
+        `insert into channel_configs (workspace_id, channel, status) values ($1,$2,'homologated')
+         on conflict (workspace_id, channel) do update set notes = 'x'`, [A.ws, channel])).resolves.toBeDefined();
     } finally {
       await pg.exec("rollback; reset role; set request.jwt.claim.sub = '';");
     }
