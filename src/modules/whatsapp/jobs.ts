@@ -3,6 +3,7 @@ import { isProtected } from "@/modules/crm/service";
 import type { Job, ModuleJobs } from "@/lib/jobs";
 import { noteResponse } from "@/modules/attendance/response";
 import { EMERGENCY, EmergencyHold } from "@/modules/maintenance/emergency";
+import { EXHAUSTED, REFUSED } from "@/modules/quality/preflight";
 import { pausedWorkspaces } from "@/modules/maintenance/pause";
 import { TEMPLATE_COLS, checkEligibility, must, type Template } from "./context";
 import { findOrCreateConversation } from "./conversations";
@@ -71,6 +72,8 @@ export async function sequenceStep(job: Job, db: SupabaseClient) {
   const sent = await dispatch(db, ws, queued.id);
   if (sent.status === "failed") throw new Error(sent.status_detail ?? "Falha no envio");
   if (sent.status_detail === EMERGENCY) throw new EmergencyHold("whatsapp");
+  // Retido pelo fiscal: volta mais tarde (o proprietário pode liberar); crítico ou limite de tentativas encerra.
+  if (sent.status_detail?.startsWith(REFUSED) || sent.status_detail?.includes(EXHAUSTED)) return stop(sent.status_detail.slice(0, 200));
   if (sent.status === "blocked") return later();
   if (sent.status === "queued") return stop("Envio com resultado desconhecido");
   if (sent.status === "accepted") await replayStatuses(db, ws, sent.id);

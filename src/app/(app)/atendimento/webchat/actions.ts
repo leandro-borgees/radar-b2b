@@ -4,7 +4,10 @@ import { randomUUID } from "node:crypto";
 import { requireContext } from "@/lib/auth";
 import { done, fail } from "@/lib/flash";
 import { COMMERCIAL, type Role } from "@/lib/roles";
+import { adminClient } from "@/lib/supabase/admin";
 import { noteResponse } from "@/modules/attendance/response";
+import { emergencyReason } from "@/modules/maintenance/emergency";
+import { preflight, warningFor } from "@/modules/quality/preflight";
 
 const MANAGERS: Role[] = ["owner", "commercial_manager"];
 const PATH = "/atendimento/webchat";
@@ -43,17 +46,26 @@ export async function replyWebchat(f: FormData) {
   const id = text(f, "id");
   const back = `${PATH}?id=${id}`;
   const body = text(f, "body").slice(0, 2000);
-  const { data: conv } = await supabase.from("conversations").select("id,status,phone")
+  const { data: conv } = await supabase.from("conversations").select("id,status,phone,opportunity_id")
     .eq("workspace_id", workspace.id).eq("id", id).maybeSingle();
   if (!conv || !String(conv.phone).startsWith("web:") || conv.status === "closed") fail(PATH, "Conversa indisponível.");
   if (!body) fail(back, "Escreva a resposta.");
+  const admin = adminClient();
+  // Não há pausa só do chat: vale a pausa de "Tudo".
+  const stopped = await emergencyReason(admin, workspace.id, "all");
+  if (stopped) fail(back, stopped);
+  const key = text(f, "key") || randomUUID();
+  const quality = await preflight(admin, workspace.id, {
+    channel: "webchat", origin: "human", subjectId: key, to: String(conv!.phone), text: body, opportunityId: conv!.opportunity_id,
+  });
+  if (!quality.allowed) fail(back, quality.reason);
   // "manual_log" conta como resposta de pessoa e fica fora do limite de envios do WhatsApp.
   const { error } = await supabase.from("messages").insert({
     workspace_id: workspace.id, conversation_id: id, direction: "manual_log", body, actor_id: user.id,
-    idempotency_key: `manual:webchat:${text(f, "key") || randomUUID()}`,
+    idempotency_key: `manual:webchat:${key}`,
   });
   if (error && error.code !== "23505") fail(back, error.message);
   await supabase.from("conversations").update({ assignee_id: user.id }).eq("workspace_id", workspace.id).eq("id", id);
   await noteResponse(supabase, workspace.id, id);
-  done(back, "Resposta publicada no chat. O visitante vê enquanto a sessão estiver aberta.");
+  done(back, `Resposta publicada no chat. O visitante vê enquanto a sessão estiver aberta.${await warningFor(admin, workspace.id, "webchat", key)}`);
 }

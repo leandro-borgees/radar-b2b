@@ -14,6 +14,8 @@ import { createOpportunity, upsertCompany, upsertContact } from "@/modules/crm/s
 import { recordTouchpoint } from "@/modules/marketing/attribution";
 import { classify } from "@/modules/marketing/channels";
 import { parseOrigin } from "@/modules/site/origin";
+import { emergencyReason } from "@/modules/maintenance/emergency";
+import { preflight } from "@/modules/quality/preflight";
 import { must } from "@/modules/whatsapp/context";
 import { parsePolicy } from "./policy";
 import { qualify, type Ai } from "./rules";
@@ -157,6 +159,11 @@ export async function sessionTexts(db: SupabaseClient, workspaceId: string, conv
 /** Resposta montada pelo mesmo motor do atendimento: texto fixo, base pública e nomes do catálogo. Sem preço. */
 async function answer(db: SupabaseClient, ws: Workspace, conv: Conv, key: string, ai: Ai | undefined, now: Date) {
   if (must(await db.from("messages").select("id").eq("workspace_id", ws.id).eq("idempotency_key", key).maybeSingle())) return;
+  // Pausa de "Tudo": o assistente também não responde; a conversa fica para uma pessoa.
+  if (await emergencyReason(db, ws.id, "all")) {
+    must(await db.from("conversations").update({ status: "needs_human" }).eq("workspace_id", ws.id).eq("id", conv.id));
+    return;
+  }
   const [{ catalog, kits }, knowledge, texts] = await Promise.all([
     loadCatalog(db, ws.id, ws.commercial_rules), loadKnowledge(db, ws.id), sessionTexts(db, ws.id, conv.id),
   ]);
@@ -168,6 +175,15 @@ async function answer(db: SupabaseClient, ws: Workspace, conv: Conv, key: string
   let body = q.suggestedReply;
   if (!conv.contact_id && (q.needsHuman || (q.fields.product && q.fields.quantity))) {
     body += "\n\nPara recebermos o seu pedido, deixe seu nome e um contato no formulário abaixo.";
+  }
+  const quality = await preflight(db, ws.id, {
+    channel: "webchat", origin: "automated", subjectId: key, to: "web:", text: body, conversationId: conv.id,
+    opportunityId: conv.opportunity_id, now,
+  });
+  // Retida: o visitante não recebe o texto e uma pessoa assume.
+  if (!quality.allowed) {
+    must(await db.from("conversations").update({ status: "needs_human" }).eq("workspace_id", ws.id).eq("id", conv.id));
+    return;
   }
   const saved = await db.from("messages").insert({
     workspace_id: ws.id, conversation_id: conv.id, direction: "out", body, idempotency_key: key,

@@ -10,6 +10,7 @@ import { today } from "@/lib/format";
 import { release, reserve, reserveSlot } from "@/lib/reserve";
 import { fetchAll } from "@/modules/reports/fetch";
 import { emergencyReason } from "@/modules/maintenance/emergency";
+import { preflight } from "@/modules/quality/preflight";
 import { suppress } from "@/modules/contacts/suppression";
 import { zonedToIso, isoToZoned } from "@/modules/crm/util";
 import { isBusinessDay, type Calendar } from "@/modules/scoring/sla";
@@ -110,6 +111,11 @@ export async function sendDraft(db: SupabaseClient, ws: string, messageId: strin
   if (check.block !== null) return no(check.block);
   const { contact, purpose } = check;
   const to = contact.email!.trim().toLowerCase();
+  const quality = await preflight(db, ws, {
+    channel: "email", origin: o.auto ? "automated" : "human", subjectId: m.id, to, text: `${m.subject ?? ""}\n${m.body}`.trim(),
+    opportunityId: m.opportunity_id, contactId: contact.id, repeatText: m.body, idempotencyKey: m.idempotency_key, now,
+  });
+  if (!quality.allowed) return no(quality.reason);
 
   if (!withinHours(s, calendar, workspace.timezone, now)) return later("Fora do horário de envio.");
   const dayStart = zonedToIso(`${today(workspace.timezone, now)}T00:00`, workspace.timezone)!;

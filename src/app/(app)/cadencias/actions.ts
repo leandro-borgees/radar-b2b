@@ -8,6 +8,7 @@ import { readText, recordApplied } from "@/modules/learning/texts";
 import { advanceDue, discardDraft, ensureDefaultCadences, enroll, markDone, resume, scheduleReevaluation, stopEnrollments, type Outcome } from "@/modules/cadence/service";
 import { adminClient } from "@/lib/supabase/admin";
 import { sendDraft } from "@/modules/cadence/send";
+import { warningFor } from "@/modules/quality/preflight";
 import { uuid } from "@/modules/crm/schemas";
 
 const MANAGERS = ["owner", "commercial_manager"] as const;
@@ -104,8 +105,8 @@ export async function handleDraft(form: FormData) {
     const own = await supabase.from("outreach_messages").select("id").eq("workspace_id", workspace.id).eq("id", message).maybeSingle();
     if (own.error || !own.data) fail("/cadencias", "Rascunho não encontrado.");
     const r = await sendDraft(adminClient(), workspace.id, message);
-    if (r.status === "sent") done("/cadencias", "E-mail entregue ao provedor.");
-    if (r.status === "simulated") done("/cadencias", "Simulação: nada foi enviado e o rascunho continua pendente.");
+    if (r.status === "sent") done("/cadencias", `E-mail entregue ao provedor.${await warningFor(adminClient(), workspace.id, "email", message)}`);
+    if (r.status === "simulated") done("/cadencias", `Simulação: nada foi enviado e o rascunho continua pendente.${await warningFor(adminClient(), workspace.id, "email", message)}`);
     fail("/cadencias", r.reason ?? "Não foi possível enviar.");
   }
   if (action === "done") {

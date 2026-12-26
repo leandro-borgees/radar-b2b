@@ -85,6 +85,9 @@ const TABLES: Record<string, Spec & { as?: keyof Ctx }> = {
   skill_versions: { ...spec(C, NONE, (c, n) => ({ workspace_id: c.ws, skill_id: c.skill, number: n === "seed" ? 1 : 2, content: "{}", content_hash: "h" })), as: "skillVersion" },
   skill_runs: spec(C, NONE, (c) => ({ workspace_id: c.ws, skill_id: c.skill, version_id: c.skillVersion, status: "ok" })),
   director_reports: spec(M, NONE, (c) => ({ workspace_id: c.ws, kind: "daily", period_start: "2026-01-01", content: "{}" })),
+  director_briefings: spec(M, NONE, (c) => ({ workspace_id: c.ws, kind: "daily", period_start: "2026-01-01", content: "{}" })),
+  director_items: spec(M, NONE, (c, n) => ({ workspace_id: c.ws, day: "2026-01-01", key: n, title: "t", href: "/x", score: 1, next_action: "a" })),
+  quality_findings: spec(M, NONE, (c, n) => ({ workspace_id: c.ws, channel: "email", origin: "human", subject_id: n, content_hash: "h", result: "APROVADO", severity: "soft", status: "warned" })),
   revenue_goals: spec([...M, "finance"], M, (c, n) => ({ workspace_id: c.ws, month: `${2000 + [...n].reduce((t, x) => t + x.charCodeAt(0), 0)}-01-01`, target_cents: 100 })),
   revenue_exclusions: spec([...C, "media", "finance"], M, (c) => ({ workspace_id: c.ws, opportunity_id: c.opportunity, reason: "test" })),
 };

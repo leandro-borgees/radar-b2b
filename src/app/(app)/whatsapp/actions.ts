@@ -10,6 +10,7 @@ import { enqueue } from "@/lib/jobs";
 import { COMMERCIAL, type Role } from "@/lib/roles";
 import { adminClient } from "@/lib/supabase/admin";
 import { emergencyReason } from "@/modules/maintenance/emergency";
+import { warningFor } from "@/modules/quality/preflight";
 import { noteResponse } from "@/modules/attendance/response";
 import { upsertContact } from "@/modules/crm/service";
 import { TEMPLATE_COLS, must, type Template } from "@/modules/whatsapp/context";
@@ -34,9 +35,10 @@ async function conversationContext(f: FormData) {
   return { ...ctx, ws: ctx.workspace.id, conversation: conversation!, path: `/whatsapp/${id}` };
 }
 
-function outcome(path: string, m: Message): never {
-  if (m.status === "accepted") return done(path, "Mensagem aceita pela Meta.");
-  if (m.status === "recorded") return done(path, "Envio simulado: nenhuma mensagem real saiu.");
+async function outcome(path: string, ws: string, m: Message): Promise<never> {
+  const warning = await warningFor(adminClient(), ws, "whatsapp", m.id);
+  if (m.status === "accepted") return done(path, `Mensagem aceita pela Meta.${warning}`);
+  if (m.status === "recorded") return done(path, `Envio simulado: nenhuma mensagem real saiu.${warning}`);
   return fail(path, m.status_detail ?? "A mensagem não foi enviada.");
 }
 
@@ -108,7 +110,7 @@ export async function sendReply(f: FormData) {
     return fail(path, message(e));
   }
   if (scheduledFor) done(path, "Envio agendado. A elegibilidade será conferida de novo na hora.");
-  outcome(path, sent);
+  await outcome(path, ws, sent);
 }
 
 async function ownMessage(f: FormData) {
@@ -135,7 +137,7 @@ export async function retryMessage(f: FormData) {
   } catch (e) {
     return fail(path, message(e));
   }
-  outcome(path, sent);
+  await outcome(path, ws, sent);
 }
 
 export async function cancelScheduled(f: FormData) {

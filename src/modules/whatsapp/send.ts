@@ -2,6 +2,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { isWhatsApp } from "./conversations";
 import { flag } from "@/lib/env";
 import { release, reserveSlot } from "@/lib/reserve";
+import { preflight } from "@/modules/quality/preflight";
 import { UNREADABLE, emergencyReason } from "@/modules/maintenance/emergency";
 import { TEMPLATE_COLS, checkEligibility, dailyLimit, must, type Template } from "./context";
 import { MetaError, getConnection, getToken, graph } from "./meta";
@@ -71,7 +72,7 @@ export async function dispatch(admin: SupabaseClient, workspaceId: string, messa
 
   let request: { token: string; phoneNumberId: string; payload: Record<string, unknown> };
   try {
-    const conversation = must(await admin.from("conversations").select("contact_id, phone")
+    const conversation = must(await admin.from("conversations").select("contact_id, phone, opportunity_id")
       .eq("workspace_id", workspaceId).eq("id", msg.conversation_id).single())!;
     if (!conversation.contact_id) return await block("Conversa sem contato associado.");
     if (String(conversation.phone).startsWith("web:")) return await block("Conversa do webchat: responda pela tela do webchat.");
@@ -90,6 +91,17 @@ export async function dispatch(admin: SupabaseClient, workspaceId: string, messa
       fromHour: spec.fromHour, toHour: spec.toHour, excludeMessageId: messageId,
     });
     if (refusal) return await block(refusal.reason);
+
+    // Fiscal independente: vale também para o envio simulado.
+    const automated = !!spec.automated || /^(auto|seq|proposal):/.test(msg.idempotency_key ?? "");
+    const quality = await preflight(admin, workspaceId, {
+      channel: "whatsapp", origin: automated ? "automated" : "human", subjectId: messageId, to: String(conversation.phone),
+      // Modelo da Meta: o texto enviado é o do modelo com os parâmetros, já em body.
+      text: msg.body ?? "", idempotencyKey: msg.idempotency_key, conversationId: msg.conversation_id,
+      opportunityId: conversation.opportunity_id as string | null,
+      approvedTexts: template?.internal_approved_at ? [template.body] : [],
+    });
+    if (!quality.allowed) return await block(quality.reason);
 
     const connection = await getConnection(admin, workspaceId);
     const token = flag("ALLOW_LIVE_SEND") && connection?.status === "connected" ? await getToken(admin, connection.id) : null;

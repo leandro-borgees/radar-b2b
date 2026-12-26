@@ -12,6 +12,7 @@ export default async function Page() {
     ["provedores", "Configuração guiada", "Situação de cada provedor, o que falta e teste sem envio"],
     ["conexoes", "Conexões", "Situação das integrações (somente leitura)"],
     ["saude", "Saúde do sistema", "Cron, fila em segundo plano e alertas"],
+    ["qualidade", "Qualidade dos envios", "Retidos, bloqueios e avisos do fiscal"],
     ...(role === "owner" ? [
       ["privacidade", "Privacidade (LGPD)", "Exportar, corrigir e anonimizar titulares; retenção"],
       ["auditoria", "Auditoria", "Trilha de ações da operação"],
