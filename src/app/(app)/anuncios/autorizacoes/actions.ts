@@ -67,15 +67,18 @@ export async function executeChange(f: FormData) {
     .eq("id", field(f, "approval")).eq("action_kind", "ads.change").maybeSingle();
   if (!data) fail(PAGE, "Pedido não encontrado.");
   const c = data!.content as Change;
-  let problem = "";
+  let problem = "", notice = "";
   try {
     const r = await executeAdChange(admin, workspace.id, data!.id, {
       authorizationId: c.authorizationId, campaignId: c.campaignId, action: c.action, newDailyBudgetCents: c.newDailyBudgetCents,
     }, { timeZone: workspace.timezone });
-    if (r.status !== "applied") problem = `Nada foi enviado à plataforma. ${r.blockers.join(" ")}`;
+    notice = r.notice ?? "";
+    if (r.status === "blocked") problem = `Nada foi enviado à plataforma. ${r.blockers.join(" ")}`;
+    else if (r.status === "failed") problem = `A plataforma não aplicou a mudança. ${r.blockers.join(" ")}`;
+    else if (r.status === "uncertain") problem = r.blockers.join(" ");
   } catch (e) {
     problem = message(e);
   }
   if (problem) fail(PAGE, problem);
-  done(PAGE, "Mudança aplicada.");
+  done(PAGE, `Mudança conferida na plataforma. ${notice}`.trim());
 }

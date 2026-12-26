@@ -5,6 +5,7 @@ import type { PGlite } from "@electric-sql/pglite";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { analyze, saveRecommendations } from "@/modules/ads/analysis";
 import { executeAdChange, requestAdChange, type Change } from "@/modules/ads/executor";
+import { ProviderError } from "@/modules/ads/http";
 import { recordLead } from "@/modules/ads/lead-intake";
 import { parseGoogleLead } from "@/modules/ads/leads";
 import { recommend, type MetricRow } from "@/modules/ads/recommend";
@@ -221,6 +222,24 @@ describe("fluxo no banco", () => {
       expect((await executeAdChange(db, ws, id, change(3000), { timeZone: TZ, liveAds: true })).status).toBe("blocked");
       expect((await run(id, change(3000), undefined, { liveAds: false })).apply).not.toHaveBeenCalled();
       expect((await one<{ status: string }>("select status from approvals where id = $1", [id])).status).toBe("approved");
+    });
+    it("adaptador: recusa 4xx falha; erro incerto é reconciliado pela leitura", async () => {
+      await pg.query("delete from campaign_changes");
+      const state = (cents: number) => ({ status: "paused" as const, budgetCents: cents, blockers: [] });
+      const exec = async (cents: number, write: () => Promise<void>, ...reads: (number | null)[]) => {
+        const id = await approve(change(cents));
+        const read = vi.fn(async () => { const v = reads.shift(); if (v == null) throw new Error("fora do ar"); return state(v); });
+        return executeAdChange(db, ws, id, change(cents), { timeZone: TZ, liveAds: true, adapter: { read, write } });
+      };
+      const timeout = async () => { throw new Error("tempo esgotado"); };
+      expect((await exec(3100, async () => { throw new ProviderError("recusado", 400); }, 2000)).status).toBe("failed");
+      expect((await exec(3200, timeout, 2000, 3200)).status).toBe("applied");
+      expect((await exec(3300, timeout, 2000, null)).status).toBe("uncertain");
+      const write = vi.fn(async () => {});
+      expect((await exec(3400, write, 3400)).notice).toContain("já estava");
+      expect(write).not.toHaveBeenCalled();
+      await pg.query("delete from campaign_changes");
+      await pg.query("update campaigns set daily_budget_cents = 2000 where id = $1", [campaign]);
     });
     it("aprovação expirada bloqueia", async () => {
       const id = await approve(change(3000));

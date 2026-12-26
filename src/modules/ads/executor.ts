@@ -1,17 +1,19 @@
 /**
  * Mudanças em campanhas publicadas, sempre dentro de uma autorização e com aprovação consumida.
- * Não há adaptador de API: sem ele nada é enviado à plataforma (preparação/sandbox).
+ * O estado remoto é lido e revalidado antes do efeito e conferido depois (adapter.ts).
+ * Sem ALLOW_LIVE_ADS nada é lido nem enviado à plataforma.
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { flag } from "@/lib/env";
 import { today } from "@/lib/format";
 import { consumeApproval, requestApproval } from "@/modules/agents/approvals";
 import { zonedToIso } from "@/modules/crm/util";
+import { providerAdapter, reached, type AdAdapter, type RemoteState } from "./adapter";
+import { ProviderError, type Fetch } from "./http";
 
-export const ACTIONS = { set_budget: "Alterar verba diária", pause: "Pausar campanha" } as const;
+export const ACTIONS = { set_budget: "Alterar verba diária", pause: "Pausar campanha", resume: "Reativar campanha" } as const;
 export type Action = keyof typeof ACTIONS;
 export const ACTION_KIND = "ads.change";
-export const NO_ADAPTER = "Alteração automática indisponível: não há integração conferida para mudar campanhas publicadas. Faça a mudança no gerenciador da plataforma.";
 
 export type Change = { authorizationId: string; campaignId: string; action: Action; newDailyBudgetCents: number | null };
 export type Authorization = {
@@ -43,6 +45,13 @@ export function authorizationBlockers(a: Authorization, change: Change, ctx: {
       e.push("Verba acima do limite autorizado.");
     }
   }
+  if (change.action === "resume") {
+    // Reativar volta a gastar: a verba em vigor precisa caber no limite.
+    const value = Number(ctx.campaign.daily_budget_cents);
+    if (!(value > 0) || value + (a.campaign_id ? 0 : ctx.otherBudgetsCents) > Number(a.max_daily_budget_cents)) {
+      e.push("Verba da campanha acima do limite autorizado.");
+    }
+  }
   return e;
 }
 
@@ -62,12 +71,13 @@ async function evaluate(admin: SupabaseClient, ws: string, change: Change, timeZ
     { change: { type?: string; authorizationId?: string } }[];
   const others = (must(await admin.from("campaigns").select("id,daily_budget_cents,external_id")
     .eq("workspace_id", ws).eq("connection_id", auth.connection_id)) ?? []) as TargetCampaign[];
-  const blockers = authorizationBlockers(auth, change, {
+  const ctx = {
     campaign, now,
     changesToday: logs.filter((l) => l.change.type === "ads_change_attempt" && l.change.authorizationId === auth.id).length,
     otherBudgetsCents: others.filter((c) => c.external_id && c.id !== campaign.id)
       .reduce((t, c) => t + Number(c.daily_budget_cents), 0),
-  });
+  };
+  const blockers = authorizationBlockers(auth, change, ctx);
   const creator = auth.created_by ? must(await admin.from("memberships").select("role").eq("workspace_id", ws)
     .eq("user_id", auth.created_by).is("revoked_at", null).maybeSingle()) as { role: string } | null : null;
   if (creator?.role !== "owner") blockers.push("Quem autorizou não é mais proprietário.");
@@ -77,7 +87,11 @@ async function evaluate(admin: SupabaseClient, ws: string, change: Change, timeZ
     currentDailyBudgetCents: Number(campaign.daily_budget_cents),
     newDailyBudgetCents: change.action === "set_budget" ? change.newDailyBudgetCents : null,
   };
-  return { blockers, content, connected: conn?.status === "connected" };
+  return {
+    blockers, content, connected: conn?.status === "connected",
+    // Mesmos limites, com a verba que está de fato na plataforma.
+    withBudget: (cents: number) => authorizationBlockers(auth, change, { ...ctx, campaign: { ...campaign, daily_budget_cents: cents } }),
+  };
 }
 
 const approval = (content: AdChange) => ({
@@ -96,19 +110,37 @@ export async function requestAdChange(admin: SupabaseClient, ws: string, change:
   return { approvalId, blockers };
 }
 
-export type ExecuteResult = { status: "applied" | "blocked" | "failed"; blockers: string[] };
+export type ExecuteResult = { status: "applied" | "blocked" | "failed" | "uncertain"; blockers: string[]; notice?: string };
+
+const errorText = (e: unknown) => (e instanceof Error ? e.message : String(e)).slice(0, 500);
+/** 4xx (menos tempo esgotado e excesso de chamadas) é recusa: nada mudou. */
+const refused = (e: unknown) => e instanceof ProviderError && e.status >= 400 && e.status < 500 && ![408, 429].includes(e.status);
 
 /** Revalida tudo sobre o estado atual; a aprovação só é consumida imediatamente antes do efeito. */
 export async function executeAdChange(admin: SupabaseClient, ws: string, approvalId: string, change: Change, opts: {
-  timeZone: string; apply?: (content: AdChange) => Promise<void>; liveAds?: boolean; now?: Date;
+  timeZone: string; apply?: (content: AdChange) => Promise<void>; adapter?: AdAdapter; fetch?: Fetch; liveAds?: boolean; now?: Date;
 }): Promise<ExecuteResult> {
-  const { blockers, content, connected } = await evaluate(admin, ws, change, opts.timeZone, opts.now ?? new Date());
+  const { blockers, content, connected, withBudget } = await evaluate(admin, ws, change, opts.timeZone, opts.now ?? new Date());
   if (!(opts.liveAds ?? flag("ALLOW_LIVE_ADS"))) blockers.push("Publicação real desligada (ALLOW_LIVE_ADS).");
   if (content && !connected) blockers.push("Conta de anúncios não está conectada.");
-  if (!opts.apply) blockers.push(NO_ADAPTER);
   const log = async (entry: Record<string, unknown>) => {
     must(await admin.from("campaign_changes").insert({ workspace_id: ws, campaign_id: change.campaignId, change: entry }));
   };
+  // `apply` substitui o adaptador inteiro (sem leitura remota).
+  const adapter = opts.apply ? null : opts.adapter ?? providerAdapter(admin, ws, opts.fetch);
+  let remote: RemoteState | null = null;
+  if (adapter && content && !blockers.length) {
+    try {
+      remote = await adapter.read(content, content);
+      blockers.push(...remote.blockers);
+      if (content.action === "resume") {
+        if (remote.budgetCents === null) blockers.push("Não foi possível determinar a verba em vigor na plataforma.");
+        else blockers.push(...withBudget!(remote.budgetCents));
+      }
+    } catch (e) {
+      blockers.push(`Não foi possível conferir a campanha na plataforma: ${errorText(e)}`);
+    }
+  }
   if (!blockers.length && !await consumeApproval(admin, ws, approvalId, approval(content!))) {
     blockers.push("Aprovação ausente, expirada, já usada ou diferente do que seria executado.");
   }
@@ -118,17 +150,38 @@ export async function executeAdChange(admin: SupabaseClient, ws: string, approva
   }
   // Registrado antes do efeito: tentativa incerta também conta na frequência.
   await log({ type: "ads_change_attempt", ...content! });
-  try {
-    await opts.apply!(content!);
-  } catch (e) {
-    const message = (e instanceof Error ? e.message : String(e)).slice(0, 500);
-    await log({ type: "ads_change_error", authorizationId: change.authorizationId, message });
-    return { status: "failed", blockers: [message] };
-  }
-  if (content!.newDailyBudgetCents) {
-    must(await admin.from("campaigns").update({ daily_budget_cents: content!.newDailyBudgetCents }).eq("workspace_id", ws).eq("id", change.campaignId));
+  const fail = async (status: "failed" | "uncertain", message: string): Promise<ExecuteResult> => {
+    await log({ type: status === "failed" ? "ads_change_error" : "ads_change_uncertain", authorizationId: change.authorizationId, message });
+    return { status, blockers: [message] };
+  };
+  let notice = remote?.notice;
+  if (!adapter) {
+    try {
+      await opts.apply!(content!);
+    } catch (e) {
+      return fail("failed", errorText(e));
+    }
+  } else if (reached(remote!, content!)) {
+    notice = ["A plataforma já estava assim; nada foi enviado.", notice].filter(Boolean).join(" ");
   } else {
-    must(await admin.from("campaigns").update({ status: "paused" }).eq("workspace_id", ws).eq("id", change.campaignId));
+    let problem: unknown = null;
+    try {
+      await adapter.write(content!, content!);
+    } catch (e) {
+      if (refused(e)) return fail("failed", errorText(e));
+      problem = e;
+    }
+    // Reconciliação: quem diz o que aconteceu é a leitura, não a resposta do envio.
+    const after = await adapter.read(content!, content!).catch(() => null);
+    if (!after || !reached(after, content!)) {
+      return fail("uncertain", `Resultado não confirmado; confira no gerenciador antes de pedir outra mudança.${
+        problem ? ` ${errorText(problem)}` : ""}`);
+    }
   }
-  return { status: "applied", blockers: [] };
+  const patch = content!.action === "set_budget"
+    ? { daily_budget_cents: content!.newDailyBudgetCents }
+    : { status: content!.action === "pause" ? "paused" : "active" };
+  must(await admin.from("campaigns").update(patch).eq("workspace_id", ws).eq("id", change.campaignId));
+  await log({ type: "ads_change_applied", authorizationId: change.authorizationId, action: content!.action, notice });
+  return { status: "applied", blockers: [], notice };
 }

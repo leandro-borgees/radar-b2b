@@ -3,7 +3,7 @@ import { Badge, buttonCls, Card, Empty, Field, Flash, ghostCls, inputCls, PageHe
 import { requireContext } from "@/lib/auth";
 import { flag } from "@/lib/env";
 import { brl, date } from "@/lib/format";
-import { ACTIONS, NO_ADAPTER, type Action } from "@/modules/ads/executor";
+import { ACTIONS, type Action } from "@/modules/ads/executor";
 import { createAuthorization, executeChange, requestChange, revokeAuthorization } from "./actions";
 
 const APPROVAL: Record<string, string> = { pending: "Aguardando aprovação", approved: "Aprovado", rejected: "Recusado", used: "Usado", revoked: "Substituído", expired: "Expirado" };
@@ -32,9 +32,11 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ t
         <Link className={ghostCls} href="/anuncios">Voltar</Link>
       </PageHeader>
       <Flash params={sp} />
-      <p className="mb-4 rounded-md bg-amber-50 p-3 text-sm text-amber-900">
-        {NO_ADAPTER}{!flag("ALLOW_LIVE_ADS") && " A publicação real também está desligada (ALLOW_LIVE_ADS)."}
-      </p>
+      {!flag("ALLOW_LIVE_ADS") && (
+        <p className="mb-4 rounded-md bg-amber-50 p-3 text-sm text-amber-900">
+          A publicação real está desligada (ALLOW_LIVE_ADS): nada é lido nem alterado na plataforma.
+        </p>
+      )}
       <p className="mb-2 text-sm text-stone-600">
         O limite de &quot;Todas da conta&quot; soma só as campanhas registradas no Radar; as criadas direto no gerenciador não entram.
       </p>
