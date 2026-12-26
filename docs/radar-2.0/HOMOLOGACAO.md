@@ -2,7 +2,7 @@
 
 Estado em 25/12/2026.
 
-**Nenhuma fase está homologada.** Todas as 12 fases estão como "implementado" (com testes locais) ou "parcial". Dependências externas estão como "bloqueado externamente". O Radar 2.0 não está pronto para produção: falta aplicar as migrações 0013 a 0019, abrir as telas no navegador, exercitar os serviços reais e configurar a operação.
+**Nenhuma fase está homologada.** Todas as 12 fases estão como "implementado" (com testes locais) ou "parcial". Dependências externas estão como "bloqueado externamente". O Radar 2.0 não está pronto para produção: as migrações 0011 a 0019 já estão no Supabase; falta publicar o código, abrir as telas no navegador, exercitar os serviços reais e configurar a operação.
 
 Estados usados: **implementado** (código e testes locais passam), **homologado** (validado em ambiente real com dados descartáveis e com a pessoa responsável aceitando), **parcial** (faltam partes do critério), **bloqueado externamente** (depende de credencial, aprovação, contrato ou dado que não existe no repositório).
 
@@ -20,7 +20,7 @@ O que **não** foi feito nesta verificação:
 - Nenhuma tela foi aberta no navegador. Roteiro 15 (uso em celular e computador) está como `it.todo`.
 - Não houve chamada a PostgREST, Auth ou Storage reais. A RLS foi testada em PGlite com as migrações do projeto.
 - Nenhuma integração externa foi exercitada (WhatsApp, Meta, Google, OpenAI, Anthropic, PNCP).
-- No Supabase só a 0011 e a 0012 foram aplicadas (25/12/2026); da 0013 à 0019 faltam. O branch `main` não foi alterado.
+- As migrações 0011 a 0019 foram aplicadas no Supabase em 25/12/2026. O branch `main` não foi alterado.
 - Os scripts `scripts/e2e*.ts` não foram executados (gravam no Supabase).
 
 ## 2. Matriz das 12 fases
@@ -29,7 +29,7 @@ Evidência: arquivos principais, rotas, testes e commits. Os caminhos são relat
 
 | Fase | Estado | Evidência (código, rotas, testes, commit) | Pendências e bloqueios |
 |---|---|---|---|
-| 1. Fundação multiagentes e central de comando | implementado | `src/modules/agents/` (runtime, registro dos 13 agentes, aprovações); `/comando`, `/agentes`, `/assistente`, `/configuracoes/radar`; migração 0011; `tests/agents.test.ts`, `tests/assistant.test.ts`, `tests/ai.test.ts`; roteiro 14; commits `83bf7b3`, `176d645`, `c61b388`, `331a811` | Depende da 0011 no Supabase. O plano do diretor inclui recomendações de anúncio, erros de conexão, autorizações a vencer, verba do mês, riscos e itens que precisam da pessoa (`tests/pause.test.ts`). Estados de carregamento e erro em `src/app/(app)/loading.tsx`, `error.tsx` e `global-error.tsx`. Telas não abertas no navegador. |
+| 1. Fundação multiagentes e central de comando | implementado | `src/modules/agents/` (runtime, registro dos 13 agentes, aprovações); `/comando`, `/agentes`, `/assistente`, `/configuracoes/radar`; migração 0011; `tests/agents.test.ts`, `tests/assistant.test.ts`, `tests/ai.test.ts`; roteiro 14; commits `83bf7b3`, `176d645`, `c61b388`, `331a811` | O plano do diretor inclui recomendações de anúncio, erros de conexão, autorizações a vencer, verba do mês, riscos e itens que precisam da pessoa (`tests/pause.test.ts`). Estados de carregamento e erro em `src/app/(app)/loading.tsx`, `error.tsx` e `global-error.tsx`. Telas não abertas no navegador. |
 | 2. Radar de inteligência comercial | parcial | `src/modules/intel/`, `signals/`, `radar/`; `/radar` (fontes, revisões, importar, pesquisa), `/sinais`, `/sinais/fontes`, `/calendario`, `/concorrencia`; migrações 0010 e 0012; `tests/radar.test.ts` (18), `tests/signals.test.ts` (9), `tests/signals-ai.test.ts` (16), `tests/intel.test.ts` (13), `tests/zones.test.ts` (2), `tests/pncp.test.ts` (6); commit `6e6e6d2` | Nenhuma fonte de sinais real foi coletada. Calendário 2027: a Portaria PREF 1.617/2026 só dá meses para alguns feriados e há datas de feiras a reconferir. |
 | 3. Inteligência empresarial e enriquecimento | implementado | `src/modules/contacts/` (busca no site, extração, validação, agente `enrichment`), `src/modules/companies/dossier.ts`, `src/modules/prospecting/` (CNPJ, IBGE, Minha Receita); `/empresas`, `/empresas/[id]`, `/empresas/contatos`, `/empresas/localizar`, `/empresas/qualidade`; migração 0012; `tests/contacts.test.ts` (10), `tests/enrichment.test.ts` (16), `tests/prospecting.test.ts` (10); roteiro 2; commits `ae21d19`, `1e54f97`, `f44c0f6` | Medição de precisão e completude com amostra real não feita (o prompt pede). Provedores pagos (Econodata, Apollo) não contratados. Minha Receita sem garantia de disponibilidade. |
 | 4. Central comercial, CRM e lead score | implementado | `src/modules/scoring/` (score 0 a 100, classes A/B/C, SLA de inbound); `src/modules/crm/`; `/hoje`, `/vendas`, `/funil`, `/funil/triagem`; migração 0013 (colunas de score) e 0016; `tests/scoring.test.ts` (9), `tests/crm.test.ts` (17), `tests/sales-funnel.test.ts` (6), `tests/queue.test.ts` (2); commit `a819eaa` | SLA fixo seg–sex 9h às 18h, sem feriados. `/hoje` e `/vendas` carregam tabelas inteiras em memória. Horas de operação não são registradas, então indicadores de tempo humano economizado não existem. |
@@ -208,7 +208,7 @@ Nenhuma destas ações foi feita. Cada uma exige autorização explícita da pes
 
 | # | Ação | Quem autoriza ou fornece | Estado atual | Risco se feita sem cuidado |
 |---|---|---|---|---|
-| 1 | Aplicar migrações 0013 a 0019 no Supabase de produção | Responsável | 0011 e 0012 feitas | Quebra entrada de lead, WhatsApp, ganho e perda, PNCP e telas de empresas |
+| 1 | Aplicar migrações 0011 a 0019 no Supabase de produção | Responsável | Feito em 25/12/2026 | Nada: pré-requisito do deploy atendido |
 | 2 | Backup do Supabase e teste de restauração | Responsável | Não feito | Perda de dados em caso de erro |
 | 3 | Merge ou push para `main` | Responsável | Não feito | Push em `main` publica em produção |
 | 4 | Configurar variáveis na Vercel ou na VPS (`CRON_SECRET`, `APP_ENCRYPTION_KEY`, `NEXT_PUBLIC_APP_URL`) | Responsável | Não feito | Tokens cifrados perdidos se a chave mudar |
@@ -237,7 +237,7 @@ Decisões em aberto (precisam de resposta do responsável):
 
 1. **Pausa geral de automações (resolvido no código).** A pausa geral também adia os trabalhos automáticos: sequências de WhatsApp, conversões, importação de anúncios, PNCP diário, radar de eventos, coleta de sinais, pontuação e limpeza de arquivos (`src/modules/maintenance/pause.ts`, aplicado no `tick.ts`). Ações manuais (mensagem agendada por uma pessoa, coleta ou varredura pedida na tela, reprocessamento) continuam.
 2. **Contas protegidas.** O prompt pede preservar o bloqueio. O dono pediu para desligar (migração 0008). Os dados e as chamadas foram mantidos. Confirmar a decisão.
-3. **Migração 0008 no Supabase.** O README registra só 0001 a 0007 como aplicadas. Confirmar se 0008 a 0010 estão aplicadas.
+3. **Migrações 0008 a 0010.** Confirmadas como aplicadas no Supabase em 25/12/2026.
 
 Limitações conhecidas:
 
