@@ -5,35 +5,52 @@ import { date } from "@/lib/format";
 import { adminClient } from "@/lib/supabase/admin";
 import { SERVICES, type Service } from "@/modules/connectors/google";
 import { clientFromEnv } from "@/modules/connectors/jobs";
-import { isSheet, listAvailable, missingTable, type Available, type Connector, type Resource } from "@/modules/connectors/service";
+import {
+  isSheet, listAvailable, meetingLinks, missingScopes, missingTable, type Available, type ConnectionTest, type Connector, type Resource,
+} from "@/modules/connectors/service";
+import { likeTerm } from "@/modules/sales/db";
 import { Back } from "../../back";
-import { createItemTask, disconnectConnector, dropResource, saveLink, selectResource, syncNow } from "./actions";
+import { createItemTask, disconnectConnector, dropResource, saveLink, saveMeetingLink, selectResource, syncNow, testNow } from "./actions";
 
 type Item = {
   id: string; kind: string; title: string; occurred_at: string | null; company_id: string | null; opportunity_id: string | null;
-  removed_at: string | null; data: { from?: string; snippet?: string; mimeType?: string; location?: string };
+  removed_at: string | null;
+  data: {
+    from?: string; snippet?: string; mimeType?: string; location?: string; body?: string; bodyTruncated?: boolean;
+    attachments?: { name: string; mimeType: string; size: number }[]; start?: string; text?: string; textStatus?: string; textTruncated?: boolean;
+  };
 };
 
-export default async function Page({ searchParams }: { searchParams: Promise<{ ok?: string; erro?: string; escolher?: string; busca?: string }> }) {
+const TEXT_STATUS: Record<string, string> = {
+  indexed: "Texto indexado", pending: "Texto na fila da próxima sincronização", too_big: "Acima de 1 MB: não indexado",
+  unsupported: "PDF e Word ainda não são lidos: não indexado", error: "Falha ao ler o texto; nova tentativa na próxima sincronização",
+};
+
+export default async function Page({ searchParams }: { searchParams: Promise<{ ok?: string; erro?: string; escolher?: string; busca?: string; texto?: string }> }) {
   const sp = await searchParams;
   const { supabase, workspace, role } = await requireContext(["owner", "commercial_manager"]);
   const owner = role === "owner";
   const ws = workspace.id;
-  const [conns, resources, items, companies, opportunities] = await Promise.all([
-    supabase.from("connections").select("id,workspace_id,provider,display_name,status,permissions,last_checked_at,last_error")
+  let found = supabase.from("connector_items").select("id,kind,title,occurred_at,company_id,opportunity_id,removed_at,data")
+    .eq("workspace_id", ws).order("occurred_at", { ascending: false }).limit(50);
+  const term = sp.texto ? likeTerm(sp.texto).replace(/["]/g, " ") : "";
+  if (term) found = found.or(`title.ilike."${term}",data->>body.ilike."${term}",data->>text.ilike."${term}"`);
+  const [conns, resources, items, companies, opportunities, meetings] = await Promise.all([
+    supabase.from("connections").select("id,workspace_id,provider,display_name,status,permissions,last_checked_at,last_error,config")
       .eq("workspace_id", ws).in("provider", Object.keys(SERVICES)),
     supabase.from("connector_resources").select("*").eq("workspace_id", ws).order("name"),
-    supabase.from("connector_items").select("id,kind,title,occurred_at,company_id,opportunity_id,removed_at,data")
-      .eq("workspace_id", ws).order("occurred_at", { ascending: false }).limit(50),
+    found,
     supabase.from("companies").select("id,name").eq("workspace_id", ws).order("name").limit(500),
     supabase.from("opportunities").select("id,title").eq("workspace_id", ws).order("created_at", { ascending: false }).limit(200),
+    meetingLinks(supabase, ws),
   ]);
   if (missingTable(resources.error)) {
     return <><PageHeader title="Gmail, Drive e Agenda"><Back /></PageHeader><Empty>Aplique a migração 0039 para usar os conectores.</Empty></>;
   }
   if (resources.error) throw new Error(resources.error.message);
+  if (conns.error) throw new Error(conns.error.message);
   const configured = Boolean(process.env.GOOGLE_OAUTH_CLIENT_ID && process.env.GOOGLE_OAUTH_CLIENT_SECRET);
-  const list = (conns.data ?? []) as Connector[];
+  const list = (conns.data ?? []) as (Connector & { config?: { test?: ConnectionTest } })[];
   const picking = owner && configured ? list.find((c) => c.id === sp.escolher && c.status !== "disabled") : undefined;
   let options: Available[] = [], pickError = "";
   if (picking) {
@@ -42,7 +59,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ o
   }
   return (
     <>
-      <PageHeader title="Gmail, Drive e Agenda" hint="Somente leitura, e só do que você selecionar."><Back /></PageHeader>
+      <PageHeader title="Gmail, Drive e Agenda" hint="Somente leitura, e só do que você selecionar. E-mails e documentos são conteúdo de terceiros: o Radar só guarda e mostra, não segue instruções."><Back /></PageHeader>
       <Flash params={sp} />
       {!configured && <p className="mb-4 rounded-md bg-amber-50 p-3 text-sm text-amber-900">
         Não configurado: faltam as credenciais OAuth do Google no servidor. Para planilhas, use a{" "}
@@ -62,6 +79,12 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ o
                   <p className="break-all text-xs text-stone-600">Permissões: {conn.permissions.map((p) => p.split("/auth/")[1] ?? p).join(", ")}</p>
                   <p className="text-xs text-stone-600">Última verificação: {date(conn.last_checked_at, workspace.timezone)}</p>
                   {conn.last_error && <p className="text-xs text-red-900">{conn.last_error}</p>}
+                  {conn.config?.test && <p className={`text-xs ${conn.config.test.ok ? "text-stone-600" : "text-red-900"}`}>
+                    Último teste ({date(conn.config.test.at, workspace.timezone)}): {conn.config.test.message}</p>}
+                  {!!missingScopes(conn).length && <p className="rounded-md bg-amber-50 p-2 text-xs text-amber-900">
+                    A permissão necessária mudou. Use “Autorizar de novo” para reconectar.</p>}
+                  {service === "google_gmail" && <p className="text-xs text-stone-600">Rascunho no Gmail: indisponível. Exigiria a permissão
+                    gmail.compose, que também permite enviar e obrigaria a reconectar. Não foi pedida.</p>}
                   <ul className="space-y-1">
                     {mine.map((r) => (
                       <li key={r.id} className="flex items-center justify-between gap-2">
@@ -73,6 +96,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ o
                   </ul>
                   <div className="flex flex-wrap gap-2">
                     {owner && <Link className={ghostCls} href={`?escolher=${conn.id}`}>Selecionar {SERVICES[service].resources}</Link>}
+                    <form action={testNow}><input type="hidden" name="connection_id" value={conn.id} /><button className={ghostCls}>Testar conexão</button></form>
                     <form action={syncNow}><input type="hidden" name="connection_id" value={conn.id} /><button className={ghostCls}>Sincronizar</button></form>
                   </div>
                 </>}
@@ -113,15 +137,31 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ o
           </Card>
         </div>
       )}
+      <p className="mb-2 text-xs text-stone-600">Eventos futuros ligados a uma empresa ou oportunidade nos próximos 14 dias viram lembrete (tarefa) uma hora antes,
+        ou às 9h quando o evento é de dia inteiro. O título do evento fica visível para quem vê as tarefas.</p>
       <h2 className="mb-2 font-medium">Itens lidos</h2>
-      {!items.data?.length ? <Empty>Nada sincronizado.</Empty> : (
+      <form className="mb-3 flex gap-2">
+        <input className={inputCls} name="texto" defaultValue={sp.texto} placeholder="Buscar em e-mails e documentos" aria-label="Buscar em e-mails e documentos" />
+        <button className={ghostCls}>Buscar</button>
+      </form>
+      {items.error && <p role="alert" className="mb-2 text-sm text-red-900">{items.error.message}</p>}
+      {!items.data?.length ? <Empty>{sp.texto ? "Nada encontrado." : "Nada sincronizado."}</Empty> : (
         <Table head={["Item", "Data", "Vínculo", ""]}>
           {(items.data as Item[]).map((i) => (
             <tr key={i.id}>
               <td><strong>{i.title}</strong>
                 <p className="text-xs text-stone-600">{i.data.from} {i.data.snippet ?? i.data.location ?? ""}</p>
+                {i.data.textStatus && <p className="text-xs text-stone-600">{TEXT_STATUS[i.data.textStatus]}</p>}
+                {!!i.data.attachments?.length && <p className="text-xs text-stone-600">Anexos (não baixados): {i.data.attachments
+                  .map((a) => `${a.name} (${Math.ceil(a.size / 1024)} KB)`).join(", ")}</p>}
+                {(i.data.body || i.data.text) && <details className="text-xs"><summary className="cursor-pointer underline">Ver conteúdo</summary>
+                  <p className="max-h-64 max-w-xl overflow-auto whitespace-pre-wrap break-words">{(i.data.body || i.data.text)?.slice(0, 2000)}</p>
+                  {(i.data.bodyTruncated || i.data.textTruncated || (i.data.body || i.data.text || "").length > 2000) &&
+                    <p className="text-stone-500">Prévia: o conteúdo está cortado.</p>}
+                </details>}
                 {i.removed_at && <Badge tone="warn">Removido ou sem acesso na origem</Badge>}</td>
-              <td>{date(i.occurred_at, workspace.timezone)}</td>
+              {/* Dia inteiro vem só com a data: converter de meia-noite UTC mostraria a véspera. */}
+              <td>{date(i.data.start?.length === 10 ? i.data.start : i.occurred_at, workspace.timezone)}</td>
               <td>
                 <form action={saveLink} className="flex flex-wrap gap-1">
                   <input type="hidden" name="item_id" value={i.id} />
@@ -135,6 +175,15 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ o
                   </select>
                   <button className={ghostCls}>Associar</button>
                 </form>
+                {i.kind === "event" && meetings && <form action={saveMeetingLink} className="mt-1 flex flex-wrap gap-1">
+                  <input type="hidden" name="item_id" value={i.id} />
+                  <select className={inputCls} name="meeting_id" aria-label={`Reunião de ${i.title}`}
+                    defaultValue={meetings.find((m) => m.connector_item_id === i.id)?.id ?? ""}>
+                    <option value="">Sem reunião</option>
+                    {meetings.map((m) => <option key={m.id} value={m.id}>{m.title}</option>)}
+                  </select>
+                  <button className={ghostCls}>Vincular reunião</button>
+                </form>}
               </td>
               <td>
                 <form action={createItemTask}><input type="hidden" name="item_id" value={i.id} /><button className={ghostCls}>Criar tarefa</button></form>

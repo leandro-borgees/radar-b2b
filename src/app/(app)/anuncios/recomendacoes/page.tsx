@@ -13,6 +13,7 @@ const KIND: Record<string, string> = {
   negative_term: "Termo para negativar", waste: "Desperdício", creative: "Criativo", landing_page: "Página de destino",
   tracking: "Rastreamento", sample: "Amostra", ctr: "Poucos cliques", qualification: "Qualificação",
   delay: "Demora comercial", closing: "Fechamento", margin: "Margem",
+  keyword: "Nova palavra-chave", budget: "Verba", bid: "Lance", copy: "Texto do anúncio", ab_test: "Teste A/B",
 };
 
 export default async function Page({ searchParams }: {
@@ -40,6 +41,11 @@ export default async function Page({ searchParams }: {
       <p className="mb-3 text-sm text-stone-600">
         Mínimos: {LIMITS.termClicks} cliques por termo, {LIMITS.pageClicks} cliques por campanha, {LIMITS.creativeImpressions} impressões por anúncio.
       </p>
+      <p className="mb-3 text-sm text-stone-600">
+        Aceitar não muda nada na plataforma: verba vai por <Link className="underline" href="/anuncios/autorizacoes">Autorizações</Link>;
+        texto, palavra e lance, em um rascunho novo ou no gerenciador. Público: falta dado (não há métricas por idade ou região importadas).
+        Sem métricas reais com o mínimo abaixo, nenhuma proposta é feita.
+      </p>
       {editor && <form action={runAnalysis} className="mb-4"><button className={buttonCls}>Analisar agora</button></form>}
       <form className="mb-4 flex flex-wrap gap-2">
         <select name="situacao" defaultValue={status} aria-label="Situação" className={inputCls + " md:w-44"}>
@@ -54,16 +60,25 @@ export default async function Page({ searchParams }: {
       </form>
       {data.length ? (
         <div className="space-y-3">
-          {data.slice(0, SIZE).map((r) => (
+          {data.slice(0, SIZE).map((r) => {
+            // Evidência antiga pode ser um texto solto, não um objeto.
+            const evidence: Record<string, unknown> = r.evidence && typeof r.evidence === "object" ? r.evidence : { detalhe: r.evidence };
+            return (
             <Card key={r.id} title={KIND[r.kind] ?? r.kind}>
               <p className="text-sm">{r.title}</p>
               <p className="mt-1 text-sm text-stone-600">
                 <Badge tone={r.confidence === "insufficient" ? "neutral" : "warn"}>confiança: {CONFIDENCE[r.confidence]}</Badge>{" "}
                 risco {RISK[r.risk]} · janela de {r.window_days} dias · amostra {r.sample_size} · {STATUS[r.status]} · {date(r.created_at, workspace.timezone)}
               </p>
+              {"depois" in evidence && (
+                <p className="mt-1 text-sm">
+                  Antes: {String(evidence.antes)}<br />
+                  Depois (proposta): {String(evidence.depois)}
+                </p>
+              )}
               <details className="mt-1 text-sm">
                 <summary className="cursor-pointer">Evidência</summary>
-                <ul>{Object.entries(r.evidence as Record<string, unknown>).map(([k, v]) => <li key={k}>{k}: {String(v)}</li>)}</ul>
+                <ul>{Object.entries(evidence).map(([k, v]) => <li key={k}>{k}: {String(v)}</li>)}</ul>
               </details>
               {editor && r.status !== "applied" && (
                 <form action={setStatus} className="mt-2 flex flex-wrap gap-2">
@@ -74,7 +89,8 @@ export default async function Page({ searchParams }: {
                 </form>
               )}
             </Card>
-          ))}
+          );
+          })}
         </div>
       ) : <Empty>Nenhuma recomendação.</Empty>}
       <Pagination page={page} hasNext={data.length > SIZE} base={base} />

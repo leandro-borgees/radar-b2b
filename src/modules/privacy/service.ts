@@ -304,6 +304,11 @@ export async function anonymizeSubject(
     await revokeMeeting(db, ws, String(m.id));
     await patch("meetings", [m.id], { title: REMOVED, purpose: REMOVED });
   }
+  // Tarefas e lembretes criados a partir desses itens levam o título deles.
+  await patch("tasks", ids(d.connectorItems), { title: REMOVED });
+  for (const part of chunks(ids(d.connectorItems) as string[])) {
+    ok(await db.from("tasks").update({ title: REMOVED }).eq("workspace_id", ws).in("dedupe_key", part.map((id) => `calendar:${id}`)));
+  }
   await patch("connector_items", ids(d.connectorItems), {
     erased_at: new Date().toISOString(), title: REMOVED, data: {}, emails: "", company_id: null, contact_id: null, opportunity_id: null,
   });
@@ -385,6 +390,20 @@ async function scrubMentions(db: SupabaseClient, ws: string, c: Contact, sharedP
   const skills = await db.from("skill_runs").select("id").limit(1);
   if (!skills.error) await scrub("skill_runs", ["input", "output", "error"], { input: {}, output: null, error: null });
   else if (!["42P01", "PGRST205"].includes(skills.error.code ?? "")) throw new Error(skills.error.message);
+  // Corpo de e-mail e texto de documento (0039) podem citar quem não está nos endereços. O item é apagado
+  // inteiro e marcado, para a próxima sincronização não trazer de volta.
+  if (await hasTable(db, "connector_items")) {
+    // Linhas quebradas no meio do nome contam como espaço.
+    const flat = (v: unknown) => JSON.stringify(v ?? "").replace(/(?:\\[nrt]|\s)+/g, " ").toLowerCase();
+    const cited = (await fetchAll<Row>((a, b) => db.from("connector_items").select("id,title,data").eq("workspace_id", ws).order("id").range(a, b) as never))
+      .filter((r) => terms.some((t) => flat([r.title, r.data]).includes(t)));
+    const citedIds = cited.map((r) => r.id as string);
+    await write("connector_items", cited, { erased_at: new Date().toISOString(), title: REMOVED, data: {}, emails: "" });
+    for (const part of chunks(citedIds)) {
+      ok(await db.from("tasks").update({ title: REMOVED }).eq("workspace_id", ws).in("id", part));
+      ok(await db.from("tasks").update({ title: REMOVED }).eq("workspace_id", ws).in("dedupe_key", part.map((id) => `calendar:${id}`)));
+    }
+  }
   await rewrite("agent_memory", "value");
   await rewrite("director_reports", "content");
   // Cenários salvos (0045): o nome é digitado por pessoa.

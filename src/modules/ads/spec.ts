@@ -7,6 +7,9 @@ export type Channel = "google_search" | "instagram";
 export const SUGGESTED_KEYWORDS = ["garrafas personalizadas para eventos", "squeeze personalizado em atacado"];
 
 const lines = z.array(z.string().trim().min(1));
+/** Peça aprovada do estúdio usada no anúncio; entra no spec e, portanto, no hash da aprovação. */
+const studioRef = z.object({ assetId: z.string(), version: z.number().int(), hash: z.string(), texts: z.array(z.string()) });
+export type StudioRef = z.infer<typeof studioRef>;
 
 export const googleSpecSchema = z.object({
   geoTargetIds: z.array(z.string()).default([]),
@@ -24,6 +27,7 @@ export const googleSpecSchema = z.object({
     headlines: lines.default([]),
     descriptions: lines.default([]),
   })).default([]),
+  studio: studioRef.optional(),
 });
 export type GoogleSpec = z.infer<typeof googleSpecSchema>;
 
@@ -40,6 +44,7 @@ export const instagramSpecSchema = z.object({
   // Gravados explicitamente: posicionamento automático nunca é aceito.
   publisher_platforms: z.array(z.string()).default([]),
   instagram_positions: z.array(z.string()).default([]),
+  studio: studioRef.optional(),
 }).passthrough();
 export type InstagramSpec = z.infer<typeof instagramSpecSchema>;
 

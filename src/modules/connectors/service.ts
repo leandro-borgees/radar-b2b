@@ -6,7 +6,10 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { decrypt, sha256 } from "@/lib/crypto";
 import { saveSecret, type Secret } from "@/modules/ads/connections";
+import { fetchAll } from "@/modules/reports/fetch";
+import { missingColumn } from "@/modules/meetings/confirmed";
 import type { Fetch } from "@/modules/ads/http";
+import { cleanText, isGoogleDoc, isTextDocument, isUnsupportedDocument, readMail, TEXT_LIMITS, type MailPart } from "./content";
 import { CALENDAR, DRIVE, get, GMAIL, ProviderError, refresh, revokeToken, SERVICES, type Client, type Service } from "./google";
 
 export type Connector = {
@@ -15,14 +18,14 @@ export type Connector = {
 };
 export type Resource = {
   id: string; connection_id: string; kind: "label" | "folder" | "file" | "calendar"; external_id: string; name: string;
-  cursor: { syncToken?: string; pageToken?: string; timeMin?: string; timeMax?: string }; last_synced_at: string | null; last_error: string | null;
+  cursor: { syncToken?: string; pageToken?: string; timeMin?: string; timeMax?: string; historyId?: string }; last_synced_at: string | null; last_error: string | null;
 };
 export type Deps = { fetch: Fetch; client: Client; now?: Date };
 
 const PROVIDERS = Object.keys(SERVICES);
 const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 /** Limites por recurso e por execução: o que sobrar entra na próxima. */
-export const LIMITS = { gmailListed: 500, gmailPages: 2, gmailNew: 50, drivePages: 10, calendarPages: 10 };
+export const LIMITS = { gmailListed: 500, gmailPages: 2, gmailNew: 50, historyPages: 10, drivePages: 10, driveTexts: 20, documentBytes: 1024 * 1024, calendarPages: 10 };
 
 export const missingTable = (e: { code?: string } | null | undefined) => !!e && (e.code === "42P01" || e.code === "PGRST205");
 function ok<T>(r: { data: unknown; error: { message: string; code?: string } | null }) {
@@ -48,16 +51,20 @@ export async function ensureConnector(db: SupabaseClient, ws: string, service: S
   return ok<Connector>(await find());
 }
 
+async function accountOf(provider: Service, token: string, f: Fetch) {
+  return provider === "google_gmail"
+    ? (await get<{ emailAddress: string }>(f, token, `${GMAIL}/profile`)).emailAddress
+    : provider === "google_drive"
+      ? (await get<{ user: { emailAddress: string } }>(f, token, `${DRIVE}/about`, { fields: "user(emailAddress)" })).user.emailAddress
+      : (await get<{ id: string }>(f, token, `${CALENDAR}/users/me/calendarList/primary`)).id;
+}
+
 export async function finishConnector(db: SupabaseClient, conn: Connector,
   token: { access_token: string; refresh_token?: string; scope?: string }, f: Fetch) {
   const granted = (token.scope ?? "").split(" ").filter(Boolean);
   const missing = SERVICES[conn.provider].scopes.filter((s) => !granted.includes(s));
   if (missing.length) throw new Error("Permissão não concedida. Refaça a autorização marcando todas as caixas.");
-  const account = conn.provider === "google_gmail"
-    ? (await get<{ emailAddress: string }>(f, token.access_token, `${GMAIL}/profile`)).emailAddress
-    : conn.provider === "google_drive"
-      ? (await get<{ user: { emailAddress: string } }>(f, token.access_token, `${DRIVE}/about`, { fields: "user(emailAddress)" })).user.emailAddress
-      : (await get<{ id: string }>(f, token.access_token, `${CALENDAR}/users/me/calendarList/primary`)).id;
+  const account = await accountOf(conn.provider, token.access_token, f);
   // Trocar de conta invalida o que foi selecionado e lido da anterior.
   const fingerprint = sha256(account.toLowerCase());
   const config = ok<{ config: { account?: string } }>(await db.from("connections").select("config").eq("id", conn.id).single()).config;
@@ -77,7 +84,22 @@ async function selectIn<T>(values: string[], query: (part: string[]) => PromiseL
   return out;
 }
 
+/**
+ * Tarefas que levam o título de um item apagado. A criada pela pessoa (id do item) continua, sem o
+ * conteúdo lido; o lembrete automático da agenda sai.
+ */
+async function dropItemTasks(db: SupabaseClient, ws: string, itemIds: string[]) {
+  for (const part of blocks(itemIds)) {
+    ok(await db.from("tasks").update({ title: "Responder/tratar: item de conta desconectada ou removida" }).eq("workspace_id", ws).in("id", part));
+    ok(await db.from("tasks").delete().eq("workspace_id", ws).in("dedupe_key", part.map(reminderKey)));
+  }
+}
+const reminderKey = (itemId: string) => `calendar:${itemId}`;
+
 async function purge(db: SupabaseClient, conn: Connector) {
+  const items = await fetchAll<{ id: string }>((a, b) => db.from("connector_items").select("id")
+    .eq("workspace_id", conn.workspace_id).eq("connection_id", conn.id).order("id").range(a, b));
+  await dropItemTasks(db, conn.workspace_id, items.map((i) => i.id));
   // Os itens caem junto (chave estrangeira).
   ok(await db.from("connector_resources").delete().eq("workspace_id", conn.workspace_id).eq("connection_id", conn.id));
 }
@@ -134,7 +156,18 @@ export async function addResource(db: SupabaseClient, conn: Connector, deps: Dep
 }
 
 export async function removeResource(db: SupabaseClient, ws: string, id: string) {
+  if (!UUID.test(id)) return;
+  const resource = ok<{ connection_id: string; kind: string } | null>(
+    await db.from("connector_resources").select("connection_id,kind").eq("workspace_id", ws).eq("id", id).maybeSingle());
+  if (!resource) return;
+  const items = await fetchAll<{ id: string }>((a, b) => db.from("connector_items").select("id")
+    .eq("workspace_id", ws).eq("resource_id", id).order("id").range(a, b));
+  await dropItemTasks(db, ws, items.map((i) => i.id));
   ok(await db.from("connector_resources").delete().eq("workspace_id", ws).eq("id", id));
+  // Mensagem com dois rótulos estava guardada em um só: os outros precisam ler de novo.
+  if (resource.kind === "label") {
+    ok(await db.from("connector_resources").update({ cursor: {} }).eq("workspace_id", ws).eq("connection_id", resource.connection_id));
+  }
 }
 
 type Found = { external_id: string; version: string; title: string; occurred_at: string | null; data: Record<string, unknown>; emails: string[] };
@@ -183,7 +216,92 @@ async function markRemoved(db: SupabaseClient, ws: string, ids: string[]) {
   }
 }
 
-async function syncGmail(db: SupabaseClient, conn: Connector, r: Resource, token: string, deps: Deps) {
+type Mail = { id: string; threadId: string; labelIds?: string[]; snippet?: string; internalDate?: string; payload?: MailPart };
+type KnownMessage = { id: string; external_id: string; resource_id: string; data: { body?: string }; erased_at: string | null; removed_at: string | null };
+const DISCARDED = ["TRASH", "SPAM"];
+
+const knownMessages = (db: SupabaseClient, conn: Connector, ids: string[]) => selectIn<KnownMessage>(ids, (part) => db.from("connector_items")
+  .select("id,external_id,resource_id,data,erased_at,removed_at").eq("workspace_id", conn.workspace_id).eq("connection_id", conn.id).in("external_id", part));
+/** Falta ler: nunca gravada, gravada antes de o corpo ser lido, ou removida que voltou. */
+const unread = (k: KnownMessage | undefined) => !k || (!k.erased_at && (k.data.body === undefined || !!k.removed_at));
+
+/**
+ * Lê uma mensagem e acerta o que está gravado: grava, move para outro rótulo selecionado ou marca como removida.
+ * `labels` liga cada rótulo selecionado ao seu recurso.
+ */
+async function applyMessage(db: SupabaseClient, conn: Connector, r: Resource, token: string, deps: Deps,
+  id: string, known: KnownMessage | undefined, labels: Map<string, string>) {
+  // Anonimizada: nem se busca de novo.
+  if (known?.erased_at) return;
+  let m: Mail | null = null;
+  try {
+    m = await get<Mail>(deps.fetch, token, `${GMAIL}/messages/${encodeURIComponent(id)}?format=full`);
+  } catch (e) {
+    if (!(e instanceof ProviderError && e.status === 404)) throw e;
+  }
+  const current = m?.labelIds ?? [r.external_id];
+  const kept = m && !current.some((l) => DISCARDED.includes(l)) ? current.filter((l) => labels.has(l)) : [];
+  if (!m || !kept.length) {
+    if (known && !known.removed_at) await markRemoved(db, conn.workspace_id, [known.id]);
+    return;
+  }
+  if (unread(known)) {
+    const header = (name: string) => cleanText(m.payload?.headers?.find((h) => h.name.toLowerCase() === name)?.value ?? "", 500).text;
+    await store(db, conn, r, "message", [{
+      external_id: id, version: id, title: header("subject"), occurred_at: iso(Number(m.internalDate) || undefined),
+      data: { threadId: m.threadId, from: header("from"), to: header("to"), snippet: cleanText(m.snippet ?? "", 300).text, ...readMail(m.payload) },
+      emails: addresses(`${header("from")} ${header("to")} ${header("cc")}`),
+    }]);
+  } else if (known && ![...labels].some(([label, resource]) => resource === known.resource_id && kept.includes(label))) {
+    ok(await db.from("connector_items").update({ resource_id: labels.get(kept[0]) }).eq("workspace_id", conn.workspace_id).eq("id", known.id));
+  }
+}
+
+type HistoryMessage = { message: { id: string; labelIds?: string[] }; labelIds?: string[] };
+type History = { messagesAdded?: HistoryMessage[]; messagesDeleted?: HistoryMessage[]; labelsAdded?: HistoryMessage[]; labelsRemoved?: HistoryMessage[] };
+
+/** Só o que mudou desde o cursor. `false` = o cursor venceu ou há mudança demais: reler o rótulo. */
+async function gmailChanges(db: SupabaseClient, conn: Connector, r: Resource, token: string, deps: Deps, labels: Map<string, string>) {
+  const touched = new Set<string>(), deleted = new Set<string>();
+  const relevant = (l: string[] | undefined) => !!l?.some((x) => x === r.external_id || DISCARDED.includes(x));
+  let page = "", historyId = "";
+  for (let i = 0; i < LIMITS.historyPages; i++) {
+    let res: { history?: History[]; nextPageToken?: string; historyId?: string };
+    try {
+      // Sem filtro por rótulo na chamada: remoções e exclusões são filtradas aqui.
+      res = await get(deps.fetch, token, `${GMAIL}/history`, { startHistoryId: r.cursor.historyId!, maxResults: "500", pageToken: page });
+    } catch (e) {
+      if (e instanceof ProviderError && e.status === 404) return false;
+      throw e;
+    }
+    for (const h of res.history ?? []) {
+      for (const x of h.messagesDeleted ?? []) deleted.add(x.message.id);
+      for (const x of h.messagesAdded ?? []) if (x.message.labelIds?.includes(r.external_id)) touched.add(x.message.id);
+      for (const x of [...(h.labelsAdded ?? []), ...(h.labelsRemoved ?? [])]) if (relevant(x.labelIds)) touched.add(x.message.id);
+    }
+    historyId = res.historyId ?? historyId;
+    if (!(page = res.nextPageToken ?? "")) break;
+  }
+  if (page || !historyId) return false;
+  const known = new Map((await knownMessages(db, conn, [...new Set([...touched, ...deleted])])).map((k) => [k.external_id, k]));
+  const changed = [...touched].filter((id) => !deleted.has(id));
+  if (changed.length > LIMITS.gmailNew) return false;
+  await markRemoved(db, conn.workspace_id, [...deleted].flatMap((id) => {
+    const k = known.get(id);
+    return k && !k.removed_at ? [k.id] : [];
+  }));
+  for (const id of changed) await applyMessage(db, conn, r, token, deps, id, known.get(id), labels);
+  await saveCursor(db, conn, r, { historyId });
+  return true;
+}
+
+const saveCursor = async (db: SupabaseClient, conn: Connector, r: Resource, cursor: Resource["cursor"]) =>
+  ok(await db.from("connector_resources").update({ cursor }).eq("workspace_id", conn.workspace_id).eq("id", r.id));
+
+async function syncGmail(db: SupabaseClient, conn: Connector, r: Resource, token: string, deps: Deps, labels: Map<string, string>) {
+  if (r.cursor?.historyId && await gmailChanges(db, conn, r, token, deps, labels)) return;
+  // O marcador é pego antes da listagem: o que mudar durante a leitura reaparece no histórico.
+  const { historyId } = await get<{ historyId?: string }>(deps.fetch, token, `${GMAIL}/profile`);
   const listed: string[] = [];
   let page = "";
   for (let i = 0; i < LIMITS.gmailPages; i++) {
@@ -192,20 +310,19 @@ async function syncGmail(db: SupabaseClient, conn: Connector, r: Resource, token
     listed.push(...(res.messages ?? []).map((m) => m.id));
     if (!(page = res.nextPageToken ?? "")) break;
   }
-  const known = new Set((await selectIn<{ external_id: string }>(listed, (part) => db.from("connector_items").select("external_id")
-    .eq("workspace_id", conn.workspace_id).eq("connection_id", conn.id).in("external_id", part))).map((x) => x.external_id));
-  // Mensagem é imutável: só se busca o que ainda não está gravado, uma a uma (falha no meio não perde as anteriores).
-  for (const id of listed.filter((x) => !known.has(x)).slice(0, LIMITS.gmailNew)) {
-    const url = `${GMAIL}/messages/${encodeURIComponent(id)}?format=metadata&metadataHeaders=From&metadataHeaders=To&metadataHeaders=Cc&metadataHeaders=Subject`;
-    const m = await get<{ threadId: string; snippet?: string; internalDate?: string; payload?: { headers?: { name: string; value: string }[] } }>(
-      deps.fetch, token, url);
-    const header = (name: string) => clip(m.payload?.headers?.find((h) => h.name.toLowerCase() === name)?.value, 500);
-    await store(db, conn, r, "message", [{
-      external_id: id, version: id, title: header("subject"), occurred_at: iso(Number(m.internalDate) || undefined),
-      data: { threadId: m.threadId, from: header("from"), to: header("to"), snippet: clip(m.snippet) },
-      emails: addresses(`${header("from")} ${header("to")} ${header("cc")}`),
-    }]);
-  }
+  const known = new Map((await knownMessages(db, conn, listed)).map((k) => [k.external_id, k]));
+  const pending = listed.filter((id) => unread(known.get(id)));
+  // Gravadas neste rótulo que não voltaram na listagem completa: apagadas ou movidas.
+  const inList = new Set(listed);
+  const gone = page ? [] : (await fetchAll<KnownMessage>((a, b) => db.from("connector_items").select("id,external_id,resource_id,data,erased_at,removed_at")
+    .eq("workspace_id", conn.workspace_id).eq("resource_id", r.id).is("removed_at", null).is("erased_at", null).order("id").range(a, b)))
+    .filter((k) => !inList.has(k.external_id));
+  // Uma a uma: falha no meio não perde as anteriores.
+  for (const id of pending.slice(0, LIMITS.gmailNew)) await applyMessage(db, conn, r, token, deps, id, known.get(id), labels);
+  for (const k of gone.slice(0, LIMITS.gmailNew)) await applyMessage(db, conn, r, token, deps, k.external_id, k, labels);
+  // Só passa ao modo incremental quando não sobrou nada para trás.
+  const done = pending.length <= LIMITS.gmailNew && gone.length <= LIMITS.gmailNew;
+  await saveCursor(db, conn, r, done && historyId ? { historyId } : {});
 }
 
 type DriveFile = { id: string; name: string; mimeType: string; modifiedTime?: string; version?: string; md5Checksum?: string; size?: string; trashed?: boolean };
@@ -214,6 +331,51 @@ const driveFound = (x: DriveFile): Found => ({
   external_id: x.id, version: x.version ?? x.modifiedTime ?? "", title: clip(x.name), occurred_at: iso(x.modifiedTime),
   data: { mimeType: x.mimeType, size: x.size ?? null, md5: x.md5Checksum ?? null }, emails: [],
 });
+
+async function downloadFile(deps: Deps, token: string, id: string, exportAs: string | null, max: number) {
+  const file = `${DRIVE}/files/${encodeURIComponent(id)}`;
+  const url = exportAs ? `${file}/export?mimeType=${exportAs}` : `${file}?alt=media`;
+  const res = await deps.fetch(url, { headers: { Authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(30_000) });
+  if (!res.ok) throw new ProviderError(`O Drive respondeu ${res.status}.`, res.status);
+  const bytes = new Uint8Array(await res.arrayBuffer());
+  if (bytes.length > max) throw new Error(`Arquivo acima de ${max / 1024 / 1024} MB.`);
+  return bytes;
+}
+
+type FileData = { mimeType: string; text?: string; textStatus?: "indexed" | "pending" | "too_big" | "unsupported" | "error"; [k: string]: unknown };
+
+/** Texto dos documentos selecionados. Só baixa o que mudou; o que falhar ou sobrar fica para a próxima. */
+async function indexTexts(db: SupabaseClient, conn: Connector, files: DriveFile[], token: string, deps: Deps): Promise<Found[]> {
+  const known = new Map((await selectIn<{ external_id: string; version: string; data: FileData; erased_at: string | null }>(files.map((f) => f.id),
+    (part) => db.from("connector_items").select("external_id,version,data,erased_at").eq("workspace_id", conn.workspace_id)
+      .eq("connection_id", conn.id).in("external_id", part))).map((k) => [k.external_id, k]));
+  let budget = LIMITS.driveTexts;
+  const found: Found[] = [];
+  for (const file of files) {
+    const item = driveFound(file);
+    const before = known.get(file.id);
+    found.push(item);
+    if (isUnsupportedDocument(file.mimeType)) item.data.textStatus = "unsupported";
+    if (before?.erased_at || !isTextDocument(file.mimeType)) continue;
+    if (before && before.version === item.version && (before.data.textStatus === "indexed" || before.data.textStatus === "too_big")) {
+      const { text, textStatus, textHash, textTruncated } = before.data;
+      Object.assign(item.data, { text, textStatus, textHash, textTruncated });
+    } else if (Number(file.size ?? 0) > LIMITS.documentBytes) {
+      item.data.textStatus = "too_big";
+    } else if (budget-- > 0) {
+      try {
+        const bytes = await downloadFile(deps, token, file.id, isGoogleDoc(file.mimeType) ? "text/plain" : null, LIMITS.documentBytes);
+        const { text, truncated } = cleanText(new TextDecoder().decode(bytes), TEXT_LIMITS.document);
+        Object.assign(item.data, { text, textStatus: "indexed", textHash: sha256(text), textTruncated: truncated });
+      } catch (e) {
+        Object.assign(item.data, { textStatus: "error", textError: (e instanceof Error ? e.message : "Falha.").slice(0, 200) });
+      }
+    } else {
+      item.data.textStatus = "pending";
+    }
+  }
+  return found;
+}
 
 async function syncDrive(db: SupabaseClient, conn: Connector, r: Resource, token: string, deps: Deps) {
   const files: DriveFile[] = [];
@@ -238,7 +400,7 @@ async function syncDrive(db: SupabaseClient, conn: Connector, r: Resource, token
     }
     complete = !page;
   }
-  await store(db, conn, r, "file", files.map(driveFound));
+  await store(db, conn, r, "file", await indexTexts(db, conn, files, token, deps));
   if (!complete) return;
   const seen = new Set(files.map((x) => x.id));
   const stored = ok<{ id: string; external_id: string }[]>(await db.from("connector_items").select("id,external_id")
@@ -304,11 +466,12 @@ export async function syncConnector(db: SupabaseClient, conn: Connector, deps: D
   const resources = ok<Resource[]>(await db.from("connector_resources").select("*")
     .eq("workspace_id", conn.workspace_id).eq("connection_id", conn.id).order("created_at").limit(100));
   const errors: string[] = [];
+  const labels = new Map(resources.filter((r) => r.kind === "label").map((r) => [r.external_id, r.id]));
   for (const r of resources) {
     if ((await getConnector(db, conn.workspace_id, conn.id))?.status === "disabled") break;
     let problem: string | null = null;
     try {
-      if (conn.provider === "google_gmail") await syncGmail(db, conn, r, token, deps);
+      if (conn.provider === "google_gmail") await syncGmail(db, conn, r, token, deps, labels);
       else if (conn.provider === "google_drive") await syncDrive(db, conn, r, token, deps);
       else await syncCalendar(db, conn, r, token, deps);
     } catch (e) {
@@ -318,6 +481,7 @@ export async function syncConnector(db: SupabaseClient, conn: Connector, deps: D
     ok(await db.from("connector_resources").update({ last_error: problem, ...(problem ? {} : { last_synced_at: new Date().toISOString() }) })
       .eq("workspace_id", conn.workspace_id).eq("id", r.id));
   }
+  if (conn.provider === "google_calendar") await syncReminders(db, conn.workspace_id, conn.id, deps.now);
   ok(await db.from("connections").update({ status: "connected", last_checked_at: new Date().toISOString(), last_error: errors[0]?.slice(0, 500) ?? null })
     .eq("workspace_id", conn.workspace_id).eq("id", conn.id).neq("status", "disabled"));
   return { resources: resources.length, errors };
@@ -358,6 +522,9 @@ export async function linkItem(db: SupabaseClient, ws: string, itemId: string, c
   }
   // Chaves compostas (workspace, id) barram registro de outra operação.
   ok(await db.from("connector_items").update({ company_id: company, opportunity_id: opportunityId }).eq("workspace_id", ws).eq("id", itemId));
+  const item = ok<{ connection_id: string; kind: string } | null>(
+    await db.from("connector_items").select("connection_id,kind").eq("workspace_id", ws).eq("id", itemId).maybeSingle());
+  if (item?.kind === "event") await syncReminders(db, ws, item.connection_id);
 }
 
 /** O id da tarefa é o do item: repetir não duplica. */
@@ -384,12 +551,120 @@ export async function downloadSheet(db: SupabaseClient, ws: string, itemId: stri
   const mime = item?.data.mimeType ?? "";
   if (!item || !conn || !isSheet(mime)) throw new Error("Planilha não disponível no Drive conectado.");
   const token = await accessToken(db, conn, deps);
-  const file = `${DRIVE}/files/${encodeURIComponent(item.external_id)}`;
-  const url = mime === "application/vnd.google-apps.spreadsheet" ? `${file}/export?mimeType=text/csv` : `${file}?alt=media`;
-  const res = await deps.fetch(url, { headers: { Authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(30_000) });
-  if (!res.ok) throw new ProviderError(`O Drive respondeu ${res.status}.`, res.status);
-  const bytes = new Uint8Array(await res.arrayBuffer());
-  if (bytes.length > MAX_SHEET) throw new Error("Arquivo acima de 2 MB.");
+  const bytes = await downloadFile(deps, token, item.external_id, mime === "application/vnd.google-apps.spreadsheet" ? "text/csv" : null, MAX_SHEET);
   return { name: SHEETS[mime] === "xlsx" ? `${item.title}.xlsx` : `${item.title}.csv`, bytes };
 }
 
+
+/** Grava o resultado em `config.test`; conectar de novo ou desconectar apaga. */
+export type ConnectionTest = { at: string; ok: boolean; message: string };
+
+export const missingScopes = (conn: Connector) => SERVICES[conn.provider].scopes.filter((x) => !conn.permissions.includes(x));
+
+/** Uma chamada mínima de leitura. Nunca religa conexão desconectada. */
+export async function testConnector(db: SupabaseClient, conn: Connector, deps: Deps): Promise<ConnectionTest> {
+  let passed = false, message = "";
+  try {
+    if (!deps.client.clientId || !deps.client.clientSecret) throw new Error("Não configurado: faltam as credenciais OAuth no servidor.");
+    const token = await accessToken(db, conn, deps);
+    const account = await accountOf(conn.provider, token, deps.fetch);
+    const config = ok<{ config: { account?: string } }>(await db.from("connections").select("config").eq("id", conn.id).single()).config;
+    if (config?.account && config.account !== sha256(account.toLowerCase())) {
+      throw new Error("A autorização responde por outra conta. Autorize de novo.");
+    }
+    if (missingScopes(conn).length) throw new Error("Falta permissão. Autorize de novo (será preciso reconectar).");
+    passed = true;
+    message = "Conexão respondeu normalmente.";
+  } catch (e) {
+    message = (e instanceof Error ? e.message : "Falha no teste.").slice(0, 500);
+  }
+  const result = { at: (deps.now ?? new Date()).toISOString(), ok: passed, message };
+  const row = ok<{ config: Record<string, unknown> } | null>(await db.from("connections").select("config")
+    .eq("workspace_id", conn.workspace_id).eq("id", conn.id).neq("status", "disabled").maybeSingle());
+  if (row) {
+    ok(await db.from("connections").update({
+      config: { ...row.config, test: result }, last_checked_at: result.at, last_error: passed ? null : message,
+      ...(passed ? { status: "connected" } : {}),
+    }).eq("workspace_id", conn.workspace_id).eq("id", conn.id).neq("status", "disabled"));
+  }
+  return result;
+}
+
+/** 9h no fuso da operação, para evento de dia inteiro. */
+function morningOf(day: string, timeZone: string) {
+  const guess = new Date(`${day}T09:00:00Z`);
+  const parts = Object.fromEntries(new Intl.DateTimeFormat("en-US", { timeZone, hourCycle: "h23", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" })
+    .formatToParts(guess).map((p) => [p.type, p.value]));
+  const shown = Date.UTC(Number(parts.year), Number(parts.month) - 1, Number(parts.day), Number(parts.hour), Number(parts.minute));
+  return new Date(guess.getTime() * 2 - shown);
+}
+
+type EventItem = {
+  id: string; title: string; data: { start?: string | null }; removed_at: string | null; erased_at: string | null;
+  company_id: string | null; contact_id: string | null; opportunity_id: string | null;
+};
+type Reminder = { id: string; dedupe_key: string; title: string; due_at: string | null; done_at: string | null; opportunity_id: string | null };
+
+const REMINDER_DAYS = 14;
+
+/**
+ * Lembretes (tarefas) dos próximos eventos ligados ao CRM, uma hora antes. Evento sem vínculo não gera
+ * tarefa: a agenda é visível só a proprietário e gerente, e as tarefas também ao comercial.
+ * Remarcado muda o prazo; cancelado ou desvinculado apaga o que está em aberto; concluído não reabre.
+ */
+export async function syncReminders(db: SupabaseClient, ws: string, connectionId: string, now = new Date()) {
+  const events = await fetchAll<EventItem>((a, b) => db.from("connector_items")
+    .select("id,title,data,removed_at,erased_at,company_id,contact_id,opportunity_id")
+    .eq("workspace_id", ws).eq("connection_id", connectionId).eq("kind", "event").order("id").range(a, b));
+  if (!events.length) return;
+  const zone = ok<{ timezone: string | null } | null>(await db.from("workspaces").select("timezone").eq("id", ws).maybeSingle())?.timezone
+    || "America/Sao_Paulo";
+  const existing = new Map((await selectIn<Reminder>(events.map((e) => reminderKey(e.id)), (part) => db.from("tasks")
+    .select("id,dedupe_key,title,due_at,done_at,opportunity_id").eq("workspace_id", ws).in("dedupe_key", part))).map((t) => [t.dedupe_key, t]));
+  for (const e of events) {
+    const key = reminderKey(e.id), task = existing.get(key);
+    if (task?.done_at) continue;
+    const start = e.data.start;
+    const allDay = start?.length === 10;
+    const at = start ? (allDay ? morningOf(start, zone) : new Date(new Date(start).getTime() - 3600e3)) : null;
+    // Só cria para o que ainda não começou e está perto; o resto entra numa próxima sincronização.
+    const upcoming = !!at && at.getTime() + 3600e3 > now.getTime() && at.getTime() < now.getTime() + REMINDER_DAYS * 864e5;
+    const linked = !!(e.company_id || e.contact_id || e.opportunity_id);
+    if (e.removed_at || e.erased_at || !linked) {
+      if (task) ok(await db.from("tasks").delete().eq("workspace_id", ws).eq("id", task.id));
+      continue;
+    }
+    if (!at || (!task && !upcoming)) continue;
+    const values = { title: `Agenda: ${e.title}`.slice(0, 200), due_at: at.toISOString(), opportunity_id: e.opportunity_id };
+    if (!task) {
+      const r = await db.from("tasks").insert({ workspace_id: ws, dedupe_key: key, ...values });
+      if (r.error && r.error.code !== "23505") throw new Error(r.error.message);
+    } else if (task.title !== values.title || task.opportunity_id !== values.opportunity_id
+      || new Date(task.due_at ?? 0).getTime() !== at.getTime()) {
+      ok(await db.from("tasks").update(values).eq("workspace_id", ws).eq("id", task.id));
+    }
+  }
+}
+
+/** `null` = migração 0049 ainda não aplicada. */
+export async function meetingLinks(db: SupabaseClient, ws: string): Promise<{ id: string; title: string; connector_item_id: string | null }[] | null> {
+  const r = await db.from("meetings").select("id,title,connector_item_id").eq("workspace_id", ws)
+    .neq("status", "revoked").order("created_at", { ascending: false }).limit(200);
+  if (r.error) {
+    if (missingColumn(r.error) || missingTable(r.error)) return null;
+    throw new Error(r.error.message);
+  }
+  return r.data as { id: string; title: string; connector_item_id: string | null }[];
+}
+
+/** Liga o evento a uma reunião já registrada (a autorização é registrada lá; nada é criado aqui). Vazio desfaz. */
+export async function linkMeeting(db: SupabaseClient, ws: string, itemId: string, meetingId: string | null) {
+  const item = UUID.test(itemId) ? ok<{ kind: string; erased_at: string | null } | null>(
+    await db.from("connector_items").select("kind,erased_at").eq("workspace_id", ws).eq("id", itemId).maybeSingle()) : null;
+  if (item?.kind !== "event" || item.erased_at) throw new Error("Evento não encontrado.");
+  if (meetingId && (!UUID.test(meetingId) || !ok(await db.from("meetings").select("id").eq("workspace_id", ws).eq("id", meetingId)
+    .neq("status", "revoked").maybeSingle()))) throw new Error("Reunião não encontrada.");
+  const clear = await db.from("meetings").update({ connector_item_id: null }).eq("workspace_id", ws).eq("connector_item_id", itemId);
+  if (clear.error) throw new Error(missingColumn(clear.error) ? "Aplique a migração 0049 para ligar reuniões a eventos." : clear.error.message);
+  if (meetingId) ok(await db.from("meetings").update({ connector_item_id: itemId }).eq("workspace_id", ws).eq("id", meetingId));
+}

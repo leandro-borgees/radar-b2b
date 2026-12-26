@@ -11,6 +11,10 @@ import { consumeApproval, requestApproval } from "@/modules/agents/approvals";
 import { zonedToIso } from "@/modules/crm/util";
 import { fetchAll } from "@/modules/reports/fetch";
 import { providerAdapter, reached, type AdAdapter, type RemoteState } from "./adapter";
+import { adText, type PostCheck } from "./check";
+import type { Channel } from "./spec";
+import { pieceBlockers } from "./studio-piece";
+import { checkContent, RULES } from "@/modules/quality/rules";
 import { ProviderError, type Fetch } from "./http";
 import { discard, openUncertain, reconcileAdChange, reserve, RESERVATIONS, settle } from "./reservation";
 
@@ -146,7 +150,7 @@ async function monthSpend(admin: SupabaseClient, ws: string, targets: TargetCamp
 /** Lê o estado atual e devolve os bloqueios. */
 async function evaluate(admin: SupabaseClient, ws: string, change: Change, timeZone: string, now: Date) {
   const auth = must(await admin.from("ad_authorizations").select("*").eq("workspace_id", ws).eq("id", change.authorizationId).maybeSingle()) as Authorization | null;
-  const campaign = must(await admin.from("campaigns").select("id,connection_id,external_id,daily_budget_cents,status")
+  const campaign = must(await admin.from("campaigns").select("id,connection_id,external_id,daily_budget_cents,status,channel,spec,effective_config")
     .eq("workspace_id", ws).eq("id", change.campaignId).maybeSingle()) as TargetCampaign | null;
   if (!auth || !campaign) return { blockers: ["Autorização ou campanha não encontrada."], content: null };
   const start = zonedToIso(`${today(timeZone, now)}T00:00`, timeZone)!;
@@ -172,6 +176,19 @@ async function evaluate(admin: SupabaseClient, ws: string, change: Change, timeZ
   const creator = auth.created_by ? must(await admin.from("memberships").select("role").eq("workspace_id", ws)
     .eq("user_id", auth.created_by).is("revoked_at", null).maybeSingle()) as { role: string } | null : null;
   if (creator?.role !== "owner") blockers.push("Quem autorizou não é mais proprietário.");
+  const full = campaign as TargetCampaign & { channel: Channel; spec: unknown; effective_config: { postCheck?: PostCheck } | null };
+  // Pausar nunca é bloqueado.
+  if (change.action !== "pause" && full.effective_config?.postCheck?.status === "divergente") {
+    blockers.push("A plataforma diverge do pedido. Confira no gerenciador e refaça a conferência na tela da campanha.");
+  }
+  if (change.action === "resume") {
+    // Reativar volta a publicar o texto: regra crítica e peça retirada seguram.
+    const studio = await pieceBlockers(admin, ws, full.spec);
+    blockers.push(...studio);
+    const text = adText(full.channel, full.spec);
+    const hard = checkContent(text, { origin: "human", trustedHosts: [] }).filter((f) => f.severity === "hard");
+    blockers.push(...hard.map((f) => `${RULES[f.rule][0]}: ${f.fix}`));
+  }
   const conn = must(await admin.from("connections").select("status").eq("workspace_id", ws).eq("id", auth.connection_id).maybeSingle()) as { status: string } | null;
   const content: AdChange = {
     ...change, connectionId: auth.connection_id, externalId: campaign.external_id ?? "",

@@ -20,6 +20,20 @@ const DAY = 86400_000;
 const SENT = ["accepted", "sent", "delivered", "read", "recorded"];
 
 export type Channel = "whatsapp" | "email" | "webchat";
+/** Conteúdo publicado (anúncio, peça, material): sem destinatário. Gravar exige a migração 0048. */
+export type ContentChannel = "ad" | "piece" | "material";
+export type Review = {
+  status: "nao_configurada" | "indisponivel" | "sem_achados" | "achados";
+  /** Texto maior que o limite da IA: só o começo foi lido. */
+  partial?: boolean; issues: { excerpt: string; reason: string }[];
+};
+export type Reviewer = (text: string) => Promise<Review>;
+export const reviewNote = (r: Review) => ({
+  nao_configurada: "Revisão por IA: não configurada.",
+  indisponivel: "Revisão por IA indisponível: texto conferido só pelas regras.",
+  sem_achados: "Revisão por IA sem achados.",
+  achados: `Revisão por IA apontou ${r.issues.length} ponto(s) para conferir.`,
+})[r.status] + (r.partial ? " Revisão parcial: o texto passa do limite." : "");
 export type Action = {
   channel: Channel; origin: Origin; subjectId: string; to: string; text: string;
   opportunityId?: string | null; idempotencyKey?: string | null;
@@ -158,6 +172,40 @@ export async function preflight(db: SupabaseClient, ws: string, a: Action): Prom
     // O texto fixo do atendimento pode se repetir no chat, onde o visitante pergunta duas vezes.
     ...a.channel !== "webchat" && await repeated(db, ws, a, now) ? [finding("repetida", "soft")] : [],
   ];
+  return judge(db, ws, a, findings, now);
+}
+
+/** O que mostrar a quem publica: os avisos das regras e da IA, e o estado da revisão. */
+export function qualitySummary(q: { note: string; findings?: Finding[] }) {
+  const list = (q.findings ?? []).filter((f) => f.severity === "soft").map((f) => `${RULES[f.rule][0]}${f.evidence ? ` (${f.evidence})` : ""}`);
+  return [list.length ? `Atenção, revise: ${list.join("; ")}.` : "", q.note].filter(Boolean).join(" ");
+}
+
+export type Content = {
+  channel: ContentChannel; subjectId: string; text: string; backing?: Backing; review?: Reviewer; now?: Date;
+};
+/**
+ * Conferência antes de publicar. Regra crítica bloqueia; o resto é aviso para quem publica. A IA só
+ * acrescenta avisos: não roda quando a regra já bloqueou e não tem como liberar nada.
+ */
+export async function preflightContent(db: SupabaseClient, ws: string, c: Content): Promise<Preflight & { note: string }> {
+  const now = c.now ?? new Date();
+  const base = await backingFor(db, ws, { channel: "email", origin: "human", subjectId: "", to: "", text: "" }, now);
+  const backing = { amounts: [...base.amounts, ...c.backing?.amounts ?? []], texts: [...base.texts, ...c.backing?.texts ?? []] };
+  const findings = checkContent(c.text, { origin: "human", backing, trustedHosts: appHosts() });
+  let note = "";
+  if (c.review && !findings.some((f) => f.severity === "hard")) {
+    const review = await c.review(c.text).catch((): Review => ({ status: "indisponivel", issues: [] }));
+    note = reviewNote(review);
+    findings.push(...review.issues.map((i) => finding("revisao_ia", "soft", `${i.excerpt} (${i.reason})`)));
+  }
+  const action = { channel: c.channel, origin: "human" as const, subjectId: c.subjectId, to: "", text: c.text };
+  return { ...await judge(db, ws, action, findings, now), note };
+}
+
+type Subject = Omit<Action, "channel"> & { channel: Channel | ContentChannel };
+/** Veredito, registro e liberação: comum a mensagens e a conteúdo publicado. */
+async function judge(db: SupabaseClient, ws: string, a: Subject, findings: Finding[], now: Date): Promise<Preflight> {
   let result = verdict(findings, a.origin);
   const ok = (): Preflight => ({ allowed: true, result: "APROVADO", findings, reason: "" });
   const hash = sha256(`${a.to}\n${a.text}`);
@@ -190,7 +238,7 @@ export async function preflight(db: SupabaseClient, ws: string, a: Action): Prom
   return { allowed: false, result, findings, reason: `${hard ? REFUSED : HELD}${limit}: ${why}`.slice(0, 300) };
 }
 
-async function record(db: SupabaseClient, ws: string, a: Action,
+async function record(db: SupabaseClient, ws: string, a: Subject,
   r: { hash: string; result: Result; findings: Finding[]; hard: boolean; attempts: number; id?: string; now: Date }) {
   const held = r.result !== "APROVADO";
   const values = {

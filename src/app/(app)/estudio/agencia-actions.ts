@@ -7,6 +7,7 @@ import { adminClient } from "@/lib/supabase/admin";
 import { saveBrand, type BrandInput } from "@/modules/marketing/brand";
 import { briefFromItem, cancelItem, createItem } from "@/modules/marketing/editorial";
 import { cancel, markPublished, schedule } from "@/modules/marketing/publications";
+import { contentReview } from "@/modules/quality/reviewer";
 
 // As tabelas da 0040 só são gravadas pelo servidor: o papel é conferido aqui.
 const MANAGERS = ["owner", "commercial_manager", "media"] as const;
@@ -53,9 +54,9 @@ export async function scheduleAction(form: FormData) {
   const back = `/estudio/${encodeURIComponent(assetId)}`;
   const at = zonedToIso(text(form, "at"), workspace.timezone);
   if (!at) fail(back, "Informe data e hora.");
-  const res = await schedule(adminClient(), workspace.id, user.id, { assetId, channel: text(form, "channel"), at: new Date(at!), url: text(form, "url") || null });
+  const res = await schedule(adminClient(), workspace.id, user.id, { assetId, channel: text(form, "channel"), at: new Date(at!), url: text(form, "url") || null }, new Date(), contentReview(workspace.id));
   if ("error" in res) fail(back, res.error!);
-  done(back, `Agendado em ${today(workspace.timezone, new Date(at!))}. A publicação é manual: o Radar não publica sozinho.`);
+  done(back, `Agendado em ${today(workspace.timezone, new Date(at!))}. A publicação é manual: o Radar não publica sozinho. ${res.note}`);
 }
 
 export async function cancelScheduleAction(form: FormData) {
@@ -71,5 +72,5 @@ export async function publishedAction(form: FormData) {
   const back = `/estudio/${encodeURIComponent(text(form, "asset_id"))}`;
   const res = await markPublished(adminClient(), workspace.id, user.id, text(form, "id"), text(form, "url"));
   if ("error" in res) fail(back, res.error!);
-  done(back, "Publicação manual registrada.");
+  done(back, "Publicação manual registrada. Estado na rede social: não conferido (sem API).");
 }

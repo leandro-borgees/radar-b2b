@@ -12,7 +12,10 @@ import { aiDeps } from "@/modules/ai/service";
 import { requestImage } from "@/modules/studio/image";
 import { requestVideo } from "@/modules/studio/video";
 import { FORMATS, TEXT_KINDS, type Format, type TextKind } from "@/modules/studio/rules";
-import { copySchema, draftText, newVersion, setStatus, type Writer } from "@/modules/studio/service";
+import { copySchema, draftText, loadAsset, newVersion, setStatus, type Writer } from "@/modules/studio/service";
+import { preflightPiece } from "@/modules/quality/piece";
+import { qualitySummary } from "@/modules/quality/preflight";
+import { contentReview } from "@/modules/quality/reviewer";
 
 const EDITORS = ["owner", "commercial_manager", "media", "sales"] as const;
 const APPROVERS = ["owner", "commercial_manager", "media"] as const;
@@ -79,9 +82,19 @@ export async function changeStatus(form: FormData) {
   const { supabase, workspace } = await requireContext(to === "in_review" ? EDITORS : APPROVERS);
   const assetId = id.parse(text(form, "id"));
   if (to === "approved" && form.get("checked") !== "on") fail(`/estudio/${assetId}`, "Confirme a conferência de marca, direitos e chamada para ação.");
+  // Fiscal antes de ir para revisão: os avisos aparecem para quem vai aprovar.
+  let note = "";
+  if (to === "in_review") {
+    const asset = await loadAsset(supabase, workspace.id, assetId);
+    if (asset) {
+      const quality = await preflightPiece(adminClient(), workspace.id, asset, contentReview(workspace.id));
+      if (!quality.allowed) fail(`/estudio/${assetId}`, quality.reason);
+      note = qualitySummary(quality);
+    }
+  }
   const res = await setStatus(supabase, workspace.id, assetId, to);
   if ("error" in res) fail(`/estudio/${assetId}`, res.error!);
-  done(`/estudio/${assetId}`, { in_review: "Enviado para revisão.", approved: "Aprovado.", rejected: "Recusado." }[to]);
+  done(`/estudio/${assetId}`, `${{ in_review: "Enviado para revisão.", approved: "Aprovado.", rejected: "Recusado." }[to]} ${note}`.trim());
 }
 
 export async function askImage(form: FormData) {

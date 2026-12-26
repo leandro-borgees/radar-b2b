@@ -23,6 +23,8 @@ export const RULES = {
   garantia: ["Promessa de garantia ou de menor preço", "Reescreva sem prometer o que não está comprovado."],
   repetida: ["Mensagem repetida para o mesmo destinatário", "Mude o texto ou espere antes de repetir."],
   proposta: ["Proposta fora das condições de envio", "Publique uma nova versão conferida e envie a partir dela."],
+  revisao_ia: ["Ponto apontado pela revisão por IA", "Confira o trecho: a IA é um segundo olhar e não autoriza nada."],
+  remoto: ["Estado na plataforma diferente do pedido", "Confira no gerenciador, corrija e confira de novo pela tela da campanha."],
 } as const;
 export type Rule = keyof typeof RULES;
 export type Finding = { rule: Rule; severity: Severity; evidence: string; fix: string };

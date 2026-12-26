@@ -8,6 +8,8 @@ import { isOrder } from "@/modules/reports/metrics";
 import { loadOpportunities, loadSales } from "@/modules/reports/sales";
 import { chunks, fetchAll } from "@/modules/reports/fetch";
 import { missingTable } from "@/modules/seasonal/due";
+import { preflightPiece } from "@/modules/quality/piece";
+import { qualitySummary, type Reviewer } from "@/modules/quality/preflight";
 import { loadAsset, recheckAsset } from "@/modules/studio/service";
 import { UNAVAILABLE } from "./brand";
 
@@ -57,21 +59,23 @@ export async function loadPublications(db: SupabaseClient, ws: string, assetId?:
 }
 
 /** Só a versão aprovada exata, conferida de novo contra o cadastro e a marca. */
-async function approvedAsset(db: SupabaseClient, ws: string, assetId: string) {
+async function approvedAsset(db: SupabaseClient, ws: string, assetId: string, review?: Reviewer) {
   const a = await loadAsset(db, ws, assetId);
   if (!a || !["approved", "exported"].includes(a.status)) return { error: "Só peça aprovada é agendada ou publicada." };
   if ((await recheckAsset(db, ws, a)).length) return { error: "O cadastro ou a marca mudou depois da aprovação. Crie uma nova versão." };
-  return { asset: a };
+  const quality = await preflightPiece(db, ws, a, review);
+  if (!quality.allowed) return { error: quality.reason };
+  return { asset: a, note: qualitySummary(quality) };
 }
 
 export async function schedule(db: SupabaseClient, ws: string, userId: string, input:
-  { assetId: string; channel: string; at: Date; url?: string | null }, now = new Date()) {
+  { assetId: string; channel: string; at: Date; url?: string | null }, now = new Date(), review?: Reviewer) {
   if (!(input.channel in PUBLISH_CHANNELS)) return { error: "Escolha o canal." };
   const channel = input.channel as PublishChannel;
   if (!(input.at.getTime() > now.getTime())) return { error: "Escolha uma data futura." };
   const url = input.url?.trim();
   if (url && !/^https?:\/\/\S+$/i.test(url)) return { error: "O endereço de destino precisa começar com http:// ou https://." };
-  const res = await approvedAsset(db, ws, input.assetId);
+  const res = await approvedAsset(db, ws, input.assetId, review);
   if ("error" in res) return { error: res.error! };
   let campaign = "conteudo";
   if (res.asset!.brief_id) {
@@ -87,7 +91,7 @@ export async function schedule(db: SupabaseClient, ws: string, userId: string, i
     if (error.code === "23505") return { error: "Esta peça já está agendada neste canal." };
     return { error: missingTable(error) ? UNAVAILABLE : "Não foi possível agendar." };
   }
-  return { id: (data as { id: string }).id };
+  return { id: (data as { id: string }).id, note: res.note! };
 }
 
 export async function cancel(db: SupabaseClient, ws: string, id: string, reason: string) {

@@ -6,6 +6,7 @@ import { appUrl } from "@/lib/env";
 import { done, fail } from "@/lib/flash";
 import type { Role } from "@/lib/roles";
 import { adminClient } from "@/lib/supabase/admin";
+import { contentReview } from "@/modules/quality/reviewer";
 import { redirect } from "next/navigation";
 import { edit, generate, markTest, publish, revoke, UNAVAILABLE } from "@/modules/materials/service";
 import { TYPES, type MaterialType } from "@/modules/materials/templates";
@@ -42,8 +43,9 @@ export async function create(form: FormData) {
 export async function approve(form: FormData) {
   await act(async ({ workspace, user }) => {
     const on = (k: string) => form.get(k) === "on";
-    await publish(adminClient(), workspace.id, id(form), user.id, { facts: on("facts"), brand: on("brand"), rights: on("rights") });
-    return "Publicado. A página de captura já está no ar.";
+    const { note } = await publish(adminClient(), workspace.id, id(form), user.id,
+      { facts: on("facts"), brand: on("brand"), rights: on("rights") }, new Date(), contentReview(workspace.id));
+    return `Publicado. A página de captura já está no ar. ${note}`;
   });
 }
 

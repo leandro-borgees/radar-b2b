@@ -3,7 +3,7 @@ import { requireContext } from "@/lib/auth";
 import { done, fail } from "@/lib/flash";
 import { adminClient } from "@/lib/supabase/admin";
 import { clientFromEnv } from "@/modules/connectors/jobs";
-import { addResource, disconnect, getConnector, linkItem, removeResource, syncConnector, taskFromItem } from "@/modules/connectors/service";
+import { addResource, disconnect, getConnector, linkItem, linkMeeting, removeResource, syncConnector, taskFromItem, testConnector } from "@/modules/connectors/service";
 import { text } from "@/modules/sales/db";
 
 const PAGE = "/configuracoes/conexoes/google";
@@ -21,7 +21,10 @@ async function connector(ws: string, form: FormData) {
   if (!conn) throw new Error("Conexão não encontrada.");
   return conn;
 }
-const deps = () => ({ fetch, client: clientFromEnv() });
+// Sem credencial no servidor o teste responde "não configurado" em vez de estourar.
+const deps = () => ({
+  fetch, client: process.env.GOOGLE_OAUTH_CLIENT_ID && process.env.GOOGLE_OAUTH_CLIENT_SECRET ? clientFromEnv() : { clientId: "", clientSecret: "" },
+});
 
 export async function selectResource(form: FormData) {
   await run(["owner"], form, async (ws) => {
@@ -55,5 +58,18 @@ export async function createItemTask(form: FormData) {
   await run(["owner", "commercial_manager"], form, async (ws) => {
     await taskFromItem(adminClient(), ws, text(form, "item_id"));
     return "Tarefa criada.";
+  });
+}
+export async function testNow(form: FormData) {
+  await run(["owner", "commercial_manager"], form, async (ws) => {
+    const r = await testConnector(adminClient(), await connector(ws, form), deps());
+    if (!r.ok) throw new Error(r.message);
+    return r.message;
+  });
+}
+export async function saveMeetingLink(form: FormData) {
+  await run(["owner", "commercial_manager"], form, async (ws) => {
+    await linkMeeting(adminClient(), ws, text(form, "item_id"), text(form, "meeting_id") || null);
+    return "Reunião vinculada.";
   });
 }

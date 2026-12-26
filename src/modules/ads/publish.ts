@@ -1,17 +1,22 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { flag } from "@/lib/env";
 import { getConnection, googleAuth, metaToken } from "./connections";
+import { providerAdapter, type AdAdapter } from "./adapter";
+import { postCheck, preflightAd, reportDivergence, type PostCheck } from "./check";
 import { publishBlockers, type CampaignRow } from "./gate";
+import { pieceBlockers } from "./studio-piece";
+import { qualitySummary, type Reviewer } from "@/modules/quality/preflight";
 import { guardedFetch } from "@/modules/maintenance/emergency";
 import { campaignOperations, mutate } from "./google";
 import { publishInstagram, type Progress } from "./meta";
-import { googleSpecSchema, instagramSpecSchema, specHash } from "./spec";
+import { googleSpecSchema, instagramSpecSchema, specHash, validateCampaign } from "./spec";
 
 /**
  * Publicação por ação explícita. `db` é o cliente do usuário (histórico com
  * autor); `admin` faz o que o gatilho reserva ao servidor. Cria sempre pausado.
  */
-export async function publishCampaign(db: SupabaseClient, admin: SupabaseClient, workspaceId: string, id: string):
+export async function publishCampaign(db: SupabaseClient, admin: SupabaseClient, workspaceId: string, id: string,
+  opts: { review?: Reviewer; adapter?: AdAdapter } = {}):
   Promise<{ ok: boolean; message: string }> {
   const { data, error } = await db.from("campaigns").select("*").eq("workspace_id", workspaceId).eq("id", id).single();
   if (error) throw new Error(error.message);
@@ -26,6 +31,14 @@ export async function publishCampaign(db: SupabaseClient, admin: SupabaseClient,
     liveAds: flag("ALLOW_LIVE_ADS"), connectionStatus: conn?.provider === provider ? conn.status : null,
     approverIsOwner: approver?.role === "owner",
   });
+  blockers.push(...await pieceBlockers(admin, workspaceId, c.spec));
+  // A IA só é chamada quando nada mais impede a publicação.
+  let notes = "";
+  if (!validateCampaign(c).length) {
+    const quality = await preflightAd(admin, workspaceId, c, blockers.length ? undefined : opts.review);
+    if (!quality.allowed) blockers.push(quality.reason);
+    notes = qualitySummary(quality);
+  }
   const log = async (change: Record<string, unknown>) => {
     const { error: e } = await db.from("campaign_changes").insert({ workspace_id: workspaceId, campaign_id: id, change });
     if (e) throw new Error(e.message);
@@ -74,7 +87,20 @@ export async function publishCampaign(db: SupabaseClient, admin: SupabaseClient,
     }
     await save({ status: "paused", external_id: externalId, effective_config: effective, last_error: null });
     await log({ type: "published_paused", external_id: externalId, spec_hash: hash });
-    return { ok: true, message: "Campanha criada PAUSADA. Revise e ative no gerenciador da plataforma." };
+    // Fora do bloco que marca erro: a campanha já existe, e falha aqui é só "não conferido".
+    let check: PostCheck | null = null;
+    try {
+      check = await postCheck(opts.adapter ?? providerAdapter(admin, workspaceId), { connectionId: conn.id, externalId },
+        { status: "paused", dailyBudgetCents: Number(c.daily_budget_cents) });
+      await save({ effective_config: { ...effective, postCheck: check } });
+      await log({ type: "post_check", ...check });
+      await reportDivergence(admin, workspaceId, id, check);
+    } catch (e) {
+      console.error("conferência pós-envio", e instanceof Error ? e.message : e);
+    }
+    const remoteNote = check?.status === "conferido" ? "Situação e verba conferidas na plataforma."
+      : check?.status === "divergente" ? `DIVERGENTE na plataforma: ${check.detail}.` : "Estado na plataforma: não conferido.";
+    return { ok: true, message: `Campanha criada PAUSADA. Revise e ative no gerenciador da plataforma. ${remoteNote} ${notes}`.trim() };
   } catch (e) {
     const message = (e instanceof Error ? e.message : String(e)).slice(0, 500);
     await save({ status: "error", last_error: message });

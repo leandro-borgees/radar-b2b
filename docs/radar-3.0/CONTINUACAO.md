@@ -51,3 +51,27 @@ tela (Supabase falso) ok. Nada testado com provedor real.
 Para revisar: agentes automáticos não leem a memória (só pessoas veem); tirar produto de um orçamento pode manter
 o piso antigo, também no aceite de propostas já publicadas (o dono aprova a exceção); cada pausa cria autorização
 de 15 minutos; reprovar em `/processos` ainda não pede motivo; campanhas criadas direto na plataforma não entram.
+
+## Branch `radar-3.2` (26/12/2026, **não publicada**)
+Quatro rodadas sobre as lacunas do prompt. **Migrations `0043`–`0049` criadas e não aplicadas** (não há 0042);
+aplicar em ordem antes de publicar. Testes: 1376 ok, 2 pulados, 1 pendente; lint, typecheck e verificador de tela (Supabase falso) ok. Nada testado
+com provedor real nem com login.
+
+Feito: atendimento pergunta personalização e logo; Skills usadas por atendimento, proposta e estúdio; kits com
+estoque, tamanho, montagem e embalagem; reunião preenche CRM e cotação; fechamento mensal, delegar e margem no
+diretor; pesquisa pós-venda; eventos, cenários e gargalos do funil; agenda e gatilhos de processos; blocos,
+fotos e redirecionamento em páginas; materiais editáveis com visitas; filtros do estúdio; sazonal que cancela e
+prepara rascunhos; propostas de anúncio com amostra mínima; fiscal em anúncios e peças, com IA só acrescentando
+avisos; corpo de e-mail, documentos do Drive e lembretes da agenda.
+
+**Conferir antes de publicar:**
+- Skill de qualificação em SUGESTÃO/APROVAÇÃO, se publicada, pausa a resposta automática quando a IA a usa.
+- Instalar e publicar as Skills novas (`texto-de-material` e as dos dois processos); catálogo já instalado mantém
+  gatilhos antigos; processo por evento passa a exigir agente ligado.
+- Regra crítica do fiscal passa a bloquear publicar, reativar, exportar e agendar; a IA do fiscal consome o limite mensal.
+- Divergência remota bloqueia reativar e mudar verba (pausar continua).
+- Aprovar campanha sazonal cria rascunhos; o primeiro ciclo do diretor fecha o mês anterior.
+- E-mail ou documento que cite pessoa anonimizada é apagado inteiro.
+
+Continua em aberto: publicação direta em rede social; rascunho no Gmail (exige novo escopo); PDF/Word do Drive;
+imagem no anúncio e proposta de público; gargalos de margem, follow-up, landing e tráfego; aceites H3 em staging.

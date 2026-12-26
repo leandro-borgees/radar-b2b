@@ -10,7 +10,7 @@ type Row = {
   id: string; channel: string; origin: string; result: Result; severity: "hard" | "soft"; findings: Finding[];
   status: string; attempts: number; created_at: string;
 };
-const CHANNEL: Record<string, string> = { whatsapp: "WhatsApp", email: "E-mail", webchat: "Chat do site" };
+const CHANNEL: Record<string, string> = { whatsapp: "WhatsApp", email: "E-mail", webchat: "Chat do site", ad: "Anúncio", piece: "Peça", material: "Material" };
 const STATUS: Record<string, string> = { open: "Retido", warned: "Enviado com aviso", released: "Liberado", dismissed: "Retido em definitivo" };
 const SEVERITY = { hard: "Crítica", soft: "Revisão" };
 

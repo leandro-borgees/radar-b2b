@@ -63,7 +63,8 @@ export function recommend(input: {
     if (c.clicks < LIMITS.pageClicks) {
       push("sample", id, "", {
         title: `${name(id)}: amostra insuficiente (${c.clicks} de ${LIMITS.pageClicks} cliques)`,
-        evidence, sample_size: c.clicks, risk: "low", confidence: "insufficient",
+        evidence: { ...evidence, falta: `verba e lance exigem ${LIMITS.pageClicks} cliques; texto e teste A/B, ${LIMITS.creativeImpressions} impressões` },
+        sample_size: c.clicks, risk: "low", confidence: "insufficient",
       });
     } else if (!leads && (!tracked.has(channelOf.get(id)) || input.gaps?.has(channelOf.get(id)!))) {
       push("tracking", id, "", {

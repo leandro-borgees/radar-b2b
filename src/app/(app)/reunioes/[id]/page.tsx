@@ -25,6 +25,10 @@ export default async function Page({ params, searchParams }: {
     m.opportunity_id ? supabase.from("opportunities").select("title,desired_delivery,next_action").eq("workspace_id", workspace.id).eq("id", m.opportunity_id).maybeSingle() : null,
     supabase.from("products").select("id,name").eq("workspace_id", workspace.id).eq("available", true).order("name").limit(500),
   ]);
+  // RLS: a agenda só é visível a proprietário e gerente; sem o vínculo (ou sem a 0049) nada aparece.
+  const eventId = (m as { connector_item_id?: string | null }).connector_item_id;
+  const event = eventId ? (await supabase.from("connector_items").select("title,occurred_at,removed_at,data")
+    .eq("workspace_id", workspace.id).eq("id", eventId).maybeSingle()).data : null;
   const confirmed = m.opportunity_id ? await loadConfirmed(supabase, workspace.id, m.opportunity_id) : null;
   const productName = (id?: string | null) => products.data?.find((p) => p.id === id)?.name;
   const estimate = estimateTranscription(m.audio_seconds, process.env);
@@ -40,7 +44,8 @@ export default async function Page({ params, searchParams }: {
       </PageHeader>
       <Flash params={sp} />
       <p className="mb-4 text-sm text-stone-600">Finalidade: {m.purpose}. Participantes: {m.participants ?? "não informados"}. Guardar até {date(`${m.retention_until}T12:00:00Z`, workspace.timezone)}.
-        {m.consent_note ? ` Registro: ${m.consent_note}.` : ""}</p>
+        {m.consent_note ? ` Registro: ${m.consent_note}.` : ""}
+        {event ? ` Evento da agenda: ${event.title}, ${date((event.data as { start?: string }).start?.length === 10 ? (event.data as { start: string }).start : event.occurred_at, workspace.timezone)}${event.removed_at ? " (cancelado ou sem acesso)" : ""}.` : ""}</p>
       {m.error && <p role="alert" className="mb-3 rounded-md bg-red-50 p-3 text-sm text-red-900">{m.error}</p>}
 
       {open && m.source === "audio" && !m.segments.length && (

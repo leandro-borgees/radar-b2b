@@ -5,6 +5,7 @@ import { fetchAll } from "@/modules/reports/fetch";
 import { loadExclusions } from "@/modules/reports/sales";
 import { fillCampaigns } from "./account";
 import { loadFunnel } from "./funnel";
+import { propose, type CampaignInfo } from "./proposals";
 import { LIMITS, recommend, type MetricRow, type Recommendation, type TermRow } from "./recommend";
 
 const AD_CHANNEL: Record<string, string> = { google_ads: "google_search", instagram_ads: "instagram", meta_ads: "instagram" };
@@ -12,14 +13,14 @@ const AD_CHANNEL: Record<string, string> = { google_ads: "google_search", instag
 export async function analyze(db: SupabaseClient, workspaceId: string, timeZone: string, now = new Date()) {
   const since = today(timeZone, new Date(now.getTime() - (LIMITS.windowDays - 1) * 86_400_000));
   const table = (name: string, cols: string) => db.from(name).select(cols).eq("workspace_id", workspaceId);
-  const metrics = await fetchAll<MetricRow>((a, b) => table("ad_metrics",
-    "channel,campaign_external_id,creative_key,currency,source,cost_cents,impressions,clicks").gte("day", since).order("id").range(a, b));
+  const metrics = await fetchAll<MetricRow & { day: string }>((a, b) => table("ad_metrics",
+    "channel,campaign_external_id,creative_key,day,currency,source,cost_cents,impressions,clicks").gte("day", since).order("id").range(a, b));
   const terms = await fetchAll<TermRow>((a, b) => table("ad_search_terms",
     "campaign_external_id,term,cost_cents,clicks,conversions,source").gte("day", since).order("id").range(a, b));
   const opps = await fillCampaigns(db, workspaceId, await fetchAll<{ id: string; attributed_origin: { channel?: string; campaign_id?: string; ad_id?: string } | null }>((a, b) =>
     table("opportunities", "id,attributed_origin").gte("created_at", `${since}T00:00:00Z`).order("id").range(a, b)));
-  const campaigns = await fetchAll<{ external_id: string | null; name: string }>((a, b) =>
-    table("campaigns", "external_id,name").order("id").range(a, b));
+  const campaigns = await fetchAll<Omit<CampaignInfo, "external_id"> & { external_id: string | null }>((a, b) =>
+    table("campaigns", "external_id,name,channel,daily_budget_cents,spec").order("id").range(a, b));
   const leads = new Map<string, number>();
   const gaps = new Set<string>();
   // Teste, simulação e duplicata não contam como lead.
@@ -33,6 +34,12 @@ export async function analyze(db: SupabaseClient, workspaceId: string, timeZone:
   const names = new Map(campaigns.flatMap((c) => (c.external_id ? [[c.external_id, c.name] as const] : [])));
   // A página de destino é julgada só pelo funil, que sabe quando o lead veio de formulário da plataforma.
   const list = recommend({ metrics, terms, leads, names, gaps }).filter((r) => r.kind !== "landing_page");
+  const pieces = await table("creative_assets", "id").in("kind", ["ad_text", "post", "banner"]).in("status", ["approved", "exported"]).limit(1);
+  if (pieces.error) throw new Error(pieces.error.message);
+  list.push(...propose({
+    metrics, terms, leads, gaps, hasPiece: !!pieces.data?.length,
+    campaigns: campaigns.flatMap((c) => (c.external_id ? [{ ...c, external_id: c.external_id }] : [])),
+  }));
   // Etapas depois do clique (CRM até o pedido). Entram na mesma lista: o que fica de fora é removido ao salvar.
   const funnel = await loadFunnel(db, workspaceId, "owner", { from: since, to: today(timeZone, now) }, timeZone, "first", now);
   for (const row of funnel.rows) {

@@ -3,6 +3,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { z } from "zod";
 import { brandGuidance, loadBrand, restrictedTerms } from "@/modules/marketing/brand";
 import { promptGuidance } from "@/modules/learning/texts";
+import { preflightPiece } from "@/modules/quality/piece";
 import { activeSkill, traced } from "@/modules/skills/active";
 import { COPY_SYSTEM, copyInput, dbKind, template, verify, type Brief, type Facts, type Finding, type Format, type TextKind } from "./rules";
 
@@ -145,11 +146,15 @@ export async function setStatus(db: SupabaseClient, ws: string, id: string, to: 
 }
 
 /** Só material aprovado sai; um preço que mudou depois da aprovação bloqueia. */
-export async function markExported(db: SupabaseClient, ws: string, id: string) {
+export async function markExported(db: SupabaseClient, ws: string, id: string,
+  guard: { admin?: SupabaseClient } = {}) {
   const a = await loadAsset(db, ws, id);
   if (!a || !["approved", "exported"].includes(a.status)) return { error: "Só material aprovado é exportado." };
   const flags = await recheckAsset(db, ws, a);
   if (flags.length) return { error: "O cadastro mudou depois da aprovação. Crie uma nova versão." };
+  // Só o servidor grava achados.
+  const quality = await preflightPiece(guard.admin ?? db, ws, a);
+  if (!quality.allowed) return { error: quality.reason };
   must(await db.from("creative_assets").update({ status: "exported" }).eq("workspace_id", ws).eq("id", id).select("id"));
   return { asset: a };
 }

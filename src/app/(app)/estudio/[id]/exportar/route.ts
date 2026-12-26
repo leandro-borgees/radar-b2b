@@ -11,7 +11,7 @@ export async function GET(_: Request, { params }: { params: Promise<{ id: string
   const { supabase, workspace } = await requireContext(ROLES);
   const { id } = await params;
   if (!/^[0-9a-f-]{36}$/.test(id)) return new Response("Material não encontrado.", { status: 404 });
-  const res = await markExported(supabase, workspace.id, id);
+  const res = await markExported(supabase, workspace.id, id, { admin: adminClient() });
   if ("error" in res) return fail(`/estudio/${id}`, res.error!);
   const a = res.asset!;
   const name = `${kindOf(a)}-v${a.version}`;

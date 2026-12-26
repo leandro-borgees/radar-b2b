@@ -5,9 +5,13 @@ import { requireContext } from "@/lib/auth";
 import { flag } from "@/lib/env";
 import { brl, date } from "@/lib/format";
 import { approvalValid, type CampaignRow } from "@/modules/ads/gate";
+import type { PostCheck } from "@/modules/ads/check";
+import { applyPiece, PIECE_KINDS } from "@/modules/ads/studio-piece";
+import { sha256 } from "@/lib/crypto";
+import { loadAsset } from "@/modules/studio/service";
 import { ALLOWED_POSITIONS } from "@/modules/ads/placements";
 import { googleSpecSchema, instagramSpecSchema, specHash, SUGGESTED_KEYWORDS, validateCampaign, WHATSAPP_BLOCK_REASON } from "@/modules/ads/spec";
-import { approveBudget, duplicateCampaign, publish, saveCampaign } from "../actions";
+import { approveBudget, duplicateCampaign, publish, recheckRemote, reviewContent, saveCampaign, usePiece } from "../actions";
 import { CHANNEL, STATUS } from "../labels";
 
 const POSITION: Record<string, string> = { stream: "Feed", story: "Stories", reels: "Reels" };
@@ -98,7 +102,7 @@ function InstagramFields({ spec }: { spec: unknown }) {
 }
 
 export default async function Page({ params, searchParams }: {
-  params: Promise<{ id: string }>; searchParams: Promise<{ ok?: string; erro?: string }>;
+  params: Promise<{ id: string }>; searchParams: Promise<{ ok?: string; erro?: string; peca?: string; grupo?: string }>;
 }) {
   const { id } = await params;
   const sp = await searchParams;
@@ -106,6 +110,15 @@ export default async function Page({ params, searchParams }: {
   const { data } = await supabase.from("campaigns").select("*").eq("workspace_id", workspace.id).eq("id", id).maybeSingle();
   if (!data) notFound();
   const c = data as CampaignRow;
+  const piecesQuery = supabase.from("creative_assets").select("id,kind,version,body").eq("workspace_id", workspace.id)
+    .in("kind", PIECE_KINDS).in("status", ["approved", "exported"]).eq("is_simulation", false)
+    .order("created_at", { ascending: false }).limit(30);
+  const approvedLog = supabase.from("campaign_changes").select("change").eq("workspace_id", workspace.id).eq("campaign_id", id)
+    .contains("change", { type: "budget_approved" }).order("created_at", { ascending: false }).limit(1);
+  const [pieces, lastApproved, chosen] = await Promise.all([
+    piecesQuery, approvedLog, sp.peca && /^[0-9a-f-]{36}$/.test(sp.peca) ? loadAsset(supabase, workspace.id, sp.peca) : null,
+  ]);
+  const group = Math.max(0, (Number(sp.grupo) || 1) - 1);
   const [connections, changes] = await Promise.all([
     supabase.from("connections").select("id,display_name,status").eq("workspace_id", workspace.id)
       .eq("provider", c.channel === "google_search" ? "google_ads" : "instagram_ads").order("display_name"),
@@ -116,6 +129,10 @@ export default async function Page({ params, searchParams }: {
   const editable = (role === "owner" || role === "media") && !c.external_id && c.status !== "publishing";
   const approved = approvalValid(c);
   const hidden = <input type="hidden" name="id" value={c.id} />;
+  const preview = editable && chosen ? applyPiece(c.channel, c.spec, chosen, group) : null;
+  const current = { name: c.name, daily_budget_cents: Number(c.daily_budget_cents), spec: c.spec };
+  const snapshot = (lastApproved.data?.[0]?.change as { snapshot?: unknown } | undefined)?.snapshot;
+  const remote = (c.effective_config as { postCheck?: PostCheck } | null)?.postCheck;
   return (
     <>
       <PageHeader title={c.name} hint={`${CHANNEL[c.channel]} · ${brl(c.daily_budget_cents)} por dia`}>
@@ -131,6 +148,17 @@ export default async function Page({ params, searchParams }: {
           </p>
           {c.last_error && <p className="mt-2 text-sm text-red-900">{c.last_error}</p>}
           {c.external_id && <p className="mt-2 text-sm">ID na plataforma: {c.external_id}. Ativação e alterações são feitas no gerenciador da plataforma.</p>}
+          {c.external_id && (
+            <p className="mt-2 text-sm">
+              Conferência na plataforma: {remote ? `${REMOTE[remote.status]} em ${date(remote.at, workspace.timezone)}. ${remote.detail}` : "não conferido."}
+            </p>
+          )}
+          {!approved && !c.external_id && (
+            <details className="mt-2 text-sm" open>
+              <summary className="cursor-pointer">{snapshot ? "O que mudou desde a última aprovação" : "O que será aprovado"}</summary>
+              <Diff before={snapshot ?? {}} after={current} />
+            </details>
+          )}
           {!!problems.length && <ul className="mt-2 list-disc pl-5 text-sm text-amber-900">{problems.map((p) => <li key={p}>{p}</li>)}</ul>}
           <div className="mt-3 flex flex-wrap gap-2">
             {role === "owner" && !c.external_id && !approved && !problems.length && (
@@ -144,11 +172,46 @@ export default async function Page({ params, searchParams }: {
                 {hidden}<button className={buttonCls}>{flag("ALLOW_LIVE_ADS") ? "Criar na plataforma (pausada)" : "Simular publicação"}</button>
               </form>
             )}
+            {(role === "owner" || role === "media") && !problems.length && (
+              <form action={reviewContent}>{hidden}<button className={ghostCls}>Conferir com o fiscal</button></form>
+            )}
+            {(role === "owner" || role === "media") && c.external_id && (
+              <form action={recheckRemote}>{hidden}<button className={ghostCls}>Conferir na plataforma</button></form>
+            )}
             {(role === "owner" || role === "media") && (
               <form action={duplicateCampaign}>{hidden}<button className={ghostCls}>Duplicar</button></form>
             )}
           </div>
         </Card>
+        {editable && (
+          <Card title="Usar peça aprovada do estúdio (texto)">
+            {pieces.data?.length ? (
+              <form className="flex flex-wrap items-end gap-3">
+                <Field label="Peça">
+                  <select name="peca" defaultValue={sp.peca ?? ""} className={inputCls}>
+                    {pieces.data.map((p) => <option key={p.id} value={p.id}>v{p.version} · {String(p.body ?? "").slice(0, 70)}</option>)}
+                  </select>
+                </Field>
+                {c.channel === "google_search" && (
+                  <Field label="Grupo (número)"><input name="grupo" type="number" min={1} defaultValue={group + 1} className={inputCls} /></Field>
+                )}
+                <button className={ghostCls}>Ver antes e depois</button>
+              </form>
+            ) : <p className="text-sm text-stone-600">Nenhuma peça de texto aprovada. Imagens ainda não são anexadas por aqui.</p>}
+            {preview && "error" in preview && <p role="alert" className="mt-2 text-sm text-red-900">{preview.error}</p>}
+            {preview && "spec" in preview && (
+              <form action={usePiece} className="mt-3 space-y-2 text-sm">
+                {hidden}
+                <input type="hidden" name="piece" value={chosen!.id} />
+                <input type="hidden" name="piece_hash" value={sha256(chosen!.body ?? "")} />
+                <input type="hidden" name="hash" value={specHash(c)} />
+                <input type="hidden" name="group" value={group} />
+                <Diff before={current} after={{ ...current, spec: preview.spec }} />
+                <button className={buttonCls}>Aplicar ao rascunho</button>
+              </form>
+            )}
+          </Card>
+        )}
         <Card title="Conteúdo">
           <form action={saveCampaign}>
             {hidden}
@@ -188,7 +251,35 @@ export default async function Page({ params, searchParams }: {
   );
 }
 
+const REMOTE = { conferido: "conferido", divergente: "DIVERGENTE", nao_conferido: "não conferido" } as const;
+
+function flatten(v: unknown, path = "", out = new Map<string, string>()) {
+  if (v && typeof v === "object" && !Array.isArray(v)) {
+    for (const [k, x] of Object.entries(v)) {
+      const s = x as { version?: number; hash?: string };
+      if (k === "studio") out.set("peça do estúdio", `versão ${s.version} (${s.hash?.slice(0, 8)})`);
+      else flatten(x, path ? `${path}.${k}` : k, out);
+    }
+  } else if (Array.isArray(v) && v.some((x) => x && typeof x === "object")) {
+    v.forEach((x, i) => flatten(x, `${path}.${i + 1}`, out));
+  } else out.set(path, Array.isArray(v) ? v.join(" | ") : String(v ?? ""));
+  return out;
+}
+function Diff({ before, after }: { before: unknown; after: unknown }) {
+  const a = flatten(before), b = flatten(after);
+  const keys = [...new Set([...a.keys(), ...b.keys()])].filter((k) => k && (a.get(k) ?? "") !== (b.get(k) ?? ""));
+  if (!keys.length) return <p className="text-stone-600">Sem diferença.</p>;
+  return (
+    <ul className="space-y-1">
+      {keys.map((k) => (
+        <li key={k} className="break-words"><b>{k}</b><br />antes: {a.get(k) || "(vazio)"}<br />depois: {b.get(k) || "(vazio)"}</li>
+      ))}
+    </ul>
+  );
+}
+
 const HISTORY: Record<string, string> = {
+  post_check: "Conferência na plataforma",
   created: "Rascunho criado", edited: "Editada", budget_approved: "Verba aprovada", duplicated: "Criada por duplicação",
   simulation: "Simulação (nada enviado)", published_paused: "Criada pausada na plataforma", publish_error: "Erro ao publicar",
 };

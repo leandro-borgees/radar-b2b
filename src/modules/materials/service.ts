@@ -4,7 +4,8 @@ import { z } from "zod";
 import { sha256 } from "@/lib/crypto";
 import { today } from "@/lib/format";
 import { stable } from "@/modules/agents/approvals";
-import { checkContent } from "@/modules/quality/rules";
+import { preflightContent, qualitySummary, type Reviewer } from "@/modules/quality/preflight";
+import { amountsIn, checkContent } from "@/modules/quality/rules";
 import { addDays } from "@/modules/radar/deadline";
 import { chunks, fetchAll } from "@/modules/reports/fetch";
 import { outcomeOf } from "@/modules/reports/outcome";
@@ -147,12 +148,18 @@ export async function edit(db: SupabaseClient, ws: string, id: string, input: Ed
 export type Checks = { facts: boolean; brand: boolean; rights: boolean };
 
 /** Aprovar publica a versão e aposenta a anterior, cujos links deixam de baixar. */
-export async function publish(db: SupabaseClient, ws: string, id: string, userId: string, checks: Checks, now = new Date()) {
+export async function publish(db: SupabaseClient, ws: string, id: string, userId: string, checks: Checks, now = new Date(), review?: Reviewer) {
   if (!checks.facts || !checks.brand || !checks.rights) throw new Error("Confirme fatos, marca e direitos antes de publicar.");
   const material = must(await db.from("materials").select("slug,type,status,content,as_of").eq("workspace_id", ws).eq("id", id).maybeSingle()) as
     { slug: string; type: MaterialType; status: string; content: MaterialContent; as_of: string } | null;
   if (material?.status !== "draft") throw new Error("Só um rascunho pode ser publicado.");
   checkText(material.content);
+  // Os valores vêm do próprio conteúdo: a edição já impede criar ou alterar preço.
+  const body = texts(material.content).join("\n");
+  const quality = await preflightContent(db, ws, {
+    channel: "material", subjectId: id, text: body, backing: { amounts: amountsIn(body).map((a) => a.cents), texts: [] }, review, now,
+  });
+  if (!quality.allowed) throw new Error(quality.reason);
   const space = must(await db.from("workspaces").select("timezone").eq("id", ws).single()) as { timezone: string };
   // Preço envelhece mais rápido e conta da data do catálogo, não da aprovação (editar não renova).
   const expires = material.type === "budget_guide"
@@ -169,6 +176,7 @@ export async function publish(db: SupabaseClient, ws: string, id: string, userId
     if (old[0]) await db.from("materials").update({ status: "published" }).eq("workspace_id", ws).eq("id", old[0].id);
     throw new Error(published.error.message);
   }
+  return { note: qualitySummary(quality) };
 }
 
 export async function revoke(db: SupabaseClient, ws: string, id: string, now = new Date()) {
