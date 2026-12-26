@@ -1,7 +1,9 @@
 /** Diretor estratégico e agente de qualidade: leem o que as outras frentes gravaram. */
 import { today } from "@/lib/format";
 import { z } from "zod";
-import { buildPlan, findIssues, type PlanFacts } from "./plan";
+import { unansweredLeads } from "@/modules/crm/lead-alert";
+import { fetchAll } from "@/modules/reports/fetch";
+import { buildPlan, buildRisks, findIssues, type Budget, type PlanFacts } from "./plan";
 import type { AgentContext, AgentHandler } from "./types";
 
 const count = async (ctx: AgentContext, table: string, filter: (q: ReturnType<typeof query>) => ReturnType<typeof query>) => {
@@ -15,17 +17,35 @@ const query = (ctx: AgentContext, table: string) =>
 export async function planFacts(ctx: AgentContext): Promise<PlanFacts> {
   const day = today(ctx.workspace.timezone);
   const now = new Date().toISOString();
+  const leads = await unansweredLeads(ctx.db, ctx.workspaceId, ctx.workspace.timezone);
   return {
     day,
     newSignals: await count(ctx, "signals", (q) => q.eq("status", "new")),
     overdueFollowups: await count(ctx, "opportunities", (q) => q.lt("next_action_at", now).is("won_at", null).is("loss_reason", null)),
     openTasksDue: await count(ctx, "tasks", (q) => q.is("done_at", null).lte("due_at", now)),
     classA: await count(ctx, "opportunities", (q) => q.eq("score_class", "A").is("won_at", null).is("loss_reason", null)),
-    unanswered: await count(ctx, "opportunities", (q) => q.not("inbound_at", "is", null).is("first_response_at", null)),
+    unanswered: leads.waiting,
+    slaOverdue: leads.overdue,
+    adRecommendations: await count(ctx, "ad_recommendations", (q) => q.eq("status", "open")),
+    connectionErrors: await count(ctx, "connections", (q) => q.eq("status", "error")),
+    expiringAuthorizations: await count(ctx, "ad_authorizations", (q) => q.is("revoked_at", null)
+      .gt("expires_at", now).lte("expires_at", new Date(Date.now() + 3 * 86_400_000).toISOString())),
     pendingApprovals: await count(ctx, "approvals", (q) => q.eq("status", "pending").gt("expires_at", now)),
     failedTasks: await count(ctx, "agent_tasks", (q) => q.eq("status", "failed")),
     waitingHuman: await count(ctx, "agent_tasks", (q) => q.eq("status", "waiting_human")),
     failedSources: await count(ctx, "signal_sources", (q) => q.eq("health", "error")),
+  };
+}
+
+/** Verba mensal informada e gasto do mês em reais (sem demonstração). */
+async function mediaBudget(ctx: AgentContext, day: string): Promise<Budget> {
+  const spend = await fetchAll<{ cost_cents: number; source: string }>((a, b) => ctx.db.from("ad_metrics")
+    .select("cost_cents,source").eq("workspace_id", ctx.workspaceId).eq("currency", "BRL")
+    .gte("day", `${day.slice(0, 7)}-01`).lte("day", day).order("id").range(a, b));
+  const real = spend.filter((m) => m.source !== "demo");
+  return {
+    limitCents: Number(ctx.settings?.monthly_media_budget_cents ?? 0),
+    spentCents: real.length ? real.reduce((t, m) => t + Number(m.cost_cents), 0) : null,
   };
 }
 
@@ -35,10 +55,12 @@ export const agents: AgentHandler[] = [
     async run(ctx) {
       const facts = await ctx.tool("metrics.read", () => planFacts(ctx));
       const plan = buildPlan(facts);
+      const budget = await ctx.tool("metrics.read", () => mediaBudget(ctx, facts.day));
+      const risks = buildRisks(facts, budget);
       // A IA só redige a síntese; números e prioridades vêm das regras.
       const note = await ctx.ai("plan", "Você resume em até 3 frases, em português, o dia comercial a partir dos números. Não invente dados.",
-        JSON.stringify({ goals: ctx.settings?.goals ?? null, facts, priorities: plan.map((p) => p.text) }), z.object({ note: z.string().max(600) }));
-      const content = { facts, priorities: plan, note: "data" in note ? note.data.note : null };
+        JSON.stringify({ goals: ctx.settings?.goals ?? null, facts, budget, risks, priorities: plan.map((p) => p.text) }), z.object({ note: z.string().max(600) }));
+      const content = { facts, priorities: plan, budget, risks, note: "data" in note ? note.data.note : null };
       await ctx.tool("plan.save", async () => {
         const { error } = await ctx.db.from("director_reports").upsert(
           { workspace_id: ctx.workspaceId, kind: "daily", period_start: facts.day, content },

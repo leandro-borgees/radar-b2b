@@ -1,17 +1,17 @@
 import Link from "next/link";
 import { Badge, buttonCls, Card, Empty, Flash, ghostCls, PageHeader } from "@/components/ui";
 import { requireContext } from "@/lib/auth";
-import { date, today } from "@/lib/format";
+import { brl, date, today } from "@/lib/format";
 import { COMMERCIAL } from "@/lib/roles";
 import { agentDef } from "@/modules/agents/registry";
-import type { Priority } from "@/modules/agents/plan";
+import type { Budget, Priority } from "@/modules/agents/plan";
 import { fetchAll } from "@/modules/reports/fetch";
 import { PAUSE_NOTE, TASK_STATUS, TASK_TONE, usd, type TaskStatus } from "../agentes/labels";
 import { completeTask, generatePlan, revokeAll, setPause } from "./actions";
 import { APPROVAL_COLUMNS, ApprovalItem, type Approval } from "./approval";
 
 type Task = { id: string; agent: string; title: string; status: TaskStatus; summary: string | null; error: string | null; created_at: string };
-type Plan = { period_start: string; content: { priorities?: Priority[]; note?: string | null } };
+type Plan = { period_start: string; content: { priorities?: Priority[]; budget?: Budget; risks?: string[]; note?: string | null } };
 const TASK_COLUMNS = "id,agent,title,status,summary,error,created_at";
 
 export default async function Page({ searchParams }: { searchParams: Promise<{ ok?: string; erro?: string }> }) {
@@ -73,7 +73,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ o
         </div>
       </PageHeader>
       <Flash params={params} />
-      {paused && <p role="status" className="mb-4 rounded-md bg-amber-50 p-3 text-sm text-amber-900">Agentes de IA interrompidos. Nada será executado até liberar.</p>}
+      {paused && <p role="status" className="mb-4 rounded-md bg-amber-50 p-3 text-sm text-amber-900">Automações interrompidas. Agentes e trabalhos automáticos esperam a liberação; ações manuais continuam.</p>}
 
       <div className="grid gap-4 lg:grid-cols-2">
         <Card title="Precisa de você">
@@ -97,8 +97,18 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ o
                   <p className="mb-2 text-sm text-stone-600">Plano de {date(report.period_start)}{report.period_start !== day && " (não é o de hoje)"}</p>
                   {!priorities.length ? <p className="text-sm">Nada urgente no momento do plano.</p> : (
                     <ol className="list-decimal space-y-1 pl-5 text-sm">
-                      {priorities.map((p) => <li key={p.text}><Link className="underline" href={p.href}>{p.text}</Link></li>)}
+                      {priorities.map((p) => <li key={p.text}><Link className="underline" href={p.href}>{p.text}</Link>{p.you && <> <Badge tone="warn">precisa de você</Badge></>}</li>)}
                     </ol>
+                  )}
+                  {!!report.content.risks?.length && (
+                    <>
+                      <h3 className="mt-3 text-sm font-medium">Riscos</h3>
+                      <ul className="list-disc pl-5 text-sm">{report.content.risks.map((r) => <li key={r}>{r}</li>)}</ul>
+                    </>
+                  )}
+                  {report.content.budget && (
+                    <p className="mt-2 text-sm">Mídia no mês: {report.content.budget.spentCents === null ? "gasto não informado" : brl(report.content.budget.spentCents)}
+                      {" "}de {report.content.budget.limitCents ? brl(report.content.budget.limitCents) : "verba não informada"}.</p>
                   )}
                   {report.content.note && <p className="mt-2 text-sm"><Badge>Síntese da IA</Badge> {report.content.note}</p>}
                 </>
@@ -152,10 +162,10 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ o
             <form action={setPause}>
               <input type="hidden" name="paused" value={paused ? "0" : "1"} />
               <button className={paused ? buttonCls : "rounded-md bg-red-800 px-4 py-2 text-sm font-medium text-white hover:bg-red-900"}>
-                {paused ? "Liberar os agentes" : "Interromper todos os agentes"}
+                {paused ? "Liberar as automações" : "Interromper todas as automações"}
               </button>
             </form>
-          ) : <p className="text-sm">{paused ? "Agentes interrompidos." : "Agentes liberados."} Só a gestão altera.</p>}
+          ) : <p className="text-sm">{paused ? "Automações interrompidas." : "Automações liberadas."} Só a gestão altera.</p>}
           <p className="mt-2 text-sm text-stone-600">{PAUSE_NOTE}</p>
           {owner && (
             <form action={revokeAll} className="mt-4 space-y-2 border-t border-stone-100 pt-3">

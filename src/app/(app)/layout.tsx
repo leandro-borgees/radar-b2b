@@ -1,8 +1,9 @@
 import Link from "next/link";
 import { ghostCls } from "@/components/ui";
 import { requireContext } from "@/lib/auth";
-import { NAV_GROUPS, ROLE_LABEL } from "@/lib/roles";
+import { COMMERCIAL, NAV_GROUPS, ROLE_LABEL } from "@/lib/roles";
 import { signOut } from "../login/actions";
+import { LeadAlert } from "./lead-alert";
 
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
   const { role, workspace } = await requireContext();
@@ -24,7 +25,10 @@ export default async function AppLayout({ children }: { children: React.ReactNod
         </nav>
         <form action={signOut} className="mt-4"><button className={ghostCls}>Sair</button></form>
       </aside>
-      <main className="min-w-0 flex-1 p-4 md:p-8">{children}</main>
+      <main className="min-w-0 flex-1 p-4 md:p-8">
+        {COMMERCIAL.includes(role) && <LeadAlert />}
+        {children}
+      </main>
     </div>
   );
 }
