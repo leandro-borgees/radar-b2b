@@ -2,7 +2,7 @@
 
 Estado em 25/12/2026.
 
-**Nenhuma fase está homologada.** Todas as 12 fases estão como "implementado" (com testes locais) ou "parcial". Dependências externas estão como "bloqueado externamente". O Radar 2.0 não está pronto para produção: as migrações 0011 a 0019 já estão no Supabase; falta publicar o código, abrir as telas no navegador, exercitar os serviços reais e configurar a operação.
+**Nenhuma fase está homologada.** Todas as 12 fases estão como "implementado" (com testes locais) ou "parcial". Dependências externas estão como "bloqueado externamente". O Radar 2.0 não está pronto para produção: as migrações 0011 a 0019 já estão no Supabase; falta publicar o código, abrir as telas contra o Supabase real, exercitar os serviços reais e configurar a operação.
 
 Estados usados: **implementado** (código e testes locais passam), **homologado** (validado em ambiente real com dados descartáveis e com a pessoa responsável aceitando), **parcial** (faltam partes do critério), **bloqueado externamente** (depende de credencial, aprovação, contrato ou dado que não existe no repositório).
 
@@ -10,14 +10,15 @@ Estados usados: **implementado** (código e testes locais passam), **homologado*
 
 | Verificação | Resultado em 25/12/2026 |
 |---|---|
-| `npx vitest run` | 45 arquivos, 479 testes passaram, 1 todo (`tests/e2e/roteiros.test.ts`, roteiro 15) |
+| `npx vitest run` | 47 arquivos, 656 testes passaram, 1 pulado, 1 todo (`tests/e2e/roteiros.test.ts`, roteiro 15) |
 | `npm run lint` | sem erros |
 | `npm run typecheck` (`next typegen` e `tsc --noEmit`) | sem erros |
-| `npm run build` | **não reexecutado nesta documentação.** O responsável informou que passa com variáveis fictícias. |
+| `npm run build` | passa, com variáveis fictícias (`tests/ui/env.sh`) |
+| `tests/ui/crawl.ts` | telas abertas em Chrome sobre um Supabase falso local (seção 3.1) |
 
 O que **não** foi feito nesta verificação:
 
-- Nenhuma tela foi aberta no navegador. Roteiro 15 (uso em celular e computador) está como `it.todo`.
+- Nenhuma tela foi aberta contra um Supabase real. O roteiro 15 foi verificado só em parte (seção 3.1).
 - Não houve chamada a PostgREST, Auth ou Storage reais. A RLS foi testada em PGlite com as migrações do projeto.
 - Nenhuma integração externa foi exercitada (WhatsApp, Meta, Google, OpenAI, Anthropic, PNCP).
 - As migrações 0011 a 0019 foram aplicadas no Supabase em 25/12/2026. O branch `main` não foi alterado.
@@ -62,9 +63,44 @@ Roteiros da seção 20 do prompt master. Testes em `tests/e2e/roteiros.test.ts`,
 | 12 | IA sem chave, com erro ou no limite | 705, 712, 724 | passa | Sem provedor real |
 | 13 | Parceiro e edital, revisão e tarefa, sem ação externa | 735 | passa | PNCP simulado |
 | 14 | Configuração de agente, autonomia, pausa, cancelamento, logs | 763, 797 | passa | Sem navegador |
-| 15 | Uso mobile e desktop das telas principais | `it.todo` (linha 813) | **não executado** | Exige app no ar com Supabase real |
+| 15 | Uso mobile e desktop das telas principais | `tests/ui/crawl.ts` (fora do `npm test`); `it.todo` mantido | **parcial**: telas abertas sobre Supabase falso | Sem Supabase real, sem aparelho real, sem enviar os formulários (seção 3.1) |
 
 Total: 26 casos `it` e 1 `todo`, dentro dos 474 testes passados.
+
+### 3.1 Roteiro 15: o que foi e o que não foi verificado (25/12/2026)
+
+Como repetir (usa o Chrome ou o Edge já instalado; portas 3000, 54321 e 9333 livres; nada é baixado):
+
+```
+bash -c ". tests/ui/env.sh && npm run build && npx tsx tests/ui/crawl.ts docs/radar-2.0/telas"
+```
+
+`tests/ui/fake-supabase.ts` imita o necessário de PostgREST, Auth e Storage sobre PGlite com as migrações (a RLS vale, com o usuário dono). `tests/ui/seed.ts` cria dados marcados como `[FICTÍCIO]`: uma operação cheia e uma vazia (só com as etapas do funil). Sem chaves de IA, WhatsApp ou anúncios. O script imprime os problemas e não falha sozinho: leia a saída.
+
+**Verificado** (464 aberturas, build de produção, Chrome sem janela):
+
+- Login pela própria tela (com Auth falso, que aceita qualquer senha).
+- Todas as telas de `src/app`, com os ids semeados, em 1280px e 375px; as listas e telas sem id também na operação vazia.
+- Filtros e abas alcançados por links das telas (só em 375px).
+- Id inexistente ou malformado nas rotas com parâmetro.
+- Rotas que devolvem arquivo ou redirecionam (só status e cabeçalhos; `/api/cron` e webhooks só recusam sem segredo).
+- Em cada tela: status, erros do servidor, do console e do banco falso, tela de erro, rolagem horizontal e conteúdo cortado. Na rodada final não sobrou nenhum desses apontamentos fora dos casos esperados (404 para o que não existe).
+- Capturas de dez telas em `docs/radar-2.0/telas/`.
+
+**Defeitos encontrados e corrigidos:**
+
+- `/cotacoes/[id]` e o formulário de fonte em `/radar/fontes` tinham rolagem horizontal em 375px.
+- `/atendimento/[id]` e `/whatsapp/[id]` mostravam tela de erro com id malformado; agora "não encontrada".
+- `/api/oauth/google` e `/api/oauth/meta` sem `connection` respondiam 500; agora voltam para as conexões com aviso.
+
+**Não verificado:**
+
+- Supabase real: PostgREST, Auth, Storage, envio de e-mail e a renovação de sessão. O servidor falso é uma imitação e pode aceitar ou recusar consultas de forma diferente.
+- Envio de formulários e server actions (salvar, aprovar, importar, publicar, enviar), exceto o login.
+- Papéis diferentes de proprietário, aceite de convite, recuperação de senha completa, domínio próprio do site.
+- Aparelho real, Safari, Firefox, toque, teclado virtual, orientação deitada e tema escuro.
+- Acessibilidade e revisão visual de todas as telas (poucas capturas foram olhadas).
+- Observação, sem mudança: no celular o menu é uma faixa com rolagem lateral; só os primeiros itens ficam visíveis.
 
 ## 4. Guia de configuração da Ageu Brindes
 
