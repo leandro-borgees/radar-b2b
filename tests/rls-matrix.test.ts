@@ -75,6 +75,7 @@ const TABLES: Record<string, Spec & { as?: keyof Ctx }> = {
   experiments: { ...spec(CM, M, (c, n) => ({ workspace_id: c.ws, name: `Experimento ${n}`, hypothesis: "h", metric: "reply", variants: '["a","b"]' }), { delete: NONE }), as: "experiment" },
   experiment_assignments: spec(C, C, (c) => ({ workspace_id: c.ws, experiment_id: c.experiment, opportunity_id: c.opportunity, variant: "a" }), { update: NONE, delete: NONE }),
   strategy_changes: spec(M, O, (c) => ({ workspace_id: c.ws, area: "icp", before: "{}", after: "{}", reason: "r", proposed_by: "p" }), { delete: NONE }),
+  research_runs: spec(C, C, (c) => ({ workspace_id: c.ws, request: "pedido", provider: "anthropic", model: "m", status: "done" }), { update: NONE, delete: NONE }),
   director_reports: spec(M, NONE, (c) => ({ workspace_id: c.ws, kind: "daily", period_start: "2026-01-01", content: "{}" })),
 };
 

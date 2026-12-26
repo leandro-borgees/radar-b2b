@@ -3,7 +3,8 @@ import { useActionState } from "react";
 import { buttonCls, Card, Field, inputCls } from "@/components/ui";
 import { date } from "@/lib/format";
 import { FACT_LABEL, FACT_LEVELS } from "@/modules/intel/rules";
-import { KIND_LABEL, KINDS, type Candidate } from "@/modules/signals/signal";
+import type { FoundItem } from "@/modules/signals/ai-search";
+import { KIND_LABEL, KINDS } from "@/modules/signals/signal";
 import { addSignal } from "./actions";
 import { readWithAi, saveFound, searchSmart } from "./ai-actions";
 
@@ -33,17 +34,18 @@ export function SmartSearch() {
           {!result.items.length ? <p className="text-sm text-stone-600">Nada encontrado.</p> : (
             <form action={save}>
               <ul className="space-y-2">
-                {result.items.map((c: Candidate, i) => (
+                {result.items.map((c: FoundItem, i) => (
                   <li key={`${i}-${c.sourceUrl}`} className="rounded-md border border-stone-200 p-3">
                     <label className="flex gap-3 text-sm">
                       <input type="checkbox" name="pick" value={JSON.stringify(c)} />
                       <span>
-                        <span className="block font-medium">{c.companyName}</span>
+                        <span className="block font-medium">{c.companyName}{c.inCrm ? " (já cadastrada ou parecida)" : " (nova)"}</span>
                         <span className="block">{c.description}</span>
                         <span className="block text-stone-600">
                           {KIND_LABEL[c.kind]} · {c.occursOn ? date(c.occursOn) : "sem data"} · {c.city || "cidade não informada"}
                         </span>
-                        {c.evidence && <span className="block text-stone-600">Evidência: {c.evidence}</span>}
+                        {c.evidence && <span className="block whitespace-pre-line text-stone-600">{c.evidence}</span>}
+                        {c.publishedOn && <span className="block text-stone-600">Página datada de {date(c.publishedOn)}</span>}
                       </span>
                     </label>
                     {c.sourceUrl && <a className="ml-7 text-sm underline" href={c.sourceUrl} target="_blank" rel="noreferrer">{c.sourceName}</a>}

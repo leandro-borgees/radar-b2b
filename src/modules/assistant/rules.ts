@@ -6,6 +6,7 @@ import { AGENTS } from "@/modules/agents/registry";
 export const proposalSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("create_task"), title: z.string().trim().min(3).max(200), due: z.enum(["today", "tomorrow"]).nullable() }),
   z.object({ type: z.literal("register_company"), name: z.string().trim().min(2).max(200), city: z.string().trim().max(100).nullable() }),
+  z.object({ type: z.literal("web_research"), query: z.string().trim().min(5).max(500) }),
   z.object({ type: z.literal("run_agent"), agent: z.string().refine((k) => AGENTS.some((a) => a.key === k)) }),
 ]);
 export type Proposal = z.infer<typeof proposalSchema>;
@@ -23,8 +24,11 @@ const AGENT_ALIASES: [string, string][] = [
 /** Reconhece pedidos de ação escritos de forma direta. Qualquer outra coisa é pergunta (null). */
 export function parseIntent(text: string): Proposal | null {
   const t = text.trim().replace(/\s+/g, " ").replace(/^por favor,? /i, "").replace(/[.!]+$/, "");
-  if (t.includes("?")) return null;
   const check = (p: unknown) => proposalSchema.safeParse(p).data ?? null;
+  // Pedido de descoberta ("encontre...", "... na internet"). Outras formas são reconhecidas pela IA na resposta.
+  if (/^(?:encontr(?:e|ar)|pesquis(?:e|ar|a)|procur(?:e|ar)|busqu?(?:e|ar)|ache|descubr[ae]|mape(?:ie|ar))\b/i.test(t) || /\bna (?:web|internet)\b/i.test(t))
+    return check({ type: "web_research", query: t });
+  if (t.includes("?")) return null;
 
   const task = t.match(/^(?:(?:crie|criar|cria|adicione|adicionar|anote|anotar|registre|registrar) (?:uma )?tarefa\b(?: (?:para|de)\b)?|(?:me )?lembr(?:e|a|ar)(?:-me| me)? de) ?[:-]? ?(.+)$/i);
   if (task) {

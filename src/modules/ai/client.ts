@@ -11,7 +11,7 @@ export type AiDeps = {
   used: () => Promise<number>; record: (purpose: string, tokens: number) => Promise<void>;
   /** Reserva atômica do orçamento (execuções simultâneas). Sem ela, vale used/record. */
   reserve?: (purpose: string, estimate: number) => Promise<string | null>;
-  settle?: (reservation: string, tokens: number, usage: { input: number; output: number }) => Promise<void>;
+  settle?: (reservation: string, tokens: number, usage: { input: number; output: number; extraMicros?: number }) => Promise<void>;
 };
 export type ClaudeClient = {
   beta: { messages: { create: (params: Anthropic.Beta.MessageCreateParamsNonStreaming) => PromiseLike<Anthropic.Beta.BetaMessage> } };

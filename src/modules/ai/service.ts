@@ -26,9 +26,10 @@ export function aiDeps(workspaceId: string, opts: { tier?: Tier; agent?: string;
       return data as string | null;
     },
     settle: async (id, tokens, usage) => {
+      const cost = ai ? costMicros(ai.model, usage.input, usage.output) : null;
       const { error } = await adminClient().from("ai_usage").update({
         tokens, agent: opts.agent ?? null, provider: ai?.provider, model: ai?.model,
-        cost_micros: ai ? costMicros(ai.model, usage.input, usage.output) : null,
+        cost_micros: cost === null ? null : cost + (usage.extraMicros ?? 0),
       }).eq("workspace_id", workspaceId).eq("id", id);
       if (error) throw new Error(error.message);
     },

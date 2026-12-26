@@ -1,4 +1,4 @@
-/** Agentes "market" e "research". Nascem desligados; só leem a base e as fontes já permitidas e ligadas. */
+/** Agentes "market" e "research". Nascem desligados; leem a base, as fontes permitidas e, com chave, pesquisam na web. */
 import { today } from "@/lib/format";
 import type { AgentContext, AgentHandler } from "@/modules/agents/types";
 import { addDays } from "@/modules/radar/deadline";
@@ -7,7 +7,9 @@ import { refreshSignals } from "@/modules/signals/service";
 import { KIND_LABEL, type Kind } from "@/modules/signals/signal";
 import { prospectFrom } from "./calendar";
 import { runSignalSource } from "./collect";
+import { runResearch, saveFoundItems, suggestQueries } from "./research";
 import { inPriorityRegion } from "./rules";
+import type { SearchDeps } from "./web-search";
 
 const rows = <T>(r: { data: T[] | null; error: { message: string } | null }) => {
   if (r.error) throw new Error(r.error.message);
@@ -43,7 +45,35 @@ async function sweep(ctx: AgentContext) {
   };
 }
 
-async function research(ctx: AgentContext) {
+export type SearchFactory = (ctx: AgentContext) => Promise<SearchDeps | null>;
+const serverSearch: SearchFactory = async (ctx) => {
+  if (!process.env.ANTHROPIC_API_KEY) return null;
+  const { searchDeps } = await import("./research-deps");
+  return searchDeps(ctx.workspaceId, { agent: "research", limit: (ctx.settings?.ai_monthly_token_limit as number | null | undefined) ?? null });
+};
+
+/** Uma pesquisa por execução: a do pedido ou, com o perfil ideal confirmado, a do dia. Os achados vão para revisão. */
+async function searchWeb(ctx: AgentContext, input: Record<string, unknown>, factory: SearchFactory) {
+  const s = (ctx.settings ?? {}) as Parameters<typeof suggestQueries>[0] & { icp_confirmed_at?: string | null };
+  const day = today(ctx.workspace.timezone);
+  const suggested = s.icp_confirmed_at ? suggestQueries(s, 12) : [];
+  const request = typeof input.query === "string" && input.query.trim() ? input.query
+    : suggested.length ? suggested[Math.floor(Date.parse(day) / 86_400_000) % suggested.length] : null;
+  if (!request) return { note: "Pesquisa na web não feita: sem pedido e sem perfil ideal confirmado.", sources: [] };
+  const deps = await factory(ctx);
+  if (!deps) return { note: "Pesquisa na web não configurada: falta ANTHROPIC_API_KEY.", sources: [] };
+  const result = await ctx.tool("web.search", () => runResearch(
+    { db: ctx.db, workspaceId: ctx.workspaceId, userId: null, today: day, search: deps, profile: s.icp ?? "" }, request));
+  if ("error" in result) return { note: `Pesquisa na web: ${result.error}`, sources: [] };
+  const added = result.items.length
+    ? await ctx.tool("signals.save", () => saveFoundItems(ctx.db, ctx.workspaceId, result.items)) : 0;
+  return {
+    note: `Pesquisa na web "${request}": ${added} sinal(is) novo(s) para revisar.`, added,
+    sources: result.items.map((c) => ({ label: c.companyName, url: c.sourceUrl })),
+  };
+}
+
+async function research(ctx: AgentContext, input: Record<string, unknown>, factory: SearchFactory) {
   const s = (ctx.settings ?? {}) as { icp?: string | null; icp_confirmed_at?: string | null; segments?: string[]; regions?: string[]; priority_zones?: string[] };
   const data = await ctx.tool("companies.read", async () => {
     const signals = rows(await ctx.db.from("signals").select("company_name,company_id,kind,city,zone,region,source_url,priority")
@@ -67,17 +97,22 @@ async function research(ctx: AgentContext) {
       reasons: [KIND_LABEL[signal.kind as Kind], ...reasons] });
   }
   const list = [...found.values()].slice(0, 30);
+  const web = await searchWeb(ctx, input, factory);
   const noProfile = !segments.length && !(s.regions?.length || s.priority_zones?.length);
   return {
-    summary: noProfile ? "Sem segmentos ou regiões no perfil ideal: nada foi classificado."
-      : `${list.length} empresa(s) com sinal e aderência ao perfil${s.icp_confirmed_at ? "" : " (perfil ideal ainda não confirmado)"}.`,
-    output: { companies: list },
-    evidence: list.filter((c) => c.url).slice(0, 10).map((c) => ({ label: c.company, url: c.url })),
-    needsHuman: noProfile ? "cadastrar segmentos e regiões do cliente ideal." : list.length ? "revisar os sinais dessas empresas." : undefined,
+    summary: (noProfile ? "Sem segmentos ou regiões no perfil ideal: nada foi classificado."
+      : `${list.length} empresa(s) com sinal e aderência ao perfil${s.icp_confirmed_at ? "" : " (perfil ideal ainda não confirmado)"}.`) + ` ${web.note}`,
+    output: { companies: list, web: web.sources },
+    evidence: [...web.sources, ...list.map((c) => ({ label: c.company, url: c.url }))].filter((e) => e.url).slice(0, 10),
+    needsHuman: noProfile ? "cadastrar segmentos e regiões do cliente ideal." : list.length || web.sources.length ? "revisar os sinais dessas empresas." : undefined,
   };
 }
 
+export const researchAgent = (factory: SearchFactory = serverSearch): AgentHandler =>
+  ({ agent: "research", kind: "research.icp", title: "Empresas com sinal dentro do perfil ideal", standalone: true,
+    run: (ctx, input) => research(ctx, input, factory) });
+
 export const agents: AgentHandler[] = [
   { agent: "market", kind: "market.sweep", title: "Varrer fontes, prazos e calendário", standalone: true, run: sweep },
-  { agent: "research", kind: "research.icp", title: "Empresas com sinal dentro do perfil ideal", standalone: true, run: research },
+  researchAgent(),
 ];

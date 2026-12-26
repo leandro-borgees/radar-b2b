@@ -7,8 +7,8 @@ import { describe, type Source, type Stored } from "@/modules/assistant/service"
 import { ask, confirm } from "./actions";
 import { Submit } from "./submit";
 
-// A resposta com IA pode levar quase um minuto.
-export const maxDuration = 60;
+// Uma pesquisa na web confirmada aqui pode levar alguns minutos.
+export const maxDuration = 300;
 
 type Message = { id: string; role: "user" | "assistant"; body: string; sources: Stored[]; task_id: string | null; created_at: string };
 

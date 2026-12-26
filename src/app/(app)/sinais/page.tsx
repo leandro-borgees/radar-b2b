@@ -62,6 +62,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<Par
   return (
     <>
       <PageHeader title="Sinais" hint="Intenção de compra: o que abordar primeiro, com fonte e prazo">
+        <Link className={ghostCls} href="/sinais/pesquisas">Pesquisas e desempenho</Link>
         <Link className={ghostCls} href="/sinais/fontes">Fontes de coleta</Link>
       </PageHeader>
       <Flash params={params} />
