@@ -100,7 +100,7 @@ Não está confirmado, nesta documentação, se a 0008 já foi aplicada no Supab
 
 | Risco | Situação | Mitigação atual |
 |---|---|---|
-| Migrações 0011 a 0019 não aplicadas | Código novo quebra entrada de lead do site e de anúncio, envio de WhatsApp, ganho e perda, PNCP e telas de empresas | Ordem de publicação em `OPERACAO.md` |
+| Código novo publicado em ambiente sem as migrações 0011 a 0020 | Quebra entrada de lead do site e de anúncio, envio de WhatsApp, ganho e perda, PNCP e telas de empresas | Em produção já aplicadas (26/12/2026); em outro ambiente, seguir `OPERACAO.md` |
 | Push em `main` publica em produção | Deploy automático, se a Vercel estiver ligada ao GitHub | Não publicar sem autorização explícita |
 | Limite de taxa de webhooks | Só no site público; webhooks sem limite próprio | Verificar na borda antes de publicar |
 | Dados de produção reais | Operação em uso com dados reais | Scripts `e2e*` gravam no Supabase de `.env.local`; ver `OPERACAO.md` |

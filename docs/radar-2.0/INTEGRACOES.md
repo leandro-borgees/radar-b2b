@@ -8,7 +8,7 @@ Conferência oficial feita em 20/12/2026 está em `docs/integracoes.md`. Esse ar
 
 | Provedor | Uso no Radar | Entradas (env ou tabela) | Estado |
 |---|---|---|---|
-| Supabase | Banco Postgres com RLS, Auth, Storage (buckets `catalog` e `private-files`), RPC | `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`, `SUPABASE_SERVICE_ROLE_KEY` | Código pronto; migrações 0011 a 0019 não aplicadas; não exercitado com PostgREST, Auth e Storage reais |
+| Supabase | Banco Postgres com RLS, Auth, Storage (buckets `catalog` e `private-files`), RPC | `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`, `SUPABASE_SERVICE_ROLE_KEY` | Código pronto; migrações 0011 a 0020 aplicadas em produção; não exercitado com PostgREST, Auth e Storage reais |
 | Vercel | Hospedagem e cron `/api/cron` (`* * * * *`) | `CRON_SECRET`, `NEXT_PUBLIC_APP_URL` | Não publicado; cron por minuto exige o plano Pro (ver `docs/publicacao-vercel.md`) |
 | WhatsApp Cloud API (Meta, Graph) | Webhook de entrada, envio, modelos, sequências | `WHATSAPP_APP_SECRET`, `WHATSAPP_VERIFY_TOKEN`, conexão em `connections` (provider `whatsapp`) | Bloqueado externamente: não verificado ao vivo; envio simulado sem `ALLOW_LIVE_SEND=true` |
 | Meta Marketing API e Lead Ads (Graph v27.0 no código) | OAuth, webhook de leads, criação de campanha pausada | `META_APP_ID`, `META_APP_SECRET`, `META_LEADS_VERIFY_TOKEN`, conexão `instagram_ads` | Bloqueado externamente: app e permissões na Meta; criação real só com `ALLOW_LIVE_ADS=true` |
