@@ -5,6 +5,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { today } from "@/lib/format";
 import { enqueue, type ModuleJobs } from "@/lib/jobs";
+import { pausedWorkspaces } from "@/modules/maintenance/pause";
 import { MODALITIES, scanPncp, START, type Cursor } from "./pncp";
 import { saveSignals } from "./service";
 
@@ -32,8 +33,9 @@ async function schedule(db: SupabaseClient) {
   if (sources.error) throw new Error(sources.error.message);
   const on = new Map<string, boolean>();
   for (const s of sources.data ?? []) on.set(s.workspace_id, on.get(s.workspace_id) || (s.enabled && s.collection_allowed));
+  const paused = await pausedWorkspaces(db);
   for (const ws of data ?? []) {
-    if (on.get(ws.id) === false) continue;
+    if (on.get(ws.id) === false || paused.has(ws.id)) continue;
     const day = today(ws.timezone);
     await enqueue(db, { workspaceId: ws.id, kind: PNCP_KIND, payload: { day, step: 0 }, dedupeKey: pncpKey(ws.id, day, 0) });
   }

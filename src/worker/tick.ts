@@ -14,6 +14,7 @@ import { jobs as scoring } from "@/modules/scoring/jobs";
 import { jobs as ads } from "@/modules/ads/jobs";
 import { jobs as contacts } from "@/modules/contacts/jobs";
 import { jobs as maintenance } from "@/modules/maintenance/jobs";
+import { holdIfPaused } from "@/modules/maintenance/pause";
 import { jobs as radar } from "@/modules/radar/jobs";
 import { jobs as reactivation } from "@/modules/reactivation/jobs";
 import { jobs as pncp } from "@/modules/signals/pncp-jobs";
@@ -28,6 +29,7 @@ async function run(job: Job) {
   try {
     const handler = handlers[job.kind];
     if (!handler) throw new Error(`Sem executor para ${job.kind}`);
+    if (await holdIfPaused(db, job)) return;
     await handler(job, db);
     // Só conclui se o job ainda é desta execução (não foi cancelado nem reivindicado de novo).
     await db.from("jobs").update({ status: "done", last_error: null }).eq("id", job.id)

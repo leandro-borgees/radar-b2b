@@ -33,7 +33,8 @@ export async function retryJob(form: FormData) {
   if (block) fail(PATH, block);
   // attempts volta a zero: claim_jobs ignora quem já atingiu o limite.
   const { data, error } = await db.from("jobs")
-    .update({ status: "pending", attempts: 0, run_at: new Date().toISOString(), locked_at: null, last_error: null })
+    // manual: pedido por uma pessoa, roda mesmo com as automações interrompidas (sequências não).
+    .update({ payload: { ...job.payload, manual: job.kind !== "whatsapp_sequence_step" }, status: "pending", attempts: 0, run_at: new Date().toISOString(), locked_at: null, last_error: null })
     .eq("workspace_id", ctx.workspace.id).eq("id", job.id).eq("status", "failed").select("id");
   if (error || !data?.length) fail(PATH, CHANGED);
   await audit(ctx, "job_retry", "jobs", job.id, { tipo: job.kind, tentativas: job.attempts });

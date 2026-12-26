@@ -2,6 +2,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { isProtected } from "@/modules/crm/service";
 import type { Job, ModuleJobs } from "@/lib/jobs";
 import { noteResponse } from "@/modules/attendance/response";
+import { pausedWorkspaces } from "@/modules/maintenance/pause";
 import { TEMPLATE_COLS, checkEligibility, must, type Template } from "./context";
 import { findOrCreateConversation } from "./conversations";
 import { replayStatuses } from "./inbound";
@@ -96,6 +97,10 @@ export const jobs: ModuleJobs = {
   schedule: async (db) => {
     const late = must(await db.from("sequences").select("id, workspace_id, step, next_at").eq("status", "active")
       .lt("next_at", new Date(Date.now() - 2 * 3600_000).toISOString()).limit(100)) ?? [];
-    for (const s of late) await enqueueStep(db, s.workspace_id, s.id, s.step, new Date(s.next_at));
+    if (!late.length) return;
+    const paused = await pausedWorkspaces(db);
+    for (const s of late) {
+      if (!paused.has(s.workspace_id)) await enqueueStep(db, s.workspace_id, s.id, s.step, new Date(s.next_at));
+    }
   },
 };

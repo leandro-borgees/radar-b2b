@@ -56,7 +56,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<Par
         <Link className={ghostCls} href="/comando">Central de comando</Link>
       </PageHeader>
       <Flash params={params} />
-      {settings.data?.automations_paused && <p role="status" className="mb-4 rounded-md bg-amber-50 p-3 text-sm text-amber-900">Agentes interrompidos. {PAUSE_NOTE}</p>}
+      {settings.data?.automations_paused && <p role="status" className="mb-4 rounded-md bg-amber-50 p-3 text-sm text-amber-900">Automações interrompidas. {PAUSE_NOTE}</p>}
 
       <ul className="grid gap-3 lg:grid-cols-2">
         {AGENTS.map((a) => {

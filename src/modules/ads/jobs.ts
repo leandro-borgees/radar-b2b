@@ -1,6 +1,7 @@
 import { flag } from "@/lib/env";
 import { today } from "@/lib/format";
 import { enqueue, type ModuleJobs } from "@/lib/jobs";
+import { pausedWorkspaces } from "@/modules/maintenance/pause";
 import { importFromApi } from "./import";
 import { sendConversion } from "./send";
 
@@ -18,10 +19,14 @@ export const jobs: ModuleJobs = {
   },
   schedule: async (db) => {
     const hour = new Date().toISOString().slice(0, 13);
+    const paused = await pausedWorkspaces(db);
     if (flag("ALLOW_LIVE_CONVERSIONS")) {
       // Os que estão há mais tempo sem tentativa primeiro; no máximo uma por hora.
-      const { data, error } = await db.from("conversion_events").select("id, workspace_id")
-        .eq("status", "pending").is("payload->>attemptedAt", null).order("sent_at", { ascending: true, nullsFirst: true }).limit(200);
+      let pending = db.from("conversion_events").select("id, workspace_id")
+        .eq("status", "pending").is("payload->>attemptedAt", null);
+      // Filtra no banco para a operação interrompida não ocupar o lote das outras.
+      if (paused.size) pending = pending.not("workspace_id", "in", `(${[...paused].join(",")})`);
+      const { data, error } = await pending.order("sent_at", { ascending: true, nullsFirst: true }).limit(200);
       if (error) throw new Error(error.message);
       for (const e of data ?? []) {
         await enqueue(db, {
@@ -33,6 +38,7 @@ export const jobs: ModuleJobs = {
       .in("provider", ["google_ads", "instagram_ads"]).eq("status", "connected");
     if (error) throw new Error(error.message);
     for (const c of data ?? []) {
+      if (paused.has(c.workspace_id)) continue;
       await enqueue(db, {
         workspaceId: c.workspace_id, kind: "ads.import", payload: { connectionId: c.id },
         dedupeKey: `ads.import:${c.id}:${hour.slice(0, 10)}`,

@@ -1,6 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { enqueue, type ModuleJobs } from "@/lib/jobs";
 import { removeOrphans } from "./orphans";
+import { pausedWorkspaces } from "./pause";
 
 export const CLEANUP_KIND = "maintenance.orphan_files";
 
@@ -9,7 +10,9 @@ async function schedule(db: SupabaseClient) {
   const day = new Date().toISOString().slice(0, 10);
   const { data, error } = await db.from("workspaces").select("id").order("id").limit(1000);
   if (error) throw new Error(error.message);
+  const paused = await pausedWorkspaces(db);
   for (const ws of data ?? []) {
+    if (paused.has(ws.id)) continue;
     await enqueue(db, { workspaceId: ws.id, kind: CLEANUP_KIND, dedupeKey: `maintenance.orphans:${ws.id}:${day}` });
   }
 }

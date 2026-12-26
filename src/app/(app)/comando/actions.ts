@@ -31,7 +31,7 @@ export async function setPause(form: FormData) {
     { workspace_id: workspace.id, automations_paused: paused, updated_at: new Date().toISOString() }, { onConflict: "workspace_id" });
   if (error) return fail("/comando", "Não foi possível alterar a interrupção.");
   revalidatePath("/comando");
-  done("/comando", paused ? "Agentes de IA interrompidos." : "Agentes de IA liberados.");
+  done("/comando", paused ? "Automações interrompidas." : "Automações liberadas.");
 }
 
 export async function revokeAll(form: FormData) {

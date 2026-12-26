@@ -125,7 +125,9 @@ describe("limpeza de arquivos soltos", () => {
   it("agenda uma limpeza por operação e por dia", async () => {
     const keys: string[] = [];
     const db = {
-      from: (t: string) => t === "workspaces"
+      from: (t: string) => t === "radar_settings"
+        ? { select: () => ({ eq: async () => ({ data: [], error: null }) }) }
+        : t === "workspaces"
         ? { select: () => ({ order: () => ({ limit: async () => ({ data: [{ id: ws }], error: null }) }) }) }
         : { upsert: async (row: { dedupe_key: string; kind: string }) => { expect(row.kind).toBe(CLEANUP_KIND); keys.push(row.dedupe_key); return { error: null }; } },
     } as unknown as SupabaseClient;

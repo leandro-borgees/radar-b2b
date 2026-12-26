@@ -54,6 +54,10 @@ export function pgClient(pg: PGlite): SupabaseClient {
     ilike(c: string, v: string) { return this.cmp(c, "ilike", v); }
     is(c: string, v: null | boolean) { this.where.push(() => `${ident(c)} is ${v === null ? "null" : v}`); return this; }
     not(c: string, op: string, v: unknown) {
+      if (op === "in") {
+        const list = String(v).replace(/^\(|\)$/g, "").split(",");
+        this.where.push((add) => `${ident(c)} not in (${list.map(add).join(",")})`); return this;
+      }
       if (op === "is") { this.where.push(() => `${ident(c)} is not ${v === null ? "null" : v}`); return this; }
       const sql = { eq: "<>", in: "in" }[op];
       if (op === "eq") return this.cmp(c, sql!, v);

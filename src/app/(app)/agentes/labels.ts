@@ -11,4 +11,4 @@ export const AUTONOMY = { suggest: "Somente sugerir", draft: "Criar rascunhos", 
 export const TIER = { economy: "Econômico", standard: "Padrão", advanced: "Avançado" } as const;
 /** Custo estimado em milionésimos de dólar. */
 export const usd = (micros: number) => `US$ ${(micros / 1_000_000).toFixed(4).replace(".", ",")}`;
-export const PAUSE_NOTE = "A interrupção vale para os agentes de IA. Sequências de WhatsApp, reativação, anúncios e coletas têm controles próprios.";
+export const PAUSE_NOTE = "A interrupção vale para os agentes de IA e os trabalhos automáticos: sequências de WhatsApp, conversões, importação de anúncios, PNCP, radar de eventos, sinais e pontuação. O que você fizer à mão continua funcionando.";
