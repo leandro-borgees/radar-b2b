@@ -3,7 +3,7 @@ import { requireContext } from "@/lib/auth";
 import { done, fail } from "@/lib/flash";
 import { toCents } from "@/lib/format";
 import { adminClient } from "@/lib/supabase/admin";
-import { ACTIONS, executeAdChange, requestAdChange, type Action, type Change } from "@/modules/ads/executor";
+import { ACTIONS, executeAdChange, monthCapEntry, requestAdChange, type Action, type Change } from "@/modules/ads/executor";
 import { zonedToIso } from "@/modules/crm/util";
 
 const PAGE = "/anuncios/autorizacoes";
@@ -15,18 +15,22 @@ export async function createAuthorization(f: FormData) {
   const actions = f.getAll("actions").map(String).filter((a) => Object.hasOwn(ACTIONS, a));
   const max = toCents(field(f, "max"));
   const perDay = Number(field(f, "per_day"));
+  const monthText = field(f, "month_max");
+  const monthMax = monthText ? toCents(monthText) : null;
   const expires = zonedToIso(field(f, "expires"), workspace.timezone);
   const connection = field(f, "connection"), campaign = field(f, "campaign") || null;
   if (!actions.length || !connection) fail(PAGE, "Escolha a conta e ao menos uma ação.");
   if (max === null || max < 0 || !Number.isInteger(perDay) || perDay < 1 || perDay > 50) fail(PAGE, "Informe limite de verba e de 1 a 50 mudanças por dia.");
   if (!expires || Date.parse(expires) <= Date.now()) fail(PAGE, "A expiração precisa estar no futuro.");
+  if (monthText && (monthMax === null || monthMax <= 0)) fail(PAGE, "Teto mensal inválido.");
   if (campaign) {
     const { data } = await supabase.from("campaigns").select("id").eq("workspace_id", workspace.id).eq("id", campaign)
       .eq("connection_id", connection).maybeSingle();
     if (!data) fail(PAGE, "A campanha não é dessa conta.");
   }
   const { error } = await supabase.from("ad_authorizations").insert({
-    workspace_id: workspace.id, connection_id: connection, campaign_id: campaign, actions,
+    workspace_id: workspace.id, connection_id: connection, campaign_id: campaign,
+    actions: monthMax === null ? actions : [...actions, monthCapEntry(monthMax)],
     max_daily_budget_cents: max, max_changes_per_day: perDay, expires_at: expires,
   });
   if (error) fail(PAGE, error.message);

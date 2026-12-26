@@ -5,9 +5,10 @@ import { fillCampaigns } from "@/modules/ads/account";
 import { access } from "@/modules/reports/data";
 import { chunks, fetchAll } from "@/modules/reports/fetch";
 import { localDay, saleFrom, within, type Period, type Sale } from "@/modules/reports/metrics";
-import { buildReport, type AdSpend, type Lead } from "./report";
+import { buildReport, lastTouch, type AdSpend, type Lead, type Model, type Touch } from "./report";
 
-export async function loadAttribution(db: SupabaseClient, workspaceId: string, role: Role, p: Period, tz: string) {
+export async function loadAttribution(db: SupabaseClient, workspaceId: string, role: Role, p: Period, tz: string,
+  model: Model = "first") {
   const can = access(role);
   const table = (name: string, cols: string) => db.from(name).select(cols).eq("workspace_id", workspaceId);
   const gte = new Date(Date.parse(p.from) - 86_400_000).toISOString();
@@ -19,7 +20,15 @@ export async function loadAttribution(db: SupabaseClient, workspaceId: string, r
     "id,company_id,contact_id,created_at,qualified_at,won_at,attributed_origin").gte("created_at", gte).lt("created_at", lt)
     .order("id").range(a, b)) : [];
   const cohort = all.filter((o) => within(localDay(o.created_at, tz), p));
-  const leads = can.media ? await fillCampaigns(db, workspaceId, cohort) : cohort;
+  let chosen = cohort, untouched = 0;
+  if (model === "last") {
+    const touches: Touch[] = [];
+    for (const ids of chunks(cohort.map((o) => o.id)))
+      touches.push(...await fetchAll<Touch>((a, b) => table("touchpoints", "opportunity_id,channel,origin,occurred_at")
+        .in("opportunity_id", ids).order("id").range(a, b)));
+    ({ leads: chosen, untouched } = lastTouch(cohort, touches));
+  }
+  const leads = can.media ? await fillCampaigns(db, workspaceId, chosen) : chosen;
 
   let sales: Map<string, Sale> | null = null;
   if (can.finance) {
@@ -56,5 +65,5 @@ export async function loadAttribution(db: SupabaseClient, workspaceId: string, r
   const monthlyCosts = await fetchAll<{ channel: string; monthly_cost_cents: number }>((a, b) =>
     table("channel_configs", "channel,monthly_cost_cents").order("id").range(a, b));
   const days = Math.round((Date.parse(p.to) - Date.parse(p.from)) / 86_400_000) + 1;
-  return { can, ...buildReport({ leads, sales, spend, monthlyCosts, days }) };
+  return { can, untouched, ...buildReport({ leads, sales, spend, monthlyCosts, days }) };
 }

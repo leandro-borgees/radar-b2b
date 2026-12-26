@@ -7,6 +7,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { z } from "zod";
 import { enqueue, type Job } from "@/lib/jobs";
 import { consumeApproval, requestApproval, type ApprovalInput } from "@/modules/agents/approvals";
+import { checkUrl } from "@/modules/radar/net";
 import { describeFindings, verify, type Facts } from "./rules";
 import { loadBrief, loadFacts } from "./service";
 
@@ -17,7 +18,9 @@ export const VIDEO_MODEL = "gen4.5";
 const CREDITS_PER_SECOND = 12;
 /** US$ 0,01 por crédito (tabela oficial), em micros de dólar. */
 const MICROS_PER_CREDIT = 10_000;
-const MAX_BYTES = 200 * 1024 * 1024;
+/** Limite de arquivo do bucket `private-files` (migração 0003). */
+const MAX_BYTES = 25 * 1024 * 1024;
+const IN_FLIGHT_MS = 24 * 3600_000;
 const POLL_MS = 20_000;
 const POLL_WINDOW_MS = 2 * 3600_000;
 const SUBMIT_GRACE_MS = 5 * 60_000;
@@ -46,7 +49,7 @@ export async function bucketProblem(db: SupabaseClient): Promise<string | null> 
   if (error || !data) return "Não foi possível conferir o armazenamento de vídeo.";
   const types = data.allowed_mime_types;
   return !types?.length || types.includes("video/mp4") || types.includes("video/*") ? null
-    : `O armazenamento "${VIDEO_BUCKET}" não aceita video/mp4. Libere o tipo nas configurações do bucket no Supabase.`;
+    : `O armazenamento "${VIDEO_BUCKET}" não aceita video/mp4. Libere o tipo nas configurações do bucket no Supabase (ou aplique a migração 0025).`;
 }
 
 const contentSchema = z.object({
@@ -92,9 +95,19 @@ export async function requestVideo(db: SupabaseClient, ws: string, briefId: stri
   if (!parsed.success) return { error: "Formato ou duração inválidos." };
   const flags = verify(parsed.data.prompt.replace(/Câmera lenta[\s\S]*$/, ""), facts);
   if (flags.length) return { error: `Pedido com afirmação sem base: ${describeFindings(flags)}.` };
+  const previous = await db.from("creative_assets").select("format,created_at,refs").eq("workspace_id", ws)
+    .eq("brief_id", briefId).eq("kind", "video");
+  if (previous.error) throw new Error(previous.error.message);
+  const states = (previous.data as { format: string; created_at: string; refs: { video?: VideoState } }[])
+    .filter((a) => a.format === opts.format);
+  if (states.some((a) => ["submitting", "running"].includes(a.refs.video?.state ?? "") &&
+    Date.now() - Date.parse(a.created_at) < IN_FLIGHT_MS)) {
+    return { error: "Já há um vídeo deste formato em geração. Use \"Verificar de novo\"." };
+  }
+  const uncertain = states.some((a) => a.refs.video?.state === "unknown");
   const id = await requestApproval(db, ws, {
     ...videoApproval(parsed.data),
-    title: `Gerar vídeo pago (${opts.format}, ${opts.duration}s, até US$ ${estimatedUsd(opts.duration).toFixed(2)}) — ${brief.name}`.slice(0, 160),
+    title: `${uncertain ? "[conferir uso anterior no provedor] " : ""}Gerar vídeo pago (${opts.format}, ${opts.duration}s, até US$ ${estimatedUsd(opts.duration).toFixed(2)}) — ${brief.name}`.slice(0, 160),
   });
   return { id };
 }
@@ -135,13 +148,21 @@ export const getVideoTask = (apiKey: string, taskId: string, f: typeof fetch = f
 /** A URL do provedor expira; sem cabeçalho de autorização. */
 export async function downloadVideo(url: string, f: typeof fetch = fetch) {
   if (!url.startsWith("https://")) throw new Error("Endereço de download inválido");
-  const res = await f(url, { signal: AbortSignal.timeout(120_000) });
+  checkUrl(url); // recusa endereço local, IP privado, credenciais e porta fora do padrão
+  // Sem redirecionamento: o destino não seria conferido.
+  const res = await f(url, { redirect: "error", signal: AbortSignal.timeout(120_000) });
   if (!res.ok) throw new Error(`Download do vídeo respondeu HTTP ${res.status}`);
   if (Number(res.headers.get("content-length") ?? 0) > MAX_BYTES) throw new Error("Vídeo grande demais");
-  const bytes = new Uint8Array(await res.arrayBuffer());
-  if (bytes.length > MAX_BYTES || String.fromCharCode(...bytes.subarray(4, 8)) !== "ftyp") {
-    throw new Error("O arquivo baixado não é um MP4 aceito");
+  // Lido em partes: sem content-length o limite ainda vale antes de encher a memória.
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  for await (const chunk of res.body as unknown as AsyncIterable<Uint8Array> ?? []) {
+    size += chunk.length;
+    if (size > MAX_BYTES) throw new Error("Vídeo grande demais");
+    chunks.push(chunk);
   }
+  const bytes = new Uint8Array(Buffer.concat(chunks));
+  if (String.fromCharCode(...bytes.subarray(4, 8)) !== "ftyp") throw new Error("O arquivo baixado não é um MP4 aceito");
   return bytes;
 }
 

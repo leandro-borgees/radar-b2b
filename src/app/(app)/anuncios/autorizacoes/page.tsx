@@ -3,7 +3,7 @@ import { Badge, buttonCls, Card, Empty, Field, Flash, ghostCls, inputCls, PageHe
 import { requireContext } from "@/lib/auth";
 import { flag } from "@/lib/env";
 import { brl, date } from "@/lib/format";
-import { ACTIONS, type Action } from "@/modules/ads/executor";
+import { ACTIONS, monthlyCapCents, type Action } from "@/modules/ads/executor";
 import { createAuthorization, executeChange, requestChange, revokeAuthorization } from "./actions";
 
 const APPROVAL: Record<string, string> = { pending: "Aguardando aprovação", approved: "Aprovado", rejected: "Recusado", used: "Usado", revoked: "Substituído", expired: "Expirado" };
@@ -46,13 +46,14 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ t
         </Link>
       </p>
       {shown.length ? (
-        <Table head={["Conta", "Campanha", "Ações", "Limite diário", "Mudanças/dia", "Expira", ""]}>
+        <Table head={["Conta", "Campanha", "Ações", "Limite diário", "Teto mensal", "Mudanças/dia", "Expira", ""]}>
           {shown.map((a) => (
             <tr key={a.id}>
               <td>{account(a.connection_id)}</td>
               <td>{campaigns.data?.find((c) => c.id === a.campaign_id)?.name ?? "Todas (limite vale para a soma da conta)"}</td>
-              <td>{(a.actions as Action[]).map((x) => ACTIONS[x] ?? x).join(", ")}</td>
+              <td>{(a.actions as Action[]).filter((x) => x in ACTIONS).map((x) => ACTIONS[x]).join(", ")}</td>
               <td>{brl(a.max_daily_budget_cents)}</td>
+              <td>{monthlyCapCents(a.actions) === null ? "sem teto" : brl(monthlyCapCents(a.actions)!)}</td>
               <td>{a.max_changes_per_day}</td>
               <td>{date(a.expires_at, workspace.timezone)}</td>
               <td>
@@ -82,6 +83,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ t
                   {Object.entries(ACTIONS).map(([v, l]) => <label key={v} className="mr-3"><input type="checkbox" name="actions" value={v} /> {l}</label>)}
                 </fieldset>
                 <Field label="Limite de verba diária (R$)"><input name="max" required inputMode="decimal" className={inputCls} /></Field>
+                <Field label="Teto mensal (R$, opcional)"><input name="month_max" inputMode="decimal" className={inputCls} /></Field>
                 <Field label="Mudanças por dia"><input name="per_day" type="number" min={1} max={50} defaultValue={1} className={inputCls} /></Field>
                 <Field label="Expira em"><input name="expires" type="datetime-local" required className={inputCls} /></Field>
                 <button className={buttonCls}>Autorizar</button>

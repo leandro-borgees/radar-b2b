@@ -7,7 +7,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { z } from "zod";
 import type { Job } from "@/lib/jobs";
 import { consumeApproval, requestApproval, type ApprovalInput } from "@/modules/agents/approvals";
-import { EXT, sniff, storagePath } from "@/modules/sales/files";
+import { EXT, MB, sniff, storagePath } from "@/modules/sales/files";
 import { FORMATS, verify, describeFindings, type Facts, type Format } from "./rules";
 import { loadBrief, loadFacts } from "./service";
 
@@ -58,8 +58,16 @@ export async function requestImage(db: SupabaseClient, ws: string, briefId: stri
   const flags = verify(prompt, facts);
   if (flags.length) return { error: `Pedido com afirmação sem base: ${describeFindings(flags)}.` };
   const content: ImageContent = { briefId, format, size, model: cfg.model, prompt };
+  // Pedido pago anterior sem peça registrada (falha incerta ou em andamento): avisar quem aprova.
+  const used = await db.from("approvals").select("id").eq("workspace_id", ws).eq("action_kind", "media.generate")
+    .eq("subject", approvalInput(content).subject).eq("status", "used");
+  const made = await db.from("creative_assets").select("refs").eq("workspace_id", ws).eq("brief_id", briefId).eq("kind", "image");
+  if (used.error || made.error) throw new Error((used.error ?? made.error)!.message);
+  const done = new Set((made.data as { refs: { approvalId?: string } }[]).map((a) => a.refs.approvalId));
+  const uncertain = (used.data as { id: string }[]).some((a) => !done.has(a.id));
   const id = await requestApproval(db, ws, {
-    ...approvalInput(content), title: `Gerar imagem paga (${format}) — ${brief.name}`.slice(0, 160),
+    ...approvalInput(content),
+    title: `${uncertain ? "[conferir uso anterior no provedor] " : ""}Gerar imagem paga (${format}) — ${brief.name}`.slice(0, 160),
   });
   return { id };
 }
@@ -120,6 +128,7 @@ export async function runImageJob(db: SupabaseClient, job: Job, deps: ImageDeps)
     const image = await deps.generate(cfg.apiKey, c);
     const mime = sniff(image.bytes);
     if (mime !== "image/png") return await giveUp("O provedor devolveu um arquivo que não é PNG.");
+    if (image.bytes.length > 25 * MB) return await giveUp("Imagem gerada acima do limite de 25 MB do armazenamento.");
     const path = storagePath(ws, "studio", c.briefId, mime);
     let upload = await deps.upload(path, image.bytes);
     // Imagem já paga: insiste no armazenamento antes de desistir.

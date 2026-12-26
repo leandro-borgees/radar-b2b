@@ -4,7 +4,7 @@ import { Badge, buttonCls, Card, Empty, Field, Flash, ghostCls, inputCls, PageHe
 import { requireContext } from "@/lib/auth";
 import { adminClient } from "@/lib/supabase/admin";
 import { imageConfig } from "@/modules/studio/image";
-import { estimatedUsd, VIDEO_DURATIONS, VIDEO_FORMATS, videoConfig, type VideoState } from "@/modules/studio/video";
+import { bucketProblem, estimatedUsd, VIDEO_DURATIONS, VIDEO_FORMATS, videoConfig, type VideoState } from "@/modules/studio/video";
 import { FORMATS, KINDS, kindOf, STATUS, TEXT_KINDS } from "@/modules/studio/rules";
 import { ASSET_COLS, loadBrief, loadFacts, type AssetRow } from "@/modules/studio/service";
 import { askImage, askVideo, createPiece, runImage, runVideo } from "../../actions";
@@ -25,9 +25,11 @@ export default async function BriefPage({ params, searchParams }: { params: Prom
   const canImage = role !== "sales";
   const cfg = imageConfig(process.env);
   const video = videoConfig(process.env);
+  let storage: string | null = null;
   let approvals: Approval[] = [], failures: { id: string; last_error: string | null }[] = [];
   if (canImage) {
     const db = adminClient();
+    storage = await bucketProblem(db);
     const [a, j] = await Promise.all([
       db.from("approvals").select("id,status,content,expires_at").eq("workspace_id", workspace.id).eq("action_kind", "media.generate")
         .order("created_at", { ascending: false }).limit(100),
@@ -91,6 +93,7 @@ export default async function BriefPage({ params, searchParams }: { params: Prom
           {failures.map((f) => <p key={f.id} className="mt-2 text-sm text-red-900">Falha: {f.last_error}</p>)}
         </Card>
         <Card title="Vídeo">
+          {storage && <p className="mb-2 text-sm text-amber-900">{storage}</p>}
           {!video.ready ? (
             <p className="text-sm text-stone-600"><Badge tone="warn">Desligado</Badge> Para ligar, defina no servidor: {video.missing.join(", ")}.</p>
           ) : !canImage ? <p className="text-sm text-stone-600">Seu papel não solicita geração paga.</p> : (
