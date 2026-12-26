@@ -6,6 +6,7 @@ import { looseItem, duplicates, oppItem, sortItems, type CentralOpp, type Item, 
 import { leadDays } from "@/modules/radar/deadline";
 import { chunks, fetchAll } from "@/modules/reports/fetch";
 import { median } from "@/modules/reports/metrics";
+import { loadEmailSettings } from "@/modules/cadence/settings";
 import { inboundSince } from "@/modules/scoring/sla";
 
 type Workspace = { id: string; timezone: string; commercial_rules: Record<string, unknown> };
@@ -61,6 +62,7 @@ export async function loadCentral(db: SupabaseClient, workspace: Workspace, now 
   }
   const dup = duplicates(rows), lead = leadDays(workspace.commercial_rules).total;
 
+  const { calendar } = await loadEmailSettings(db, workspace.id);
   const items = rows.map((r) => {
     const stage = open.find((s) => s.id === r.stage_id)!.name;
     return oppItem({
@@ -69,7 +71,7 @@ export async function loadCentral(db: SupabaseClient, workspace: Workspace, now 
       contactName: r.contact_id ? people.get(r.contact_id) ?? null : null,
       lastActivityAt: lastActivity.get(r.id) ?? null, taskDueAt: nextTask.get(r.id) ?? null,
       hasProposal: proposed.has(r.id) || stage === "Proposta enviada" || stage === "Negociação",
-    }, { now, timeZone: workspace.timezone, dup, leadDays: lead });
+    }, { now, timeZone: workspace.timezone, dup, leadDays: lead, calendar });
   });
   const loose: Loose[] = [
     ...signals.map((s) => ({ id: s.id, section: "sinais" as const, title: s.company_name, detail: s.description, href: "/sinais", ownerId: null, dueAt: null })),

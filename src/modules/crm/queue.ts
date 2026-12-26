@@ -1,5 +1,5 @@
 /** Ordem e filtros da fila de contato e da central comercial. Funções puras. */
-import { inboundSince, slaDueAt, slaState, type SlaState } from "@/modules/scoring/sla";
+import { inboundSince, slaDueAt, slaState, type Calendar, type SlaState } from "@/modules/scoring/sla";
 
 export type QueueContact = { id: string; name?: string | null; status?: string | null; department?: string | null; email: string | null; phone: string | null; whatsapp_permission: string };
 export type QueueRow = {
@@ -97,10 +97,10 @@ export function duplicates(rows: { id: string; company_id: string | null; contac
   return new Set([...groups.values()].filter((g) => g.length > 1).flat());
 }
 
-export function oppItem(o: CentralOpp, x: { now: Date; timeZone: string; dup: Set<string>; leadDays: number }): Item {
+export function oppItem(o: CentralOpp, x: { now: Date; timeZone: string; dup: Set<string>; leadDays: number; calendar?: Calendar }): Item {
   const now = x.now.getTime();
   const since = inboundSince(o);
-  const sla = since ? { state: slaState(since, o.first_response_at, x.timeZone, x.now), dueAt: slaDueAt(since, x.timeZone) } : null;
+  const sla = since ? { state: slaState(since, o.first_response_at, x.timeZone, x.now, x.calendar), dueAt: slaDueAt(since, x.timeZone, x.calendar) } : null;
   const dueAt = [o.next_action_at, o.taskDueAt, sla && !o.first_response_at ? sla.dueAt : null]
     .filter((d): d is string => !!d).sort((a, b) => Date.parse(a) - Date.parse(b))[0] ?? null;
   const late = !!dueAt && Date.parse(dueAt) < now;

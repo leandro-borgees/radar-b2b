@@ -5,7 +5,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { fetchAll } from "@/modules/reports/fetch";
 import { renderApproach } from "@/modules/crm/approach";
-import { loadContext, must, type Context } from "./context";
+import { loadContext, must, purposeOf, type Context } from "./context";
 import { channelBlock, contactValues, isHardBlock, type Channel, type Purpose } from "./eligibility";
 import { DEFAULT_CADENCES, firstAt, nextAt, parseSteps, REEVALUATE_MAX, REEVALUATE_MIN, REEVALUATION, stopReason, type Step } from "./rules";
 
@@ -174,6 +174,35 @@ async function replied(db: SupabaseClient, ws: string, e: Enrollment, contactId:
     .gt("last_inbound_at", since).limit(1));
 }
 
+/**
+ * Inscreve quem os critérios permitem: inbound, proposta publicada ou prospecção com pontuação A/B.
+ * Nunca reinscreve quem já passou por qualquer cadência; contato não elegível fica de fora.
+ */
+export async function autoEnroll(db: SupabaseClient, ws: string, max = 10, now = now_()) {
+  const stages = must(await db.from("funnel_stages").select("id").eq("workspace_id", ws).eq("kind", "open")) as { id: string }[];
+  const cadences = must(await db.from("cadences").select("id,purpose,name").eq("workspace_id", ws).eq("active", true)) as
+    { id: string; purpose: Purpose; name: string }[];
+  const opps = must(await db.from("opportunities").select("id,score_class").eq("workspace_id", ws).in("stage_id", stages.map((s) => s.id))
+    .order("score", { ascending: false, nullsFirst: false }).limit(200)) as { id: string; score_class: string | null }[];
+  const seen = new Set((await fetchAll<{ opportunity_id: string }>((a, b) => db.from("cadence_enrollments")
+    .select("opportunity_id").eq("workspace_id", ws).order("id").range(a, b))).map((e) => e.opportunity_id));
+  let enrolled = 0;
+  for (const o of opps.filter((x) => !seen.has(x.id))) {
+    if (enrolled >= max) break;
+    const ctx = await loadContext(db, ws, o.id);
+    if (!ctx.contact || ctx.blocked || ctx.protectedAccount || ctx.opp.needs_triage) continue;
+    // Sem e-mail nem telefone não há o que seguir.
+    if (channelBlock("email", ctx.contact, ctx.suppressions, "prospecting") && channelBlock("call", ctx.contact, ctx.suppressions, "prospecting")) continue;
+    const purpose = purposeOf(ctx);
+    // Já atendido e ainda aberto é acompanhamento humano, não prospecção fria.
+    if (purpose === "prospecting" && (!["A", "B"].includes(o.score_class ?? "") || ctx.opp.first_response_at)) continue;
+    const cadence = cadences.find((c) => c.purpose === purpose && c.name !== REEVALUATION);
+    if (!cadence) continue;
+    if ((await enroll(db, ws, { opportunityId: o.id, cadenceId: cadence.id, contactId: ctx.contact.id, now })).ok) enrolled++;
+  }
+  return { enrolled, cadences: cadences.length };
+}
+
 export type AdvanceStats = { created: number; stopped: number; waiting: number; failed: number };
 
 /** Um passo por inscrição e por execução. Repetir não duplica tarefa nem rascunho. */
@@ -252,31 +281,53 @@ async function advanceOne(db: SupabaseClient, ws: string, workspaceName: string,
   stats.created++;
 }
 
-/** O operador fez o contato pelo próprio canal. Confere de novo a elegibilidade no servidor. */
-export async function markDone(db: SupabaseClient, ws: string, messageId: string, result: string, now = now_()): Promise<Outcome> {
-  const m = must(await db.from("outreach_messages").select("id,enrollment_id,opportunity_id,contact_id,channel,status,context,idempotency_key")
-    .eq("workspace_id", ws).eq("id", messageId).maybeSingle()) as null | {
-      id: string; enrollment_id: string | null; opportunity_id: string; contact_id: string | null; channel: Channel; status: string;
-      context: { purpose?: Purpose }; idempotency_key: string | null;
-    };
-  if (!m || m.status !== "draft") return { ok: false, reason: "Rascunho não encontrado ou já tratado." };
+export type Draft = {
+  id: string; enrollment_id: string | null; opportunity_id: string; contact_id: string | null; channel: Channel; status: string;
+  context: { purpose?: Purpose } & Record<string, unknown>; idempotency_key: string | null;
+};
+
+/**
+ * Elegibilidade de um rascunho no momento do uso (registro manual ou envio). Encerra a cadência se couber.
+ * Com `sending`, exige também contato, relação comprovada quando o provedor proíbe e-mail frio e cadência ativa.
+ */
+export async function draftBlock(db: SupabaseClient, ws: string, m: Draft, sending?: { provider: { allowsCold: boolean } | null; now: Date }) {
+  const no = (block: string) => ({ block, contact: null, purpose: null });
   const ctx = await loadContext(db, ws, m.opportunity_id, m.contact_id);
-  if (m.contact_id && !ctx.contacts.some((c) => c.id === m.contact_id)) return { ok: false, reason: "Contato não pertence a esta oportunidade." };
-  if (ctx.stage.kind === "lost" || (ctx.stage.kind === "won" && m.context?.purpose !== "repurchase")) {
-    return { ok: false, reason: "Oportunidade já encerrada." };
-  }
+  if (m.contact_id && !ctx.contacts.some((c) => c.id === m.contact_id)) return no("Contato não pertence a esta oportunidade.");
+  if (ctx.stage.kind === "lost" || (ctx.stage.kind === "won" && m.context?.purpose !== "repurchase")) return no("Oportunidade já encerrada.");
+  const purpose = m.context?.purpose ?? "prospecting";
   if (m.enrollment_id) {
     const e = must(await db.from("cadence_enrollments").select("id,cadence_id,opportunity_id,contact_id,step,status,next_at,started_at")
       .eq("workspace_id", ws).eq("id", m.enrollment_id).single()) as Enrollment;
-    const stop = stopReason(facts(m.context?.purpose ?? "prospecting", ctx, await replied(db, ws, e, m.contact_id), false));
+    if (sending && (e.status === "paused" || e.status === "stopped")) return no("Cadência pausada ou encerrada.");
+    const stop = stopReason(facts(purpose, ctx, await replied(db, ws, e, m.contact_id), false));
     if (stop) {
       await stopEnrollments(db, ws, { id: e.id }, stop.reason);
-      return { ok: false, reason: `Cadência encerrada: ${stop.reason}.` };
+      return no(`Cadência encerrada: ${stop.reason}.`);
     }
   }
   const block = ctx.opp.needs_triage ? "Aguardando triagem da carteira" : ctx.protectedAccount ? "Conta em carteira protegida"
-    : ctx.blocked ?? channelBlock(m.channel, ctx.contact, ctx.suppressions, m.context?.purpose ?? "prospecting");
-  if (block) return { ok: false, reason: `Contato recusado: ${block}.` };
+    : ctx.blocked ?? channelBlock(m.channel, ctx.contact, ctx.suppressions, purpose);
+  if (block) return no(`Contato recusado: ${block}.`);
+  if (sending) {
+    if (!ctx.contact) return no("Sem contato definido.");
+    if (sending.provider && !sending.provider.allowsCold) {
+      // O propósito vem da cadência escolhida: confere o fato, não o rótulo.
+      const related = purpose === "inbound" ? ctx.inbound
+        : (purpose === "proposal" || purpose === "repurchase") && !(await missingProof(db, ws, purpose, ctx));
+      if (!related) return no("O provedor proíbe e-mail sem relação prévia: use o seu próprio e-mail e registre como feito.");
+    }
+  }
+  return { block: null, contact: ctx.contact!, purpose };
+}
+
+/** O operador fez o contato pelo próprio canal. Confere de novo a elegibilidade no servidor. */
+export async function markDone(db: SupabaseClient, ws: string, messageId: string, result: string, now = now_()): Promise<Outcome> {
+  const m = must(await db.from("outreach_messages").select("id,enrollment_id,opportunity_id,contact_id,channel,status,context,idempotency_key")
+    .eq("workspace_id", ws).eq("id", messageId).maybeSingle()) as Draft | null;
+  if (!m || m.status !== "draft") return { ok: false, reason: "Rascunho não encontrado ou já tratado." };
+  const { block } = await draftBlock(db, ws, m);
+  if (block !== null) return { ok: false, reason: block };
 
   const at = now.toISOString();
   const saved = must(await db.from("outreach_messages").update({ status: "done_manual", occurred_at: at, result: result.slice(0, 500) || null })

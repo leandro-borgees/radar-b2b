@@ -1,6 +1,7 @@
 /** Leads que procuraram a empresa e ainda não tiveram resposta, com o prazo de 15 minutos (SLA). */
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { firstResponses } from "@/modules/cadence/context";
+import { loadEmailSettings } from "@/modules/cadence/settings";
 import { inboundSince, slaState } from "@/modules/scoring/sla";
 
 export async function unansweredLeads(db: SupabaseClient, workspaceId: string, timeZone: string, now = new Date()) {
@@ -18,7 +19,8 @@ export async function unansweredLeads(db: SupabaseClient, workspaceId: string, t
     const since = inboundSince(r);
     return since ? [{ id: r.id as string, since: iso(since) }] : [];
   });
+  const { calendar } = await loadEmailSettings(db, workspaceId);
   const answered = await firstResponses(db, workspaceId, inbound.map((l) => l.id));
   const waiting = inbound.filter((l) => !answered.has(l.id));
-  return { waiting: waiting.length, overdue: waiting.filter((l) => slaState(l.since, null, timeZone, now) === "overdue").length };
+  return { waiting: waiting.length, overdue: waiting.filter((l) => slaState(l.since, null, timeZone, now, calendar) === "overdue").length };
 }

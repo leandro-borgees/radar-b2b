@@ -3,22 +3,25 @@ import { today } from "@/lib/format";
 import type { AgentHandler } from "@/modules/agents/types";
 import { loadContext, must } from "./context";
 import { channelBlock } from "./eligibility";
-import { advanceDue } from "./service";
+import { advanceDue, autoEnroll } from "./service";
+import { loadEmailSettings } from "./settings";
 
 const schema = z.object({ messages: z.array(z.object({ id: z.string(), body: z.string().min(20).max(1000) })).max(10) });
 
-/** Prepara rascunhos para as melhores oportunidades sem contato. Nunca envia nem inscreve sozinho. */
-/** Etapa de cadência do ciclo: avança só quem já está inscrito. Cria tarefas e rascunhos; nunca envia. */
+/** Etapa de cadência do ciclo: inscreve (se a operação ligar) e avança. Cria tarefas e rascunhos; nunca envia. */
 const advance: AgentHandler = {
   agent: "prospecting", kind: "prospecting.cadence", title: "Avançar cadências e montar a fila",
   async run(ctx) {
     if (!ctx.manual && ctx.autonomy !== "execute") {
       return { summary: "Cadências não avançadas por este ciclo.", needsHuman: "dar autonomia de execução à Prospecção ou avançar pela tela de Cadências." };
     }
+    const { autoEnroll: enrolls } = await ctx.tool("crm.read", () => loadEmailSettings(ctx.db, ctx.workspaceId));
+    const e = enrolls ? await ctx.tool("cadence.write", () => autoEnroll(ctx.db, ctx.workspaceId)) : null;
     const r = await ctx.tool("cadence.write", () => advanceDue(ctx.db, ctx.workspaceId));
     return {
-      summary: `${r.created} passo(s) na fila, ${r.waiting} aguardando, ${r.stopped} encerrado(s). Nada foi enviado.`,
-      output: r, needsHuman: r.failed ? `${r.failed} passo(s) falharam; conferir em Cadências.` : undefined,
+      summary: `${e ? `${e.enrolled} inscrição(ões) nova(s), ` : ""}${r.created} passo(s) na fila, ${r.waiting} aguardando, ${r.stopped} encerrado(s). Nada foi enviado.`,
+      output: { ...r, enrolled: e?.enrolled ?? 0 }, needsHuman: r.failed ? `${r.failed} passo(s) falharam; conferir em Cadências.`
+        : e && !e.cadences ? "criar as cadências padrão em Cadências." : undefined,
     };
   },
 };

@@ -6,6 +6,8 @@ import { COMMERCIAL } from "@/lib/roles";
 import { loadContext, loadSuppressions, purposeOf } from "@/modules/cadence/context";
 import { channelBlock, CHANNEL_NAME, type Channel } from "@/modules/cadence/eligibility";
 import { parseSteps, PURPOSE_LABEL, REEVALUATE_MAX, REEVALUATE_MIN, simulate } from "@/modules/cadence/rules";
+import { DELIVERY_LABEL, deliveryStatus } from "@/modules/cadence/send";
+import { loadEmailSettings } from "@/modules/cadence/settings";
 import { uuid } from "@/modules/crm/schemas";
 import { pageNumber } from "@/modules/crm/util";
 import { ContactLinks } from "../vendas/contact-links";
@@ -32,13 +34,17 @@ export default async function Page({ searchParams }: { searchParams: Promise<Rec
     .select("id,opportunity_id,contact_id,channel,body,context,created_at,opportunities(title),contacts(id,name,email,phone,whatsapp_permission,status)")
     .eq("workspace_id", ws).eq("status", "draft").order("created_at").order("id").range((draftPage - 1) * SIZE, draftPage * SIZE);
   if (oppId) draftQuery = draftQuery.eq("opportunity_id", oppId);
-  const [cadenceQ, enrollmentQ, draftQ, suppressions] = await Promise.all([
+  const [cadenceQ, enrollmentQ, draftQ, suppressions, { email }, sentQ] = await Promise.all([
     supabase.from("cadences").select("id,name,purpose,steps,active").eq("workspace_id", ws).order("name"),
     enrollmentQuery,
     draftQuery,
     loadSuppressions(supabase, ws),
+    loadEmailSettings(supabase, ws),
+    supabase.from("outreach_messages").select("id,opportunity_id,status,context,result,occurred_at,opportunities(title)")
+      .eq("workspace_id", ws).eq("channel", "email").in("status", ["sent", "failed", "bounced", "replied"])
+      .order("occurred_at", { ascending: false }).limit(SIZE),
   ]);
-  const failed = cadenceQ.error ?? enrollmentQ.error ?? draftQ.error;
+  const failed = cadenceQ.error ?? enrollmentQ.error ?? draftQ.error ?? sentQ.error;
   if (failed) throw new Error(failed.message);
   const cadences = cadenceQ.data as Cadence[];
   const enrollments = (enrollmentQ.data ?? []).slice(0, SIZE);
@@ -51,10 +57,12 @@ export default async function Page({ searchParams }: { searchParams: Promise<Rec
 
   return (
     <>
-      <PageHeader title="Cadências" hint="Passos viram tarefas e rascunhos. O Radar não envia e-mail nem mensagem: você copia, usa o seu canal e registra como feito manualmente.">
+      <PageHeader title="Cadências" hint={email.mode === "off" ? "Passos viram tarefas e rascunhos. O envio de e-mail está desligado: você copia, usa o seu canal e registra como feito manualmente."
+        : "Passos viram tarefas e rascunhos. E-mails elegíveis podem sair pelo provedor; sem chave ou trava liberada, o envio é apenas simulado."}>
         <div className="flex flex-wrap gap-2">
           <form action={processDue}><button className={ghostCls}>Processar passos vencidos</button></form>
           <Link className={ghostCls} href="/hoje">Central comercial</Link>
+          {manager && <Link className={ghostCls} href="/configuracoes/email">E-mail e expediente</Link>}
         </div>
       </PageHeader>
       <Flash params={sp} />
@@ -89,11 +97,11 @@ export default async function Page({ searchParams }: { searchParams: Promise<Rec
       {!drafts.length ? <Empty>Nenhum rascunho pendente.</Empty> : (
         <div className="space-y-3">{drafts.map((m) => {
           const contact = m.contacts as unknown as Parameters<typeof channelBlock>[1];
-          const context = m.context as { purpose?: keyof typeof PURPOSE_LABEL; approach?: string; evidence?: string };
+          const context = m.context as { purpose?: keyof typeof PURPOSE_LABEL; approach?: string; evidence?: string; simulated_at?: string };
           const block = channelBlock(m.channel as Channel, contact, suppressions, context.purpose ?? "prospecting");
           return (
             <Card key={m.id} title={`${title(m.opportunities)} · ${CHANNEL_NAME[m.channel as Channel]}`}>
-              <p className="text-xs text-stone-600">{[context.approach, context.evidence && `base: ${context.evidence}`, date(m.created_at, tz)].filter(Boolean).join(" · ")}</p>
+              <p className="text-xs text-stone-600">{[context.simulated_at && "Simulado (nada saiu)", context.approach, context.evidence && `base: ${context.evidence}`, date(m.created_at, tz)].filter(Boolean).join(" · ")}</p>
               {block && <p className="text-sm text-amber-900">Não elegível: {block}.</p>}
               <form action={handleDraft} className="mt-2 space-y-2">
                 <input type="hidden" name="id" value={m.id} />
@@ -101,6 +109,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<Rec
                 <input className={inputCls} name="result" placeholder="Resultado (opcional)" aria-label="Resultado do contato" />
                 <div className="flex flex-wrap gap-2">
                   <button className={buttonCls} name="action" value="done" disabled={!!block}>Feito manualmente</button>
+                  {m.channel === "email" && email.mode !== "off" && <button className={ghostCls} name="action" value="send" disabled={!!block}>Enviar por e-mail</button>}
                   <button className={ghostCls} name="action" value="save">Salvar texto</button>
                   <button className={ghostCls} name="action" value="discard">Descartar</button>
                   {!block && <CopyButton text={m.body} />}
@@ -117,6 +126,18 @@ export default async function Page({ searchParams }: { searchParams: Promise<Rec
           {draftPage > 1 && <Link className={ghostCls} href={draftLink(draftPage - 1)}>Anteriores</Link>}
           {(draftQ.data?.length ?? 0) > SIZE && <Link className={ghostCls} href={draftLink(draftPage + 1)}>Próximos</Link>}
         </nav>
+      )}
+
+      {!!sentQ.data?.length && (
+        <>
+          <h2 className="mb-2 mt-6 font-medium">E-mails pelo provedor (últimos)</h2>
+          <ul className="space-y-2">{sentQ.data.map((m) => (
+            <li key={m.id} className="rounded-lg border border-stone-200 bg-white p-3 text-sm">
+              <Link className="underline" href={`/funil/${m.opportunity_id}`}>{title(m.opportunities)}</Link>{" "}
+              <Badge tone={m.status === "failed" || m.status === "bounced" ? "warn" : "good"}>{DELIVERY_LABEL[deliveryStatus(m)]}</Badge>{" "}
+              {m.occurred_at && date(m.occurred_at, tz)}{m.result ? ` · ${m.result}` : ""}
+            </li>))}</ul>
+        </>
       )}
 
       <h2 className="mb-2 mt-6 font-medium">Inscrições</h2>
