@@ -93,3 +93,15 @@ Cinco itens da conformidade. Testes: 1418 ok, 2 pulados, 1 pendente; verificador
   automática desligada, e encerra a de inbound/prospecção. Os e-mails só saem sozinhos no modo automático.
 - Proposta e PDF com código, unidade ("un."), subtotal, frete e impostos (texto em Operação), logo e fotos.
   O PDF omite WebP, PNG entrelaçado ou de 16 bits e imagens acima de 3 MB no total.
+
+## Branches `radar-3.5` e `radar-3.6` (26/12/2026, **publicadas**: `main` 3708748, CI e Vercel verdes)
+Migrations `0055`–`0057` aplicadas e conferidas (não há 0054). Testes: 1471 ok, 2 pulados, 1 pendente.
+
+- 3.5: bloqueios e receita em risco no diretor; prazo de processo escalona; aprovação antes de publicar página;
+  antecedência sazonal editável; follow-up e opt-in nos materiais.
+- 3.6: faturado/recebido e gasto de IA em Resultados; regras de margem com alçada; recebimento atrasado; painel de
+  qualidade; retenção da memória (desligada); responsáveis em reuniões; depoimentos revogáveis no site.
+
+**Conferir no uso:** marcar os alertas "Possível perda de receita" e "Recebimento atrasado" se as categorias já
+tinham sido salvas; em Processos, "Instalar ou completar" e publicar os rascunhos; regra de margem nova ou maior
+barra o envio e o aceite de proposta já publicada; a antecedência sazonal adianta cerca de 15 dias.
