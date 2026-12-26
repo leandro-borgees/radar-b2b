@@ -8,14 +8,15 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { phoneE164 } from "@/lib/format";
 import { hasSuppression, suppress, suppressionValues } from "@/modules/contacts/suppression";
 import { chunks, fetchAll } from "@/modules/reports/fetch";
+import { removeAttachments } from "./retention";
 
 export const ANONYMOUS = "Titular anonimizado";
 export const REMOVED = "[removido]";
 /** O que a anonimização não alcança: precisa de revisão manual quando o pedido exigir. */
 export const NOT_COVERED = [
-  "Arquivos anexados e artes (podem conter o nome no conteúdo do arquivo)",
-  "Registros brutos de webhooks, resultados de agentes, conversas com o assistente e rascunhos de reativação",
-  "Nome digitado por quem decidiu uma proposta ou arte, e textos livres de auditoria",
+  "Artes, mockups e o conteúdo dos arquivos anexados (anexos só são apagados se você marcar a opção)",
+  "Textos de terceiros que citem a pessoa por apelido ou só pelo primeiro nome",
+  "Nome digitado por quem decidiu uma proposta ou arte",
   "Cópias em backups e nos provedores externos (WhatsApp, e-mail, anúncios)",
 ];
 
@@ -49,8 +50,10 @@ async function linked(db: SupabaseClient, ws: string, c: Contact) {
     (await by("conversations", "phone", shared ? [] : phones)).filter((x) => !x.contact_id));
   const quoteRequests = merge(await by("quote_requests", "opportunity_id", oppIds),
     await by("quote_requests", "phone", shared ? [] : phones));
+  const attachments = merge(await by("attachments", "opportunity_id", oppIds),
+    await by("attachments", "quote_request_id", quoteRequests.map((q) => q.id as string)));
   return {
-    opportunities, conversations, quoteRequests,
+    opportunities, conversations, quoteRequests, attachments, sharedPhone: shared,
     evidence: await by("contact_evidence", "contact_id", [c.id]),
     messages: await by("messages", "conversation_id", conversations.map((x) => x.id as string)),
     outreach: await by("outreach_messages", "contact_id", [c.id]),
@@ -72,7 +75,9 @@ export async function exportSubject(db: SupabaseClient, ws: string, contactId: s
     ? ok(await db.from("suppressions").select("channel,value,reason,created_at").eq("workspace_id", ws).in("value", values)) : [];
   const company = contact.company_id
     ? ok<Row | null>(await db.from("companies").select("name,city,state").eq("workspace_id", ws).eq("id", contact.company_id).maybeSingle()) : null;
-  return { generatedAt: new Date().toISOString(), contact, company, ...data, suppressions, notCovered: NOT_COVERED };
+  const { sharedPhone, ...rest } = data;
+  void sharedPhone;
+  return { generatedAt: new Date().toISOString(), contact, company, ...rest, suppressions, notCovered: NOT_COVERED };
 }
 
 export type Correction = { name: string; job_title: string | null; email: string | null; phone: string | null };
@@ -99,7 +104,7 @@ const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
  * Anonimiza mantendo linhas, datas, etapas e valores (os indicadores não mudam). O contato é o último
  * passo: se algo falhar no meio, ele ainda tem e-mail/telefone para repetir a operação.
  */
-export async function anonymizeSubject(db: SupabaseClient, ws: string, contactId: string) {
+export async function anonymizeSubject(db: SupabaseClient, ws: string, contactId: string, options: { removeFiles?: boolean } = {}) {
   const c = await contactOf(db, ws, contactId);
   const d = await linked(db, ws, c);
   const reason = "Titular anonimizado a pedido (LGPD)";
@@ -140,12 +145,43 @@ export async function anonymizeSubject(db: SupabaseClient, ws: string, contactId
   await patch("lead_qualifications", ids(d.qualifications), { data: {}, summary: null, suggested_reply: null, handoff_reason: null });
   await patch("conversion_events", ids(d.conversions), { payload: {} });
   await patch("conversion_events", ids(d.conversions.filter((e) => e.status === "pending")), { status: "skipped", detail: reason });
+  // Antes de apagar o contato: se falhar aqui, ele ainda identifica o que falta.
+  await scrubMentions(db, ws, c, d.sharedPhone);
+  if (c.company_id) ok(await db.from("reactivation_drafts").delete().eq("workspace_id", ws).eq("company_id", c.company_id));
+  if (options.removeFiles) await removeAttachments(db, ws, ids(d.attachments) as string[]);
   if (d.evidence.length) ok(await db.from("contact_evidence").delete().eq("workspace_id", ws).eq("contact_id", contactId));
   ok(await db.from("contacts").update({
     name: ANONYMOUS, job_title: null, email: null, phone: null, source: "anonimizado", permission_source: null, permission_at: null,
     whatsapp_permission: "opted_out",
   }).eq("workspace_id", ws).eq("id", contactId));
-  return { conversations: d.conversations.length, messages: d.messages.length, opportunities: d.opportunities.length, quoteRequests: d.quoteRequests.length };
+  return {
+    conversations: d.conversations.length, messages: d.messages.length, opportunities: d.opportunities.length,
+    quoteRequests: d.quoteRequests.length, attachmentsRemoved: options.removeFiles ? d.attachments.length : 0,
+  };
+}
+
+/**
+ * Registros sem vínculo direto (webhooks, agentes, assistente, auditoria): procura pelo nome completo,
+ * e-mail ou telefone. Telefone compartilhado com outro contato não é usado.
+ */
+async function scrubMentions(db: SupabaseClient, ws: string, c: Contact, sharedPhone: boolean) {
+  const phone = !sharedPhone && c.phone ? suppressionValues("phone", c.phone).map((v) => v.replace(/\D/g, "")) : [];
+  const terms = [c.name.trim(), c.email ?? "", ...phone].filter((t) => t.length > 5 && t !== ANONYMOUS).map((t) => t.toLowerCase());
+  if (!terms.length) return;
+  const scrub = async (table: string, columns: string[], values: Row, keep: (r: Row) => boolean = () => false) => {
+    const rows = await fetchAll<Row>((a, b) => db.from(table).select(["id", ...columns].join(",")).eq("workspace_id", ws).order("id").range(a, b) as never);
+    const hit = rows.filter((r) => {
+      if (keep(r)) return false;
+      const text = JSON.stringify(columns.map((k) => r[k])).toLowerCase();
+      return terms.some((t) => text.includes(t));
+    }).map((r) => r.id as string);
+    for (const part of chunks(hit)) ok(await db.from(table).update(values).eq("workspace_id", ws).in("id", part));
+  };
+  await scrub("webhook_events", ["payload"], { payload: {} });
+  await scrub("assistant_messages", ["body", "sources"], { body: REMOVED, sources: [] });
+  await scrub("agent_tasks", ["input", "output", "summary", "error"], { input: {}, output: null, summary: null, error: null });
+  await scrub("agent_runs", ["summary", "evidence", "actions", "error"], { summary: null, evidence: [], actions: [], error: null });
+  await scrub("audit_log", ["detail", "action"], { detail: {} }, (r) => String(r.action).startsWith("privacy_"));
 }
 
 /** radar_settings.channels.privacy.retention_months; ausente ou inválido = desligado. */

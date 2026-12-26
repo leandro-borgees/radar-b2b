@@ -42,8 +42,8 @@ const TABLES: Record<string, Spec & { as?: keyof Ctx }> = {
   tool_calls: spec(M, NONE, (c) => ({ workspace_id: c.ws, run_id: c.run, tool: "companies.read", ok: true })),
   agent_memory: spec(M, NONE, (c, n) => ({ workspace_id: c.ws, agent: "research", key: n, value: "{}", source: "teste" })),
   approvals: spec(M, NONE, (c) => ({ workspace_id: c.ws, action_kind: "ads.change", subject: "s", title: "t", content: "{}", content_hash: "h", expires_at: "2099-01-01" })),
-  // Leitura só das próprias conversas: ver o teste específico.
-  assistant_messages: spec(C, NONE, (c) => ({ workspace_id: c.ws, user_id: c.user, role: "user", body: "oi" })),
+  // Leitura só das próprias conversas: a linha semeada é do proprietário. Ver também o teste específico.
+  assistant_messages: spec(O, NONE, (c) => ({ workspace_id: c.ws, user_id: c.user, role: "user", body: "oi" })),
   signal_sources: { ...spec(C, M, (c, n) => ({ workspace_id: c.ws, kind: "rss", name: `Fonte ${n}` })), as: "source" },
   calendar_events: spec(CM, M, (c, n) => ({ workspace_id: c.ws, name: `Data ${n}`, year: 2027, month: 3, source_name: "teste" })),
   competitors: { ...spec(CM, M, (c, n) => ({ workspace_id: c.ws, name: `Concorrente ${n}` })), as: "competitor" },
@@ -195,8 +195,7 @@ describe("cobertura", () => {
 });
 
 describe.each(Object.entries(TABLES))("%s", (table, s) => {
-  // assistant_messages é por autor, não por papel: coberta à parte.
-  it.runIf(table !== "assistant_messages")("leitura por papel", async () => {
+  it("leitura por papel", async () => {
     const got: Record<string, number> = {};
     for (const actor of ACTORS) got[actor] = await visible(actor, table, A.ws);
     expect(got).toEqual(Object.fromEntries(ACTORS.map((a) => [a, s.read.includes(a as Role) ? 1 : 0])));

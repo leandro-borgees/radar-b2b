@@ -2,9 +2,10 @@ import Link from "next/link";
 import { buttonCls, Card, Empty, Field, Flash, ghostCls, inputCls, PageHeader, Pagination } from "@/components/ui";
 import { requireContext } from "@/lib/auth";
 import { pageNumber, searchTerm } from "@/modules/crm/util";
+import { CATEGORIES, CATEGORY_KEYS, PURGE_KIND, purgePolicy, type PurgeContent } from "@/modules/privacy/retention";
 import { retentionCandidates, retentionMonths } from "@/modules/privacy/service";
 import { Back } from "../back";
-import { saveRetention } from "./actions";
+import { approveExpiry, previewExpiry, savePurgePolicy, saveRetention } from "./actions";
 
 export default async function Page({ searchParams }: { searchParams: Promise<Record<string, string | undefined>> }) {
   const { supabase, workspace } = await requireContext(["owner"]);
@@ -15,6 +16,11 @@ export default async function Page({ searchParams }: { searchParams: Promise<Rec
   const settings = await supabase.from("radar_settings").select("channels").eq("workspace_id", workspace.id).maybeSingle();
   const months = retentionMonths(settings.data?.channels);
   const review = months ? await retentionCandidates(supabase, workspace.id, months, page) : null;
+  const policy = purgePolicy(settings.data?.channels);
+  const pending = (await supabase.from("approvals").select("id,content,content_hash,expires_at")
+    .eq("workspace_id", workspace.id).eq("action_kind", PURGE_KIND).in("status", ["pending", "approved"])
+    .gt("expires_at", new Date().toISOString()).order("created_at", { ascending: false }).limit(1)).data?.[0];
+  const preview = pending?.content as PurgeContent | undefined;
 
   return (
     <>
@@ -46,6 +52,40 @@ export default async function Page({ searchParams }: { searchParams: Promise<Rec
             ))}</ul>
           ))}
           {review && <Pagination page={page} hasNext={review.hasNext} base="/configuracoes/privacidade" />}
+        </Card>
+        <Card title="Expurgo de registros">
+          <p className="mb-3 text-sm text-stone-600">Desligado por padrão. Com um prazo definido, você gera uma prévia, confere e aprova: só então
+            os registros da prévia são tratados, e a ação fica na auditoria. Supressões e vendas ganhas não entram; cópias em backups e
+            provedores externos não são alcançadas.</p>
+          <form action={savePurgePolicy} className="space-y-2">
+            {CATEGORY_KEYS.map((k) => (
+              <label key={k} className="flex items-center justify-between gap-3 text-sm">
+                <span className="min-w-0">{CATEGORIES[k]}</span>
+                <input className={inputCls + " !w-20 shrink-0"} type="number" name={k} min={0} max={120} defaultValue={policy[k] ?? 0} />
+              </label>
+            ))}
+            <p className="text-xs text-stone-500">Valores em meses; 0 desliga.</p>
+            <button className={buttonCls}>Salvar prazos</button>
+          </form>
+          <form action={previewExpiry} className="mt-3"><button className={ghostCls}>Gerar prévia (não apaga nada)</button></form>
+          {pending && preview && (
+            <section aria-label="Prévia do expurgo" className="mt-4 border-t border-stone-200 pt-3">
+              <ul className="space-y-1 text-sm">{CATEGORY_KEYS.filter((k) => preview.ids[k]?.length).map((k) => (
+                <li key={k}>
+                  <details>
+                    <summary><strong>{preview.ids[k]!.length}</strong> · {CATEGORIES[k]} · anteriores a {preview.cutoffs[k]?.slice(0, 10)}</summary>
+                    <p className="break-all text-xs text-stone-500">{preview.ids[k]!.join(", ")}</p>
+                  </details>
+                </li>
+              ))}</ul>
+              <form action={approveExpiry} className="mt-3 flex flex-wrap items-end gap-2">
+                <input type="hidden" name="id" value={pending.id} />
+                <input type="hidden" name="hash" value={pending.content_hash} />
+                <Field label="Digite EXPURGAR (não pode ser desfeito)"><input className={inputCls} name="confirm" autoComplete="off" required /></Field>
+                <button className={buttonCls}>Aprovar e expurgar</button>
+              </form>
+            </section>
+          )}
         </Card>
       </div>
     </>

@@ -41,6 +41,9 @@ export default async function Page({ params, searchParams }: {
           <form action={anonymize} className="flex flex-wrap items-end gap-2">
             <input type="hidden" name="id" value={c.id} />
             <Field label="Digite ANONIMIZAR"><input className={inputCls} name="confirm" autoComplete="off" required /></Field>
+            <label className="flex min-h-10 items-center gap-2 text-sm">
+              <input type="checkbox" name="files" /> Apagar também os anexos ligados a este titular
+            </label>
             <button className={buttonCls}>Anonimizar titular</button>
           </form>
         </Card>
