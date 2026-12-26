@@ -9,6 +9,7 @@ import { prospectFrom } from "./calendar";
 import { runSignalSource } from "./collect";
 import { runResearch, saveFoundItems, suggestQueries } from "./research";
 import { inPriorityRegion } from "./rules";
+import { discoverFromHistory, discoverSources, REQUEST_PREFIX } from "./sources";
 import type { SearchDeps } from "./web-search";
 
 const rows = <T>(r: { data: T[] | null; error: { message: string } | null }) => {
@@ -27,6 +28,7 @@ async function sweep(ctx: AgentContext) {
     for (const s of due) out.push({ name: s.name, ...(await runSignalSource(ctx.db, ctx.workspaceId, s.id)) });
     return out;
   });
+  const suggested = await ctx.tool("sources.fetch", () => discoverFromHistory(ctx.db, ctx.workspaceId));
   const maintenance = await ctx.tool("signals.save", () => refreshSignals(ctx.db, ctx.workspaceId));
   const upcoming = await ctx.tool("calendar.read", async () => {
     const events = rows(await ctx.db.from("calendar_events").select("name,year,month,starts_on,lead_days,date_status,source_url")
@@ -38,10 +40,11 @@ async function sweep(ctx: AgentContext) {
   const failed = collected.filter((c) => c.status === "error").length;
   return {
     summary: `${collected.length} fonte(s) coletada(s), ${failed} com falha; ${maintenance.expired} sinal(is) expirado(s); ` +
-      `${upcoming.length} data(s) do calendário para prospectar.`,
+      `${upcoming.length} data(s) do calendário para prospectar; ${suggested} fonte(s) sugerida(s).`,
     output: { collected, maintenance, upcoming },
     evidence: upcoming.filter((e) => e.source_url).slice(0, 10).map((e) => ({ label: e.name, url: e.source_url })),
-    needsHuman: failed ? "conferir as fontes com falha em Sinais > Fontes." : undefined,
+    needsHuman: failed ? "conferir as fontes com falha em Sinais > Fontes."
+      : suggested ? "aprovar ou rejeitar as fontes sugeridas em Sinais > Fontes." : undefined,
   };
 }
 
@@ -51,6 +54,13 @@ const serverSearch: SearchFactory = async (ctx) => {
   const { searchDeps } = await import("./research-deps");
   return searchDeps(ctx.workspaceId, { agent: "research", limit: (ctx.settings?.ai_monthly_token_limit as number | null | undefined) ?? null });
 };
+
+async function discoveryDue(ctx: AgentContext, day: string) {
+  const last = await ctx.db.from("research_runs").select("id").eq("workspace_id", ctx.workspaceId)
+    .like("request", `${REQUEST_PREFIX}%`).gte("created_at", `${addDays(day, -7)}T00:00:00-03:00`).limit(1);
+  // Sem histórico não se descobre: a pesquisa paga já fica bloqueada adiante.
+  return !last.error && !last.data.length;
+}
 
 /** Uma pesquisa por execução: a do pedido ou, com o perfil ideal confirmado, a do dia. Os achados vão para revisão. */
 async function searchWeb(ctx: AgentContext, input: Record<string, unknown>, factory: SearchFactory) {
@@ -62,6 +72,12 @@ async function searchWeb(ctx: AgentContext, input: Record<string, unknown>, fact
   if (!request) return { note: "Pesquisa na web não feita: sem pedido e sem perfil ideal confirmado.", sources: [] };
   const deps = await factory(ctx);
   if (!deps) return { note: "Pesquisa na web não configurada: falta ANTHROPIC_API_KEY.", sources: [] };
+  // Uma vez por semana a pesquisa do dia procura fontes novas em vez de empresas (mesma cota).
+  if (!input.query && await discoveryDue(ctx, day)) {
+    const found = await ctx.tool("web.search", () => discoverSources({ db: ctx.db, workspaceId: ctx.workspaceId, userId: null, search: deps }, s));
+    return { note: "error" in found ? `Descoberta de fontes: ${found.error}` : `Descoberta de fontes: ${found.added} nova(s) para aprovar.`,
+      sources: [] };
+  }
   const result = await ctx.tool("web.search", () => runResearch(
     { db: ctx.db, workspaceId: ctx.workspaceId, userId: null, today: day, search: deps, profile: s.icp ?? "" }, request));
   if ("error" in result) return { note: `Pesquisa na web: ${result.error}`, sources: [] };

@@ -28,6 +28,8 @@ export function sourceMetrics(signals: MetricSignal[], contactsByCompany: Map<st
 /** Redes sociais e buscadores não permitem coleta automática: nunca são sugeridos. */
 const NOT_COLLECTABLE = /(^|\.)(facebook|instagram|linkedin|tiktok|x|twitter|youtube|google|whatsapp)\.(com|com\.br)$/;
 const host = (url: string) => { try { return new URL(url).hostname.replace(/^www\./, ""); } catch { return ""; } };
+/** false = rede social ou buscador. */
+export const collectable = (url: string) => !NOT_COLLECTABLE.test(host(url));
 export const sourceClass = (domain: string) =>
   /\.gov\.br$/.test(domain) ? "Órgão público" : /\.org(\.br)?$/.test(domain) ? "Associação ou entidade"
     : /\.edu\.br$/.test(domain) ? "Ensino" : "Site ou veículo (conferir)";

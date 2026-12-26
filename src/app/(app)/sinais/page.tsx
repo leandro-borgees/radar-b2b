@@ -23,7 +23,7 @@ type Row = {
 type Params = { status?: string; tipo?: string; fato?: string; regiao?: string; q?: string; p?: string; revisar?: string; empresa?: string; ok?: string; erro?: string };
 
 const HISTORY: Record<string, string> = { accepted: "Aceito", dismissed: "Descartado", needs_review: "Enviado para revisão",
-  validated: "Revisado", expired: "Expirado" };
+  validated: "Revisado", expired: "Expirado", checked: "Fonte conferida" };
 const NA = "não informado";
 
 export default async function Page({ searchParams }: { searchParams: Promise<Params> }) {

@@ -6,6 +6,8 @@ import { done, fail } from "@/lib/flash";
 import { COMMERCIAL, type Role } from "@/lib/roles";
 import { adminClient } from "@/lib/supabase/admin";
 import { runSignalSource } from "@/modules/intel/collect";
+import { searchDeps } from "@/modules/intel/research-deps";
+import { canonicalUrl, discoverSources, reviewSuggestion } from "@/modules/intel/sources";
 
 const back = "/sinais/fontes";
 const MANAGERS: Role[] = ["owner", "commercial_manager"];
@@ -28,6 +30,11 @@ export async function addSource(form: FormData) {
   const { kind, name, url, terms_url, frequency_hours, companyName, city, selector } = parsed.data;
   if (kind !== "pncp" && !url) return fail(back, "Informe o endereço da fonte.");
   const config = Object.fromEntries(Object.entries({ companyName, city, selector }).filter(([, v]) => v));
+  if (url) {
+    const same = await supabase.from("signal_sources").select("url").eq("workspace_id", workspace.id).limit(1000);
+    if (same.error) return fail(back, "Não foi possível salvar a fonte.");
+    if (same.data.some((s) => s.url && canonicalUrl(s.url) === canonicalUrl(url))) return fail(back, "Essa fonte já está cadastrada.");
+  }
   const { error } = await supabase.from("signal_sources").insert({
     workspace_id: workspace.id, kind, name, url: url || null, terms_url: terms_url || null, frequency_hours, config,
     collection_allowed: Boolean(form.get("collection_allowed")), enabled: Boolean(form.get("enabled")),
@@ -73,6 +80,35 @@ export async function collectNow(form: FormData) {
   revalidatePath("/sinais");
   if (result.status === "ok") done(back, result.message);
   fail(back, result.message);
+}
+
+export async function decideSuggestion(form: FormData) {
+  const { supabase, workspace, user } = await requireContext(MANAGERS);
+  const id = uuid(form.get("id"));
+  const decision = z.enum(["approve", "reject"]).safeParse(form.get("decision")).data;
+  if (!id || !decision) return fail(back, "Dados inválidos.");
+  if (decision === "approve" && !form.get("terms_checked")) return fail(back, "Confirme que os termos foram conferidos.");
+  const result = await reviewSuggestion(supabase, workspace.id, id, decision, user.id);
+  if ("error" in result) return fail(back, result.error);
+  revalidatePath(back);
+  done(back, decision === "approve" ? "Fonte aprovada: entra na próxima coleta programada." : "Sugestão rejeitada.");
+}
+
+export async function findSources() {
+  const { supabase, workspace, user } = await requireContext(MANAGERS);
+  const settings = await supabase.from("radar_settings").select("segments,regions,priority_zones,ai_monthly_token_limit")
+    .eq("workspace_id", workspace.id).maybeSingle();
+  if (settings.error) return fail(back, "Não foi possível ler o perfil.");
+  let result;
+  try {
+    result = await discoverSources({ db: supabase, workspaceId: workspace.id, userId: user.id,
+      search: searchDeps(workspace.id, { agent: "research", limit: settings.data?.ai_monthly_token_limit ?? null }) },
+      settings.data ?? {});
+  } catch (e) { console.error(e); }
+  if (!result) return fail(back, "Não foi possível procurar fontes.");
+  if ("error" in result) return fail(back, result.error);
+  revalidatePath(back);
+  done(back, result.added ? `${result.added} fonte(s) sugerida(s) para revisão.` : "Nenhuma fonte nova encontrada.");
 }
 
 export async function setFairLead(form: FormData) {

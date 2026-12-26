@@ -4,6 +4,7 @@ import { today } from "@/lib/format";
 import { enqueue, type ModuleJobs } from "@/lib/jobs";
 import { refreshSignals } from "@/modules/signals/service";
 import { runSignalSource } from "./collect";
+import { recheckEvents, recheckSignals } from "./recheck";
 
 export const COLLECT_KIND = "intel.collect";
 export const REFRESH_KIND = "intel.refresh";
@@ -43,6 +44,11 @@ export const jobs: ModuleJobs = {
     [REFRESH_KIND]: async (job, db) => {
       if (!job.workspace_id) throw new Error("Job sem operação.");
       await refreshSignals(db, job.workspace_id);
+      const ws = await db.from("workspaces").select("timezone,commercial_rules").eq("id", job.workspace_id).single();
+      if (ws.error) throw new Error(ws.error.message);
+      const o = { day: today(ws.data.timezone), rules: ws.data.commercial_rules as Record<string, unknown> };
+      await recheckSignals(db, job.workspace_id, o);
+      await recheckEvents(db, job.workspace_id, o);
     },
   },
 };

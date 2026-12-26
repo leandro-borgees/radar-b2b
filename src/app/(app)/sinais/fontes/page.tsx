@@ -4,14 +4,15 @@ import { requireContext } from "@/lib/auth";
 import { date } from "@/lib/format";
 import { COMMERCIAL } from "@/lib/roles";
 import { fairLeadDays } from "@/modules/intel/rules";
-import { addSource, collectNow, removeSource, setFairLead, updateSource } from "./actions";
+import { suggestionOf } from "@/modules/intel/sources";
+import { addSource, collectNow, decideSuggestion, findSources, removeSource, setFairLead, updateSource } from "./actions";
 
 export const maxDuration = 120;
 
 type Source = {
   id: string; kind: "rss" | "page" | "pncp" | "search"; name: string; url: string | null; terms_url: string | null;
   collection_allowed: boolean; enabled: boolean; frequency_hours: number; last_run_at: string | null; next_run_at: string | null;
-  health: "never_run" | "ok" | "error" | "disabled"; last_error: string | null; last_stats: Record<string, number>;
+  health: "never_run" | "ok" | "error" | "disabled"; last_error: string | null; last_stats: Record<string, number>; config: unknown;
 };
 const KIND = { rss: "Feed RSS/Atom", page: "Página (links)", pncp: "PNCP (compras públicas)", search: "Busca" };
 const HEALTH = { never_run: ["Nunca executada", "neutral"], ok: ["Funcionando", "good"], error: ["Falhou", "bad"], disabled: ["Bloqueada pelo site", "bad"] } as const;
@@ -21,10 +22,15 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ o
   const { supabase, workspace, role } = await requireContext(COMMERCIAL);
   const manager = role === "owner" || role === "commercial_manager";
   const { data, error } = await supabase.from("signal_sources")
-    .select("id,kind,name,url,terms_url,collection_allowed,enabled,frequency_hours,last_run_at,next_run_at,health,last_error,last_stats")
-    .eq("workspace_id", workspace.id).order("name").limit(200);
+    .select("id,kind,name,url,terms_url,collection_allowed,enabled,frequency_hours,last_run_at,next_run_at,health,last_error,last_stats,config")
+    .eq("workspace_id", workspace.id).order("name").limit(500);
   if (error) throw new Error(error.message);
-  const sources = data as Source[];
+  const all = data as Source[];
+  const sources = all.filter((s) => (suggestionOf(s.config)?.status ?? "approved") === "approved");
+  const suggested = all.flatMap((s) => {
+    const meta = suggestionOf(s.config);
+    return meta && meta.status !== "approved" ? [{ ...s, meta }] : [];
+  }).sort((a, b) => (a.meta.status === b.meta.status ? b.meta.priority - a.meta.priority : a.meta.status === "pending" ? -1 : 1));
   const tz = workspace.timezone;
 
   return (
@@ -33,6 +39,54 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ o
         <Link className={ghostCls} href="/sinais">Voltar aos sinais</Link>
       </PageHeader>
       <Flash params={params} />
+      {manager && (
+        <form action={findSources} className="mb-4 flex flex-wrap items-center gap-3 text-sm">
+          <button className={ghostCls}>Procurar fontes novas</button>
+          <span className="text-stone-600">Usa uma pesquisa paga da cota. Nada é coletado sem aprovação.</span>
+        </form>
+      )}
+      {suggested.length > 0 && (
+        <Card title="Fontes sugeridas">
+          <ul className="space-y-3 text-sm">
+            {suggested.map((s) => (
+              <li key={s.id} className="rounded-md border border-stone-200 p-3">
+                <div className="flex flex-wrap items-center gap-2">
+                  <p className="font-medium">{s.name}</p>
+                  <Badge>{s.meta.category}</Badge>
+                  <Badge tone={s.meta.status === "pending" ? "warn" : "neutral"}>{s.meta.status === "pending" ? "Aguardando revisão" : "Rejeitada"}</Badge>
+                  <Badge tone={HEALTH[s.health][1]}>{s.health === "never_run" ? "Página acessível" : HEALTH[s.health][0]}</Badge>
+                </div>
+                {s.url && <p className="break-all"><a className="underline" href={s.url} target="_blank" rel="noreferrer">{s.url}</a></p>}
+                <p className="text-stone-600">
+                  {s.meta.reason} Confiança {s.meta.confidence} · prioridade {s.meta.priority}
+                  {s.meta.segment && ` · ${s.meta.segment}`}{s.meta.region && ` · ${s.meta.region}`} · a cada {s.frequency_hours} h
+                  · verificada em {date(s.meta.verifiedAt, tz)} · {s.meta.permission}
+                  {s.meta.costMicros !== null && ` · custo estimado US$ ${(s.meta.costMicros / 1e6).toFixed(3)}`}
+                </p>
+                {s.meta.evidence && <p className="text-stone-600">Evidência: {s.meta.evidence}</p>}
+                {s.last_error && <p className="text-red-900">{s.last_error}</p>}
+                {manager && (
+                  <div className="mt-2 flex flex-wrap items-center gap-3">
+                    {s.health !== "disabled" && (
+                      <form action={decideSuggestion} className="flex flex-wrap items-center gap-3">
+                        <input type="hidden" name="id" value={s.id} /><input type="hidden" name="decision" value="approve" />
+                        <label className="flex items-center gap-1"><input type="checkbox" name="terms_checked" required />Conferi os termos; coleta automática permitida</label>
+                        <button className={buttonCls}>Aprovar</button>
+                      </form>
+                    )}
+                    {s.meta.status === "pending" && (
+                      <form action={decideSuggestion}>
+                        <input type="hidden" name="id" value={s.id} /><input type="hidden" name="decision" value="reject" />
+                        <button className={ghostCls}>Rejeitar</button>
+                      </form>
+                    )}
+                  </div>
+                )}
+              </li>
+            ))}
+          </ul>
+        </Card>
+      )}
       {!sources.length ? <Empty>Nenhuma fonte cadastrada.</Empty> : (
         <ul className="space-y-2">
           {sources.map((s) => (
