@@ -2,6 +2,7 @@
  * Parceiros NOVOS pela pesquisa web autorizada. Só entra o que aponta para um resultado que a
  * pesquisa realmente devolveu; todo achado é prospecto "a conferir", nunca acordo.
  */
+import { promptGuidance } from "@/modules/learning/texts";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { asData, mask } from "@/modules/ai/mask";
 import { SYSTEM } from "@/modules/ai/tasks";
@@ -49,7 +50,7 @@ export async function discoverPartners(
     `Responda SOMENTE com JSON {"items":[{"name":"","city":null,"sourceUrl":"","evidence":""}]}, até ${MAX_ITEMS} itens. ` +
     "name é o nome da empresa (não de pessoa nem de lista); sourceUrl é o endereço exato de um resultado da pesquisa que mostra a empresa e a atividade; " +
     "evidence resume o que a página diz. Não invente contatos, preços, acordos ou comissão. Não contorne login, CAPTCHA ou paywall. " +
-    'Sem resultado confiável, responda {"items":[]}.';
+    'Sem resultado confiável, responda {"items":[]}.' + await promptGuidance(db, workspaceId, "partners");
   const out = await provider.search({ system, prompt: `Procure:\n${asData(query)}`, purpose: "partner_search" });
   const { trace } = out;
   if ("error" in out) return { error: out.error, trace };

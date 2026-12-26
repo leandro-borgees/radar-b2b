@@ -1,4 +1,5 @@
 "use server";
+import { promptGuidance } from "@/modules/learning/texts";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { requireContext } from "@/lib/auth";
@@ -49,7 +50,7 @@ export async function ask(form: FormData) {
       const settings = await supabase.from("radar_settings").select("ai_monthly_token_limit").eq("workspace_id", workspace.id).maybeSingle();
       if (settings.error) throw new Error(settings.error.message);
       const deps = aiDeps(workspace.id, { tier: "standard", agent: "assistant", limit: settings.data?.ai_monthly_token_limit ?? null });
-      const reply = await answer(deps, question, facts);
+      const reply = await answer(deps, question, facts, await promptGuidance(supabase, workspace.id, "assistant"));
       const search = reply.research && pickProvider(process.env)?.provider === "anthropic"
         ? parseResearch(reply.research) : null;
       await save("assistant", search ? `${reply.body}\n\nPosso fazer isto, se você confirmar: ${describe(search)}` : reply.body,

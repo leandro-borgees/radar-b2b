@@ -66,7 +66,9 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ d
         {r.can.pipeline && (
           <Card title="Oportunidades novas por origem">
             {!r.origins.length ? <Empty>Sem oportunidades no período.</Empty> : (
-              <Table head={["Origem", "Oportunidades"]}>{r.origins.map(([k, n]) => <tr key={k}><td>{CHANNEL[k] ?? k}</td><td>{n}</td></tr>)}</Table>
+              <Table head={["Origem", "Oportunidades", "Parcela do total"]}>{r.origins.map(([k, n]) => (
+                <tr key={k}><td>{k === "unknown" ? "Dado ausente" : CHANNEL[k] ?? k}</td><td>{n}</td><td>{n} de {r.entered} ({percent(n / r.entered)})</td></tr>
+              ))}</Table>
             )}
           </Card>
         )}

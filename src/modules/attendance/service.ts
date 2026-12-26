@@ -1,4 +1,5 @@
 /** Leitura e gravação do atendimento. Sem select embutido (testável) e sempre filtrado por workspace. */
+import { promptGuidance } from "@/modules/learning/texts";
 import { createHash } from "node:crypto";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { today } from "@/lib/format";
@@ -142,7 +143,8 @@ export async function qualifyLead(db: SupabaseClient, ws: string, opportunityId:
   // Correções do operador sobrevivem a novas execuções; campo apagado por ele volta a ser automático.
   const saved = await step("crm.read", () => loadSaved(db, ws, opportunityId));
   const operator = o.operator ?? saved?.data.operator ?? {};
-  const q = await qualify({ ...buildInput(lead, catalog, kits, knowledge, operator, o.timezone), previousAi: saved?.data.ai }, o.ai);
+  const q = await qualify({ ...buildInput(lead, catalog, kits, knowledge, operator, o.timezone), previousAi: saved?.data.ai,
+    guidance: await promptGuidance(db, ws, "attendance") }, o.ai);
   await step("qualification.save", () => saveQualification(db, ws, lead, q, operator, o.crm ?? true));
   return q;
 }

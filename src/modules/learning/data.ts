@@ -1,5 +1,6 @@
 /** Monta os fatos por oportunidade até uma data de corte, sem usar nada registrado depois dela. */
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { CONTACT_CHANNELS, messageFact, outreachFact } from "@/modules/marketing/contact-channels";
 import { fetchAll } from "@/modules/reports/fetch";
 import { channelOf, localDay } from "@/modules/reports/metrics";
 import { CRITERIA } from "@/modules/scoring/score";
@@ -39,6 +40,25 @@ export async function loadFacts(db: SupabaseClient, ws: string, o: { from: strin
   const assigned = new Map<unknown, string>();
   for (const a of await all(db, ws, "experiment_assignments", "id,experiment_id,opportunity_id,variant,assigned_at")) {
     if (by(a.assigned_at) && experiments.has(a.experiment_id)) assigned.set(a.opportunity_id, `${experiments.get(a.experiment_id)}: ${a.variant}`);
+  }
+
+  // Canal do primeiro contato real: rascunho, simulação, recusa e falha não contam.
+  const contacts = [
+    ...(await all(db, ws, "outreach_messages", "id,channel,status,context,opportunity_id,created_at,occurred_at"))
+      .map((m) => outreachFact(m as never)),
+  ];
+  const conversations = new Map((await all(db, ws, "conversations", "id,phone,opportunity_id")).map((c) => [c.id, c]));
+  for (const m of await all(db, ws, "messages", "id,conversation_id,direction,status,created_at")) {
+    const c = conversations.get(m.conversation_id);
+    const f = c && messageFact(m as never, String(c.phone), (c.opportunity_id as string) || null);
+    if (f) contacts.push(f);
+  }
+  const channelByOpp = new Map<string, { at: number; label: string }>();
+  for (const f of contacts) {
+    const real = ["sent", "delivered", "manual"].includes(f.state) || (f.channel === "webchat" && f.state === "inbound");
+    const at = new Date(f.at).getTime();
+    if (!f.opportunityId || !real || !by(new Date(at).toISOString()) || (channelByOpp.get(f.opportunityId)?.at ?? Infinity) <= at) continue;
+    channelByOpp.set(f.opportunityId, { at, label: CONTACT_CHANNELS.find((c) => c.key === f.channel)!.label });
   }
 
   const versionsByOpp = new Map<string, Row[]>();
@@ -82,6 +102,7 @@ export async function loadFacts(db: SupabaseClient, ws: string, o: { from: strin
       scoreClass: scoreValid ? (x.score_class as string) || null : null, product: top?.description || null,
       region: (company?.zone as string) || (company?.state as string) || null, owner: (x.owner_id as string) || null,
       agent: agents.length ? agents.join(" + ") : null,
+      channel: channelByOpp.get(id)?.label ?? null,
       source: sources.get(event?.source_id) || link.utm_source || null,
       campaign: link.utm_campaign || link.campaign_id || null,
       leadTime: leadTimeBand(day(x.created_at)!, (x.desired_delivery ?? event?.starts_on ?? null) as string | null),

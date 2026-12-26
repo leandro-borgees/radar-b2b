@@ -1,3 +1,4 @@
+import { promptGuidance } from "@/modules/learning/texts";
 import { z } from "zod";
 import { today } from "@/lib/format";
 import type { AgentHandler } from "@/modules/agents/types";
@@ -51,7 +52,7 @@ export const agents: AgentHandler[] = [advance, {
     if (!targets.length) return { summary: "Nenhuma oportunidade A ou B pendente de abordagem (rode o recálculo do score antes)." };
 
     const ai = await ctx.ai("draft",
-      "Reescreva cada mensagem comercial em português, curta e cordial. Use somente os fatos do texto e da evidência. Não invente nomes, datas, preços, eventos nem intenções. Devolva o mesmo id.",
+      "Reescreva cada mensagem comercial em português, curta e cordial. Use somente os fatos do texto e da evidência. Não invente nomes, datas, preços, eventos nem intenções. Devolva o mesmo id." + await promptGuidance(ctx.db, ctx.workspaceId, "cadence"),
       JSON.stringify(targets.map((t) => ({ id: t.id, mensagem: t.body, evidencia: t.evidence }))), schema);
     const rewritten = new Map("data" in ai ? ai.data.messages.map((m) => [m.id, m.body]) : []);
 

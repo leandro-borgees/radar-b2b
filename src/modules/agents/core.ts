@@ -1,4 +1,5 @@
 /** Diretor estratégico e agente de qualidade: leem o que as outras frentes gravaram. */
+import { promptGuidance } from "@/modules/learning/texts";
 import { today } from "@/lib/format";
 import { z } from "zod";
 import { parseSettings } from "@/modules/cadence/settings";
@@ -113,7 +114,7 @@ export const agents: AgentHandler[] = [
       const budget = await ctx.tool("metrics.read", () => mediaBudget(ctx, facts.day));
       const risks = buildRisks(facts, budget);
       // A IA só redige a síntese; números e prioridades vêm das regras.
-      const note = await ctx.ai("plan", "Você resume em até 3 frases, em português, o dia comercial a partir dos números. Não invente dados.",
+      const note = await ctx.ai("plan", "Você resume em até 3 frases, em português, o dia comercial a partir dos números. Não invente dados." + await promptGuidance(ctx.db, ctx.workspaceId, "plan"),
         JSON.stringify({ goals: ctx.settings?.goals ?? null, facts, budget, risks, priorities: plan.map((p) => p.text) }), z.object({ note: z.string().max(600) }));
       const week = await ctx.tool("metrics.read", () => weekPlan(ctx, facts, budget));
       const content = { facts, priorities: plan, budget, risks, week, note: "data" in note ? note.data.note : null };

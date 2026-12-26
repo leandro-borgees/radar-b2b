@@ -87,7 +87,7 @@ export async function askJson(deps: AiDeps, purpose: string, system: string, inp
   return { json: content.filter((c) => c.type === "output_text").map((c) => c.text).join("") };
 }
 
-export async function runTask(deps: AiDeps, task: TaskName, text: string, catalog: Product[] = [], profile = ""): Promise<AiResult> {
+export async function runTask(deps: AiDeps, task: TaskName, text: string, catalog: Product[] = [], profile = "", guidance = ""): Promise<AiResult> {
   const rules = (notice: string): AiResult =>
     ({ output: fallback(task, text, catalog), source: "rules", notice: `${notice}: resultado por regras simples.` });
   const t = TASKS[task];
@@ -95,7 +95,7 @@ export async function runTask(deps: AiDeps, task: TaskName, text: string, catalo
     ? `\nCATALOGO: ${JSON.stringify(catalog.slice(0, 200).map((p) => ({ id: p.id, name: p.name, min: p.min_quantity })))}` +
       (profile.trim() ? `\nPERFIL DO FORNECEDOR (lido do site dele):\n${asData(profile)}` : "") : "");
   try {
-    const res = await askJson(deps, task, `${SYSTEM}\n${t.instructions}`, input, t.schema);
+    const res = await askJson(deps, task, `${SYSTEM}\n${t.instructions}${guidance}`, input, t.schema);
     if ("error" in res) return rules(res.error);
     const output = t.schema.parse(JSON.parse(res.json)) as TaskOutput;
     if (output.suggestions) {

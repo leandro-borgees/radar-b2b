@@ -11,7 +11,7 @@ export function wilson(k: number, n: number, z = 1.96): [number, number] | null 
 }
 
 export const DIMENSIONS = {
-  cohort: "Coorte (mês de entrada)", origin: "Canal / origem atribuída", source: "Fonte do evento ou link", campaign: "Campanha",
+  cohort: "Coorte (mês de entrada)", origin: "Origem atribuída", channel: "Canal do primeiro contato", source: "Fonte do evento ou link", campaign: "Campanha",
   leadTime: "Antecedência até a data", stage: "Etapa do funil (hoje)", strategy: "Estratégia (pesos do score usados)", experiment: "Experimento e variante", segment: "Segmento", signal: "Sinal",
   scoreClass: "Classe de score", product: "Produto (maior item cotado)", region: "Região", owner: "Responsável",
   agent: "Agente de IA registrado",
@@ -23,24 +23,29 @@ export type Fact = { id: string; createdOn: string; qualified: boolean; proposal
   valueCents: number | null; aiAssisted: boolean } & Record<Dimension, string | null>;
 
 export type Metric = { key: string; n: number; qualified: number; proposal: number; won: number; lost: number;
-  winRate: number; interval: [number, number]; valueCents: number | null; insufficient: boolean };
+  winRate: number; interval: [number, number]; valueCents: number | null; valued: number; insufficient: boolean };
 
 export function group(facts: Fact[], key: (f: Fact) => string | null) {
   const map = new Map<string, Fact[]>();
-  let missing = 0;
+  const without: Fact[] = [];
   for (const f of facts) {
     const k = key(f);
-    if (k === null) missing++;
+    if (k === null) without.push(f);
     else (map.get(k) ?? map.set(k, []).get(k)!).push(f);
   }
-  const rows: Metric[] = [...map].map(([k, list]) => {
+  const metric = ([k, list]: [string, Fact[]]): Metric => {
     const count = (p: (f: Fact) => boolean) => list.filter(p).length;
     const won = count((f) => f.won), valued = list.filter((f) => f.won && f.valueCents !== null);
     return { key: k, n: list.length, qualified: count((f) => f.qualified), proposal: count((f) => f.proposal), won,
       lost: count((f) => f.lost), winRate: won / list.length, interval: wilson(won, list.length)!,
-      valueCents: valued.length ? valued.reduce((t, f) => t + f.valueCents!, 0) : null, insufficient: list.length < MIN_SAMPLE };
-  }).sort((a, b) => b.n - a.n || a.key.localeCompare(b.key));
-  return { rows, total: facts.length, missing, missingRate: facts.length ? missing / facts.length : null };
+      valueCents: valued.length ? valued.reduce((t, f) => t + f.valueCents!, 0) : null, valued: valued.length,
+      insufficient: list.length < MIN_SAMPLE };
+  };
+  const rows = [...map].map(metric).sort((a, b) => b.n - a.n || a.key.localeCompare(b.key));
+  const missing = without.length;
+  // Fica fora de `rows`: o grupo sem dado aparece na tela, mas não vira sugestão.
+  return { rows, total: facts.length, missing, missingRate: facts.length ? missing / facts.length : null,
+    absent: missing ? metric(["Dado ausente", without]) : null };
 }
 
 // Experimentos

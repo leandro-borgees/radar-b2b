@@ -10,10 +10,10 @@ export async function GET(request: Request) {
   const r = group(await loadFacts(supabase, workspace.id, { from: q.from, to: q.to, timezone: workspace.timezone }), (f) => f[q.dimension]);
   const csv = toCsv([
     [DIMENSIONS[q.dimension], "amostra", "qualificadas", "com proposta", "ganhas", "perdidas", "taxa de ganho", "intervalo mín.",
-      "intervalo máx.", "valor aprovado (R$)", "observação"],
-    ...r.rows.map((m) => [label(q.dimension, m.key, user.id), m.n, m.qualified, m.proposal, m.won, m.lost, m.winRate, ...m.interval,
-      m.valueCents === null ? "" : m.valueCents / 100, m.insufficient ? "amostra insuficiente" : ""]),
-    ["sem dado", r.missing],
+      "intervalo máx.", "valor aprovado (R$)", "ganhas com valor", "observação"],
+    ...[...r.rows, ...(r.absent ? [r.absent] : [])].map((m) => [m === r.absent ? m.key : label(q.dimension, m.key, user.id), m.n, m.qualified, m.proposal, m.won, m.lost, m.winRate, ...m.interval,
+      m.valueCents === null ? "" : m.valueCents / 100, m.valued, m.insufficient ? "amostra insuficiente" : ""]),
+    ["denominador: total de oportunidades", r.total],
   ]);
   return new Response(csv, { headers: {
     "Content-Type": "text/csv; charset=utf-8", "Cache-Control": "no-store",

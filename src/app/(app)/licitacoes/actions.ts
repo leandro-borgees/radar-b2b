@@ -1,4 +1,5 @@
 "use server";
+import { promptGuidance } from "@/modules/learning/texts";
 import { requireContext } from "@/lib/auth";
 import { done, fail } from "@/lib/flash";
 import { COMMERCIAL } from "@/lib/roles";
@@ -98,7 +99,8 @@ export async function summarize(form: FormData) {
   const t = await loadTender(supabase, workspace.id, text(form, "id"));
   if (!t) fail(LIST, "Edital inexistente.");
   const ref = excerpt ? document.slice(0, 200) : "dados publicados no PNCP";
-  const result = await summarizeTender(aiDeps(workspace.id, { tier: "standard", agent: "tenders" }), t!, excerpt, ref);
+  const result = await summarizeTender(aiDeps(workspace.id, { tier: "standard", agent: "tenders" }), t!, excerpt, ref,
+    await promptGuidance(supabase, workspace.id, "tenders"));
   if ("error" in result) fail(back, `Resumo não gerado: ${result.error}.`);
   const ok = result as Extract<typeof result, { summary: string }>;
   const requirements = [...documentsOf(t!.requirements),

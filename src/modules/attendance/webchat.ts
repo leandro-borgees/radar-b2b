@@ -5,6 +5,7 @@
  * O visitante só recebe o que foi escrito nesta sessão: a identificação não é verificada, então
  * nenhum dado do cadastro entra na resposta.
  */
+import { promptGuidance } from "@/modules/learning/texts";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { z } from "zod";
 import { newToken, sha256 } from "@/lib/crypto";
@@ -162,7 +163,7 @@ async function answer(db: SupabaseClient, ws: Workspace, conv: Conv, key: string
   const meta = conv.referral;
   const q = await qualify({
     today: today(ws.timezone), texts, form: { responsible: meta.name, company: meta.company }, record: {}, operator: {},
-    name: meta.name ?? null, catalog, kits, knowledge,
+    name: meta.name ?? null, catalog, kits, knowledge, guidance: await promptGuidance(db, ws.id, "attendance"),
   }, ai);
   let body = q.suggestedReply;
   if (!conv.contact_id && (q.needsHuman || (q.fields.product && q.fields.quantity))) {

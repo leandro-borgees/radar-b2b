@@ -9,6 +9,15 @@ import { parseSteps, type Step } from "@/modules/cadence/rules";
 export const PROMPTS = {
   copy: "Orientação de estilo dos textos do estúdio",
   competitor: "Orientação do resumo de concorrência",
+  assistant: "Orientação das respostas do assistente Radar IA",
+  tasks: "Orientação das tarefas de IA (resumo, extração, urgência, produtos e rascunho)",
+  attendance: "Orientação da qualificação no atendimento",
+  cadence: "Orientação dos rascunhos de prospecção",
+  plan: "Orientação da síntese diária do diretor",
+  signals: "Orientação da pesquisa de sinais",
+  sources: "Orientação da descoberta de fontes",
+  partners: "Orientação da pesquisa de parceiros",
+  tenders: "Orientação do resumo de licitações",
 } as const;
 export type PromptName = keyof typeof PROMPTS;
 export type TextKey = `cadence:${string}` | `prompt:${PromptName}`;

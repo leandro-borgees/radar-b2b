@@ -13,13 +13,16 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ d
   const result = group(facts, (f) => f[q.dimension]);
   const ai = group(facts, (f) => (f.aiAssisted ? "Com IA registrada" : "Sem IA registrada"));
 
+  // O grupo sem dado aparece como última linha.
+  const all = (g: typeof result) => (g.absent ? [...g.rows, g.absent] : g.rows);
   const table = (rows: typeof result.rows, head: string, name: (k: string) => string) => (
-    <Table head={[head, "Amostra", "Qualificadas", "Com proposta", "Ganhas", "Perdidas", "Ganho (intervalo 95%)", "Valor aprovado"]}>
+    <Table head={[head, "Amostra", "Qualificadas", "Com proposta", "Ganhas", "Perdidas", "Ganhas ÷ amostra (intervalo 95%)", "Valor aprovado"]}>
       {rows.map((r) => (
         <tr key={r.key}>
           <td>{name(r.key)} {r.insufficient && <Badge tone="warn">amostra insuficiente</Badge>}</td>
           <td>{r.n}</td><td>{r.qualified}</td><td>{r.proposal}</td><td>{r.won}</td><td>{r.lost}</td>
-          <td>{pct(r.winRate)} ({pct(r.interval[0])} a {pct(r.interval[1])})</td><td>{money(r.valueCents)}</td>
+          <td>{r.won} de {r.n} = {pct(r.winRate)} ({pct(r.interval[0])} a {pct(r.interval[1])})</td>
+          <td>{money(r.valueCents)} {r.won > 0 && <span className="text-xs text-stone-600">({r.valued} de {r.won} ganhas com valor)</span>}</td>
         </tr>
       ))}
     </Table>
@@ -52,8 +55,8 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ d
           {result.total} oportunidades. Sem este dado: {result.missing}
           {result.missingRate !== null && ` (${pct(result.missingRate)})`}. Abaixo de {MIN_SAMPLE} por grupo não há conclusão.
         </p>
-        {!result.rows.length ? <Empty>Sem dados para este agrupamento no período.</Empty>
-          : table(result.rows, DIMENSIONS[q.dimension], (k) => label(q.dimension, k, user.id))}
+        {!result.total ? <Empty>Sem dados para este agrupamento no período.</Empty>
+          : table(all(result), DIMENSIONS[q.dimension], (k) => (k === result.absent?.key ? k : label(q.dimension, k, user.id)))}
         <Card title="Com IA e sem IA registrada">
           {!ai.rows.length ? <Empty>Sem oportunidades no período.</Empty> : table(ai.rows, "Grupo", (k) => k)}
           <p className="mt-2 text-xs text-stone-600">
@@ -63,6 +66,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ d
         </Card>
         <p className="text-xs text-stone-600">
           Coortes recentes ainda amadurecem. Produto e valor só existem para quem chegou a proposta. Score calculado depois do desfecho conta como ausente.
+          Canal do primeiro contato considera só envio, registro manual ou mensagem no chat do site; simulação não conta.
           Segmento e região usam o cadastro atual da empresa. Não há modelo preditivo.
         </p>
       </div>

@@ -1,5 +1,6 @@
 "use server";
 
+import { promptGuidance } from "@/modules/learning/texts";
 import { requireContext } from "@/lib/auth";
 import { done, fail } from "@/lib/flash";
 import { today } from "@/lib/format";
@@ -141,7 +142,8 @@ export async function simulate(_: Simulation, f: FormData): Promise<Simulation> 
   if (!body) return { error: "Escreva uma mensagem de teste." };
   try {
     const [{ catalog, kits }, knowledge] = await Promise.all([loadCatalog(supabase, workspace.id), loadKnowledge(supabase, workspace.id)]);
-    const q = await qualify({ today: today(workspace.timezone), texts: [body], form: {}, record: {}, operator: {}, name: null, catalog, kits, knowledge },
+    const q = await qualify({ today: today(workspace.timezone), texts: [body], form: {}, record: {}, operator: {}, name: null, catalog, kits, knowledge,
+      guidance: await promptGuidance(supabase, workspace.id, "attendance") },
       aiFor(workspace.id));
     return { reply: q.suggestedReply, summary: q.summary, missing: q.missing, handoff: q.handoffReason, source: q.source };
   } catch (e) {

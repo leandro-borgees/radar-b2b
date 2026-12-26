@@ -3,12 +3,22 @@ import { Badge, Card, Field, Flash, ghostCls, inputCls, PageHeader } from "@/com
 import { requireContext } from "@/lib/auth";
 import { date } from "@/lib/format";
 import { parseSteps, type Step } from "@/modules/cadence/rules";
+import { diffText } from "@/modules/learning/diff";
 import { versions, type ChangeRow } from "@/modules/learning/suggestions";
 import { MAX_PROMPT, PROMPTS, readText, type TextKey, type TextValue } from "@/modules/learning/texts";
 import { decideText, draftText, restoreText } from "./actions";
 
 const show = (v: TextValue) => (typeof v === "string" ? v || "(sem orientação)"
   : v.map((s) => `D${s.day} ${s.title}${s.template ? `: ${s.template}` : ""}`).join("\n"));
+/** O que muda ao trocar o texto em uso por esta versão. */
+const Diff = ({ from, to }: { from: TextValue; to: TextValue }) => {
+  const text = (v: TextValue) => (typeof v === "string" ? v : show(v));
+  return diffText(text(from), text(to), typeof to === "string" ? "word" : "line").map((p, i) => (
+    p.op === "add" ? <ins key={i} className="bg-emerald-100 text-emerald-900">{p.text}</ins>
+      : p.op === "del" ? <del key={i} className="bg-red-100 text-red-900">{p.text}</del>
+        : <span key={i}>{p.text}</span>
+  ));
+};
 
 export default async function Page({ searchParams }: { searchParams: Promise<{ ok?: string; erro?: string }> }) {
   const params = await searchParams;
@@ -75,8 +85,11 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ o
                         {owner && v.state === "rascunho" && <>{action(decideText, v.id, "Aplicar", "applied")}{action(decideText, v.id, "Descartar", "rejected")}</>}
                         {owner && (v.state === "substituída" || v.state === "revertida") && action(restoreText, v.id, "Restaurar")}
                       </div>
-                      <details><summary className="cursor-pointer text-xs text-stone-600">Ver texto</summary>
-                        <p className="whitespace-pre-line break-words text-xs text-stone-600">{show((v.after as { value: TextValue }).value)}</p>
+                      <details><summary className="cursor-pointer text-xs text-stone-600">Comparar com o texto em uso</summary>
+                        <p className="whitespace-pre-wrap break-words text-xs text-stone-600">
+                          <Diff from={item.value} to={(v.after as { value: TextValue }).value} />
+                        </p>
+                        <p className="mt-1 text-xs text-stone-600">Riscado sai e destacado entra se esta versão passar a valer.</p>
                       </details>
                     </li>
                   ))}

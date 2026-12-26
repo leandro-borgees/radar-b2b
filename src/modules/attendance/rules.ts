@@ -242,6 +242,8 @@ export type QualifyInput = {
   today: string; texts: string[]; form: Values; record: Values; operator: Values;
   /** Nome informado por quem escreveu, nunca o do cadastro. */
   name: string | null; catalog: CatalogProduct[]; kits: Kit[]; knowledge: Knowledge[]; previousAi?: AiOutput | null;
+  /** Orientação versionada do time, anexada depois das regras fixas. */
+  guidance?: string;
 };
 export type Ai = (system: string, data: string, schema: typeof aiSchema) => Promise<{ data: AiOutput } | { error: string }>;
 
@@ -255,7 +257,7 @@ export const aiData = (i: QualifyInput) => JSON.stringify({
 
 export async function qualify(i: QualifyInput, ai?: Ai): Promise<Qualification> {
   const text = i.texts.join("\n").slice(-12_000);
-  const answer = ai && text.trim() ? await ai(AI_SYSTEM, aiData(i), aiSchema) : null;
+  const answer = ai && text.trim() ? await ai(AI_SYSTEM + (i.guidance ?? ""), aiData(i), aiSchema) : null;
   const fresh = answer && "data" in answer ? answer.data : null;
   const out: AiOutput | null = fresh
     ? { ...fresh, knowledge_ids: fresh.knowledge_ids.flatMap((a) => i.knowledge[Number(/^k(\d+)$/.exec(a)?.[1]) - 1]?.id ?? []) }

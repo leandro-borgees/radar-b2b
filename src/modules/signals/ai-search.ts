@@ -21,7 +21,7 @@ function parseItems(text: string): unknown[] | null {
 }
 
 /** `profile` é o perfil do negócio revisado por alguém da operação; entra também como dado, não como instrução. */
-export async function searchSignals(deps: SearchDeps, query: string, today: string, profile = ""): Promise<SearchResult> {
+export async function searchSignals(deps: SearchDeps, query: string, today: string, profile = "", guidance = ""): Promise<SearchResult> {
   const q = query.trim().slice(0, 500);
   if (q.length < 5) return { error: "Descreva o que procurar." };
   const provider = anthropicWebSearch(deps);
@@ -32,7 +32,7 @@ export async function searchSignals(deps: SearchDeps, query: string, today: stri
     `${DRAFT_RULES} Cada item tem ainda sourceUrl: o endereço exato de um resultado da pesquisa que comprova o fato; ` +
     "e hypothesis: por que a empresa pode precisar de brindes (sua suposição, separada do fato) ou null. " +
     "city é o local do fato ou evento, nunca presumido como sede da empresa. Não contorne login, CAPTCHA ou paywall. " +
-    'Sem resultados confiáveis, responda {"items":[]}.';
+    'Sem resultados confiáveis, responda {"items":[]}.' + guidance;
   const context = profile.trim()
     ? `\nPerfil do fornecedor que vai abordar as empresas (use para priorizar o que faz sentido para ele):\n${asData(profile)}` : "";
   const out = await provider.search({ system, prompt: `Pedido:\n${asData(q)}${context}`, purpose: "signal_search" });
