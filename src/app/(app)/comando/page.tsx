@@ -4,10 +4,12 @@ import { requireContext } from "@/lib/auth";
 import { brl, date, today } from "@/lib/format";
 import { COMMERCIAL } from "@/lib/roles";
 import { agentDef } from "@/modules/agents/registry";
+import { describeApproval, loadLookups } from "@/modules/agents/approval-view";
 import type { Budget, Priority, WeekPlan } from "@/modules/agents/plan";
 import { dailyLimit } from "@/modules/agents/budget";
 import { adminClient } from "@/lib/supabase/admin";
-import { emergencyState } from "@/modules/maintenance/emergency";
+import { pauseStatus } from "@/modules/ads/emergency-pause";
+import { covers, emergencyState } from "@/modules/maintenance/emergency";
 import { heldCount } from "@/modules/maintenance/resume";
 import { fetchAll } from "@/modules/reports/fetch";
 import { PAUSE_NOTE, TASK_STATUS, TASK_TONE, usd, type TaskStatus } from "../agentes/labels";
@@ -20,6 +22,8 @@ import { WeekCard } from "./week-card";
 
 type Task = { id: string; agent: string; title: string; status: TaskStatus; summary: string | null; error: string | null; created_at: string };
 type Plan = { period_start: string; content: { priorities?: Priority[]; budget?: Budget; risks?: string[]; note?: string | null; week?: WeekPlan } };
+// A pausa de campanhas durante a emergência faz várias chamadas ao provedor.
+export const maxDuration = 300;
 const TASK_COLUMNS = "id,agent,title,status,summary,error,created_at";
 
 export default async function Page({ searchParams }: { searchParams: Promise<{ ok?: string; erro?: string }> }) {
@@ -67,7 +71,9 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ o
   const paused = Boolean(settings.data?.automations_paused);
   const emergency = await emergencyState(supabase, workspace.id);
   const held = owner && emergency.available ? await heldCount(adminClient(), workspace.id) : 0;
+  const campaigns = owner && covers(emergency.channels, "ads") ? await pauseStatus(adminClient(), workspace.id) : [];
   const pending = (approvals?.data ?? []) as Approval[];
+  const lookups = await loadLookups(supabase, workspace.id, pending);
   const report = (plan?.data ?? null) as Plan | null;
   const priorities = report?.content.priorities ?? [];
   const tokens = usage?.reduce((n, u) => n + u.tokens, 0) ?? 0;
@@ -102,7 +108,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ o
 
       {emergency.channels.length > 0 && (
         <p role="alert" className="mb-4 rounded-md bg-red-50 p-3 text-sm font-medium text-red-900">
-          Pausa de emergência ligada: nada sai nos canais bloqueados, nem o que for pedido à mão.
+          Pausa de emergência ligada: nada sai nos canais bloqueados, nem o que for pedido à mão. Pausar campanha de anúncio continua possível.
         </p>
       )}
 
@@ -125,7 +131,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ o
             <>
               <p className="mb-2 text-sm">{approvals?.count ?? 0} aprovação(ões) pendente(s). <Link className="underline" href="/comando/aprovacoes">Gerir aprovações</Link></p>
               <ul className="mb-3 space-y-2">
-                {pending.map((a) => <ApprovalItem key={a.id} a={a} timeZone={workspace.timezone} canDecide={owner} />)}
+                {pending.map((a) => <ApprovalItem key={a.id} a={a} view={describeApproval(a, lookups)} timeZone={workspace.timezone} canDecide={owner} />)}
               </ul>
             </>
           ) : <p className="mb-2 text-sm text-stone-600">Aprovações são visíveis à gestão.</p>}
@@ -202,7 +208,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ o
           )}
         </Card>
 
-        {owner && <EmergencyCard state={emergency} held={held} />}
+        {owner && <EmergencyCard state={emergency} held={held} campaigns={campaigns} timeZone={workspace.timezone} />}
 
         <Card title="Controle das automações">
           {manager ? (

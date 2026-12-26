@@ -6,25 +6,37 @@ import { done, fail } from "@/lib/flash";
 import { today } from "@/lib/format";
 import { COMMERCIAL } from "@/lib/roles";
 import { adminClient } from "@/lib/supabase/admin";
+import { pauseLiveCampaigns, type PauseRow } from "@/modules/ads/emergency-pause";
 import { setDailyLimit } from "@/modules/agents/budget";
+import { rejectApproval } from "@/modules/agents/rejection";
 import { cancelTask, createTask } from "@/modules/agents/runtime";
 import { CHANNEL_LABEL, type Channel } from "@/modules/maintenance/emergency";
+import { resumeDecided } from "@/modules/processes/service";
 import { applyEmergency, type ResumeCounts } from "@/modules/maintenance/resume";
 
 const back = (form: FormData) => (form.get("back") === "aprovacoes" ? "/comando/aprovacoes" : "/comando");
 
 export async function decide(form: FormData) {
-  const { supabase } = await requireContext(["owner"]);
+  const { supabase, workspace, user } = await requireContext(["owner"]);
   const path = back(form);
-  const input = z.object({ id: z.uuid(), hash: z.string().min(1).max(200), decision: z.enum(["approve", "reject"]) })
+  const input = z.object({ id: z.uuid(), hash: z.string().min(1).max(200), decision: z.enum(["approve", "reject", "correct"]) })
     .safeParse(Object.fromEntries(form));
   if (!input.success) return fail(path, "Pedido inválido.");
-  const approve = input.data.decision === "approve";
+  const { id, hash, decision } = input.data;
   // O hash é o do conteúdo exibido: se mudou, o banco recusa.
-  const { data, error } = await supabase.rpc("decide_approval", { p_id: input.data.id, p_approve: approve, p_hash: input.data.hash });
-  if (error || data !== true) return fail(path, "Não foi possível decidir: o pedido mudou, venceu ou já foi decidido.");
+  if (decision === "approve") {
+    const { data, error } = await supabase.rpc("decide_approval", { p_id: id, p_approve: true, p_hash: hash });
+    if (error || data !== true) return fail(path, "Não foi possível decidir: o pedido mudou, venceu ou já foi decidido.");
+  } else {
+    const problem = await rejectApproval(supabase, adminClient(), workspace.id, user.id,
+      { id, hash, reason: String(form.get("reason") ?? ""), correction: decision === "correct" });
+    if (problem) return fail(path, problem);
+  }
+  // Etapa de processo anda já, sem esperar o agendador (que repete se isto falhar).
+  try { await resumeDecided(adminClient(), workspace.id); }
+  catch (e) { console.error(e); }
   revalidatePath(path);
-  done(path, approve ? "Aprovação registrada." : "Pedido reprovado.");
+  done(path, decision === "approve" ? "Aprovação registrada." : decision === "correct" ? "Correção pedida; o pedido foi reprovado." : "Pedido reprovado.");
 }
 
 export async function setPause(form: FormData) {
@@ -52,6 +64,21 @@ export async function setEmergency(form: FormData) {
   revalidatePath("/comando");
   done("/comando", `${channels.length ? "Pausa de emergência aplicada." : "Pausa de emergência encerrada."} `
     + `Liberados: ${counts.released}. Cancelados: ${counts.cancelled}. Continuam retidos: ${counts.held}.`);
+}
+
+export async function pauseAdsNow(form: FormData) {
+  const { supabase, workspace, user } = await requireContext(["owner"]);
+  if (form.get("confirm") !== "on") return fail("/comando", "Marque a confirmação para pausar as campanhas.");
+  let results: PauseRow[] | null = null;
+  try {
+    results = await pauseLiveCampaigns(supabase, adminClient(), workspace.id, user.id, { timeZone: workspace.timezone });
+  } catch (e) { console.error(e); }
+  if (!results) return fail("/comando", "A tentativa de pausar foi interrompida. Veja abaixo a situação de cada campanha e confira na plataforma.");
+  revalidatePath("/comando");
+  const count = (state: PauseRow["state"]) => results.filter((r) => r.state === state).length;
+  const summary = `Pausadas e conferidas: ${count("paused")}. Sem confirmação: ${count("uncertain")}. Não foi possível: ${count("failed")}.`;
+  if (count("paused") < results.length) return fail("/comando", `${summary} Veja o que fazer em cada uma na pausa de emergência.`);
+  done("/comando", results.length ? summary : "Nenhuma campanha publicada pelo Radar para pausar.");
 }
 
 export async function revokeAll(form: FormData) {

@@ -74,13 +74,15 @@ export async function executeChange(f: FormData) {
   if (!data) fail(PAGE, "Pedido não encontrado.");
   const c = data!.content as Change;
   // Antes de executar, para não consumir a aprovação; o fetch confere de novo antes de cada escrita.
-  const stopped = await emergencyReason(admin, workspace.id, "ads");
+  // Pausar reduz gasto e continua possível durante a parada de emergência.
+  const pausing = c.action === "pause";
+  const stopped = pausing ? null : await emergencyReason(admin, workspace.id, "ads");
   if (stopped) fail(PAGE, stopped);
   let problem = "", notice = "";
   try {
     const r = await executeAdChange(admin, workspace.id, data!.id, {
       authorizationId: c.authorizationId, campaignId: c.campaignId, action: c.action, newDailyBudgetCents: c.newDailyBudgetCents,
-    }, { timeZone: workspace.timezone, fetch: guardedFetch(admin, workspace.id) });
+    }, { timeZone: workspace.timezone, fetch: pausing ? undefined : guardedFetch(admin, workspace.id) });
     notice = r.notice ?? "";
     if (r.status === "blocked") problem = `Nada foi enviado à plataforma. ${r.blockers.join(" ")}`;
     else if (r.status === "failed") problem = `A plataforma não aplicou a mudança. ${r.blockers.join(" ")}`;

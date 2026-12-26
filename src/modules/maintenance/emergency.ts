@@ -2,7 +2,7 @@
  * Pausa de emergência (tabela `emergency_stops`): bloqueia todo efeito externo futuro, por canal,
  * inclusive o que uma pessoa pediu. É diferente da interrupção de rotina (pause.ts).
  *
- * Continuam permitidos, de propósito: leituras (importações, coletas, consultas de status),
+ * Continuam permitidos, de propósito: a pausa de campanha de anúncio (só reduz gasto), leituras (importações, coletas, consultas de status),
  * rascunhos e registros locais, textos gerados por IA (não saem sozinhos) e os avisos operacionais
  * por e-mail ao próprio dono (modules/alerts/send.ts).
  *
