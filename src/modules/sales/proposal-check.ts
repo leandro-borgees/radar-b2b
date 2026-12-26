@@ -34,7 +34,7 @@ async function priceCheck(db: SupabaseClient, ws: string, v: Version, space: Spa
   const costs = must(await db.from("quote_version_costs").select("*").eq("workspace_id", ws).eq("quote_version_id", v.id).maybeSingle()) as
     (Costs & { min_margin_bps?: number | null; needed_by?: unknown; lead_days?: number | null; pending_costs?: string[] | null }) | null;
   if (!costs) return fail("Versão sem custos.");
-  const floor = await marginFloor(db, ws, items, space.commercial_rules.min_margin_bps, costs.min_margin_bps);
+  const floor = await marginFloor(db, ws, items, space.commercial_rules.min_margin_bps, costs.min_margin_bps, v.quote_id);
   if (requireFloor && !(floor > 0)) return fail("Margem mínima não configurada.");
   // bigint pode vir como texto: tudo é convertido antes de somar.
   const numbers = Object.fromEntries(COST_FIELDS.map(([k]) => [k, Number(costs[k])])) as Costs;

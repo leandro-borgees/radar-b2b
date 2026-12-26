@@ -57,17 +57,33 @@ export async function writeCosts(db: SupabaseClient, row: Record<string, unknown
   return db.from("quote_version_costs")[mode](rest);
 }
 
-/** Maior mínimo entre a operação, o gravado na geração e os produtos citados pelo nome nos itens. */
-export async function marginFloor(db: SupabaseClient, workspaceId: string, items: Item[], workspaceBps?: number, storedBps?: number | null) {
-  const wanted = new Set(items.map((i) => i.description.trim().toLowerCase()));
+/**
+ * Maior mínimo entre a operação, o gravado na geração e os produtos dos itens. Mesma regra do banco (0041):
+ * id do item; nome (itens antigos); e os produtos já citados, salvo se todo item tem vínculo e o nome do produto.
+ */
+export async function marginFloor(db: SupabaseClient, workspaceId: string, items: Item[], workspaceBps?: number, storedBps?: number | null,
+  quoteId?: string) {
+  const base = floorBps(workspaceBps, storedBps);
+  const failed = () => new Error("Não foi possível conferir a margem mínima. Tente de novo.");
   const { data: rows, error } = await db.from("product_commercials").select("product_id,min_margin_bps").eq("workspace_id", workspaceId)
-    .gt("min_margin_bps", floorBps(workspaceBps, storedBps)).limit(1000);
+    .gt("min_margin_bps", base).limit(1000);
   // Falha de leitura não pode baixar o piso.
-  if (error) throw new Error("Não foi possível conferir a margem mínima. Tente de novo.");
-  if (!rows?.length || !wanted.size) return floorBps(workspaceBps, storedBps);
+  if (error) throw failed();
+  if (!rows?.length || !items.length) return base;
+  const linked = items.flatMap((i) => (i.product_id ? [i.product_id] : []));
   const { data: products, error: productError } = await db.from("products").select("id,name").eq("workspace_id", workspaceId)
-    .in("id", rows.map((r) => r.product_id));
-  if (productError) throw new Error("Não foi possível conferir a margem mínima. Tente de novo.");
-  const ids = new Set((products ?? []).filter((p) => wanted.has(String(p.name).trim().toLowerCase())).map((p) => p.id));
-  return floorBps(workspaceBps, storedBps, ...rows.filter((r) => ids.has(r.product_id)).map((r) => r.min_margin_bps));
+    .in("id", [...rows.map((r) => r.product_id), ...linked]);
+  if (productError) throw failed();
+  const norm = (s: unknown) => String(s).trim().toLowerCase();
+  const names = new Set(items.map((i) => norm(i.description)));
+  const known = new Map((products ?? []).map((p) => [p.id as string, norm(p.name)]));
+  const ids = new Set([...linked, ...(products ?? []).filter((p) => names.has(norm(p.name))).map((p) => p.id as string)]);
+  // Só o item com vínculo e texto igual ao nome do produto dispensa a memória do orçamento.
+  if (quoteId && items.some((i) => !i.product_id || known.get(i.product_id) !== norm(i.description))) {
+    const memory = await db.from("quote_product_links").select("product_id").eq("workspace_id", workspaceId).eq("quote_id", quoteId);
+    // Sem a migração 0041 a tabela não existe: vale o que os itens dizem.
+    if (memory.error && !["42P01", "PGRST205"].includes(memory.error.code ?? "")) throw failed();
+    for (const link of memory.data ?? []) ids.add(link.product_id as string);
+  }
+  return floorBps(base, ...rows.filter((r) => ids.has(r.product_id)).map((r) => r.min_margin_bps));
 }

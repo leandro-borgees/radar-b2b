@@ -41,7 +41,7 @@ function assemble(base: Pick<Option, "key" | "label" | "title" | "kind" | "refId
   b: Briefing, engraving = "", variant = ""): Option {
   const x = b.extras;
   const items: Item[] = lines.map((l) => ({
-    description: l.product.name, quantity: l.quantity, unit_price_cents: l.unitPriceCents,
+    description: l.product.name, product_id: l.product.id, quantity: l.quantity, unit_price_cents: l.unitPriceCents,
     variant: l.product.variants.some((v) => v.name === variant) ? variant : "",
     engraving: l.product.engraving_types.includes(engraving) ? engraving : "",
   }));

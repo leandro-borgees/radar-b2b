@@ -1,10 +1,12 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Badge, buttonCls, Card, Field, Flash, ghostCls, inputCls, PageHeader, Table } from "@/components/ui";
+import { MemoryContext } from "@/components/memory-context";
 import { Trail } from "@/components/trail";
 import { requireContext } from "@/lib/auth";
 import { brl, date, today } from "@/lib/format";
 import { COMMERCIAL } from "@/lib/roles";
+import { memoryForOpportunities } from "@/modules/companies/memory-context";
 import { ENTRY_LABEL } from "@/modules/production/finance";
 import { artReleases } from "@/modules/sales/art";
 import { approvalReasons } from "@/modules/sales/briefing";
@@ -37,10 +39,12 @@ export default async function Quote({ params, searchParams }: { params: Promise<
   ]);
   const manager = role === "owner" || role === "commercial_manager";
   const sales = role !== "finance";
+  const memory = sales ? (await memoryForOpportunities(supabase, workspace.id, [quote.opportunity_id], "proposal", today(workspace.timezone)))
+    .get(quote.opportunity_id) : undefined;
   const draft = current.status === "draft" && sales;
   const items = publicItems(current.items);
   const rows = draft ? items.length + 3 : items.length;
-  const floor = await marginFloor(supabase, workspace.id, items, workspace.commercial_rules.min_margin_bps, costs?.min_margin_bps);
+  const floor = await marginFloor(supabase, workspace.id, items, workspace.commercial_rules.min_margin_bps, costs?.min_margin_bps, id);
   const priced = costs ? priceQuote({ items, freightCents: current.freight_cents, discountCents: current.discount_cents, costs: costs as Costs, minMarginBps: floor }) : null;
   const pending: string[] = costs?.pending_costs ?? [];
   // Outros diretos na tela é só a parte digitada; a taxa calculada é somada de novo ao salvar.
@@ -73,13 +77,16 @@ export default async function Quote({ params, searchParams }: { params: Promise<
       <Flash params={await searchParams} />
       <Trail db={supabase} ws={workspace.id} role={role} opportunityId={quote.opportunity_id} here={`/cotacoes/${quote.id}`} />
       <div className="grid grid-cols-1 gap-4">
+        {memory && <Card title="Memória da empresa"><MemoryContext memory={memory} /></Card>}
         <Card title={draft ? "Rascunho" : "Versão vigente"}>
           {/* key recarrega os valores padrão quando muda a versão */}
           <form key={current.id} action={saveDraft} className="space-y-4">
             {hidden}<input type="hidden" name="rows" value={rows} />
             <fieldset disabled={!draft} className="min-w-0 space-y-4">
+              {/* A chave acompanha o item gravado: linha que muda de posição não leva o vínculo de outra. */}
               {Array.from({ length: rows }, (_, i) => (
-                <div key={i} className="grid grid-cols-1 gap-2 border-b border-stone-100 pb-2 sm:grid-cols-6">
+                <div key={`${i}:${JSON.stringify(items[i] ?? null)}`} className="grid grid-cols-1 gap-2 border-b border-stone-100 pb-2 sm:grid-cols-6">
+                  {items[i]?.product_id && <input type="hidden" name={`item_product_${i}`} value={items[i].product_id} />}
                   <input className={`${inputCls} sm:col-span-2`} name={`item_desc_${i}`} defaultValue={items[i]?.description} placeholder="Item" aria-label={`Item ${i + 1}`} />
                   <input className={inputCls} name={`item_variant_${i}`} defaultValue={items[i]?.variant} placeholder="Variante" aria-label="Variante" />
                   <input className={inputCls} name={`item_engraving_${i}`} defaultValue={items[i]?.engraving} placeholder="Gravação" aria-label="Gravação" />

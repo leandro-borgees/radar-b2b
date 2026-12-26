@@ -1,7 +1,13 @@
 import { toCents } from "@/lib/format";
 
 /** Item visível ao cliente. Nunca acrescente custo aqui: vai para a proposta pública. */
-export type Item = { description: string; variant: string; engraving: string; quantity: number; unit_price_cents: number };
+export type Item = {
+  description: string; variant: string; engraving: string; quantity: number; unit_price_cents: number;
+  /** Vínculo com o catálogo (só o id): o piso de margem segue o produto, não o texto. */
+  product_id?: string;
+};
+const productLink = (id: unknown) =>
+  typeof id === "string" && /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(id) ? { product_id: id.toLowerCase() } : {};
 export type Costs = {
   supply_cents: number; engraving_cents: number; other_direct_cents: number;
   packaging_cents: number; freight_cost_cents: number;
@@ -80,7 +86,7 @@ export function parseItems(get: (name: string) => string, rows: number): Item[] 
     const quantity = Number(get(`item_qty_${i}`));
     if (!Number.isInteger(quantity) || quantity <= 0) throw new Error(`Quantidade inválida no item "${description}".`);
     items.push({
-      description, quantity,
+      description, quantity, ...productLink(get(`item_product_${i}`)),
       variant: get(`item_variant_${i}`).trim(),
       engraving: get(`item_engraving_${i}`).trim(),
       unit_price_cents: money(get(`item_price_${i}`), `preço de "${description}"`),
@@ -93,7 +99,7 @@ export function parseItems(get: (name: string) => string, rows: number): Item[] 
 export const publicItems = (raw: unknown): Item[] =>
   (Array.isArray(raw) ? raw : []).map((i: Partial<Item>) => ({
     description: String(i.description ?? ""), variant: String(i.variant ?? ""), engraving: String(i.engraving ?? ""),
-    quantity: Number(i.quantity) || 0, unit_price_cents: Number(i.unit_price_cents) || 0,
+    quantity: Number(i.quantity) || 0, unit_price_cents: Number(i.unit_price_cents) || 0, ...productLink(i.product_id),
   }));
 
 export const PUBLIC_VERSION_COLUMNS = "id,version,status,items,freight_cents,discount_cents,total_cents,scope,delivery_estimate,valid_until";

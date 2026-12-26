@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { approvalReasons } from "@/modules/sales/briefing";
-import { fingerprint, maxDiscountCents, parseCosts, priceQuote, withFee } from "@/modules/sales/pricing";
-import { writeCosts } from "@/modules/sales/quoting";
+import { fingerprint, maxDiscountCents, parseCosts, parseItems, priceQuote, publicItems, withFee } from "@/modules/sales/pricing";
+import { marginFloor, writeCosts } from "@/modules/sales/quoting";
 import { asUser, freshDb, seedWorkspace } from "./db-harness";
 import { pgClient } from "./pg-client";
 
@@ -107,5 +107,98 @@ describe("banco: exceção de margem e custo pendente (0031)", () => {
   it("dentro do piso publica sem exceção", async () => {
     const s = await scene({ pending_costs: [], floor_bps: 3000 });
     await s.publish(s.manager);
+  });
+});
+
+describe("piso do produto vinculado pelo id (0041)", () => {
+  const linked = (p: string, description = "Garrafa") => [{ ...items[0], description, product_id: p }];
+  // Margem 40%; operação exige 30%, o produto "Garrafa" exige 50%.
+  async function scene(first: (product: string) => object[] = (p) => linked(p)) {
+    const pg = await freshDb();
+    const { ws, user: owner } = await seedWorkspace(pg, "piso");
+    const sales = crypto.randomUUID();
+    await pg.query("insert into auth.users (id, email) values ($1,'v@teste.invalid')", [sales]);
+    await pg.query("insert into memberships (workspace_id, user_id, role) values ($1,$2,'sales')", [ws, sales]);
+    await pg.query(`update workspaces set commercial_rules = '{"min_margin_bps":3000}' where id = $1`, [ws]);
+    const one = async (sql: string, params: unknown[]) => (await pg.query<{ id: string }>(sql, params)).rows[0].id;
+    const product = async (name: string, floor: number) => {
+      const id = await one("insert into products (workspace_id,slug,name) values ($1,$2,$2) returning id", [ws, name]);
+      await pg.query("insert into product_commercials (product_id,workspace_id,min_margin_bps) values ($1,$2,$3)", [id, ws, floor]);
+      return id;
+    };
+    const garrafa = await product("Garrafa", 5000);
+    const caneca = await product("Caneca", 1000);
+    const stage = await one("insert into funnel_stages (workspace_id,name,position,kind) values ($1,'x',99,'open') returning id", [ws]);
+    const opp = await one("insert into opportunities (workspace_id,title,stage_id,signal,signal_reason) values ($1,'o',$2,'observed_participation','teste') returning id", [ws, stage]);
+    const quote = await one("insert into quotes (workspace_id,opportunity_id,billed_by) values ($1,$2,'b') returning id", [ws, opp]);
+    const rows = first(garrafa);
+    const id = await one(`insert into quote_versions (workspace_id,quote_id,version,items,total_cents,valid_until,supply_confirmed)
+      values ($1,$2,1,$3,100000,'2099-01-01',true) returning id`, [ws, quote, JSON.stringify(rows)]);
+    await writeCosts(pgClient(pg), { quote_version_id: id, workspace_id: ws, ...costs, margin_bps: 4000, pending_costs: [], floor_bps: 3000 });
+    const asSales = (sql: string, params: unknown[]) => asUser(pg, sales, () => pg.query(sql, params));
+    const edit = (next: object[]) => asSales("update quote_versions set items = $2 where id = $1", [id, JSON.stringify(next)]);
+    const publish = () => asSales("update quote_versions set status = 'published' where id = $1", [id]);
+    const floor = (next: object[]) => marginFloor(pgClient(pg), ws, next as typeof items, 3000, 3000, quote);
+    return { pg, ws, owner, sales, quote, id, garrafa, caneca, asSales, edit, publish, floor };
+  }
+
+  it("renomear o item não perde o piso do produto", async () => {
+    const s = await scene();
+    const renamed = linked(s.garrafa, "Squeeze personalizado");
+    await s.edit(renamed);
+    await expect(s.publish()).rejects.toThrow(/Margem abaixo/);
+    expect(await s.floor(renamed)).toBe(5000);
+  });
+
+  it("apagar o vínculo pela API não escapa do piso, nem apagando o item e recriando", async () => {
+    const s = await scene();
+    const free = [{ ...items[0], description: "Squeeze" }];
+    await s.edit([]);
+    await s.edit(free);
+    await expect(s.publish()).rejects.toThrow(/Margem abaixo/);
+    expect(await s.floor(free)).toBe(5000);
+    await s.edit([{ ...items[0], description: "Squeeze", product_id: crypto.randomUUID() }]);
+    await expect(s.publish()).rejects.toThrow(/Margem abaixo/);
+    // A memória do vínculo não é gravável nem apagável por usuários.
+    expect((await s.asSales("delete from quote_product_links where quote_id = $1", [s.quote])).affectedRows).toBe(0);
+    await expect(s.asSales("insert into quote_product_links (workspace_id,quote_id,product_id) values ($1,$2,$3)", [s.ws, s.quote, s.caneca]))
+      .rejects.toThrow(/row-level security/);
+    // Versão nova do mesmo orçamento herda o piso.
+    const v2 = (await s.asSales(`insert into quote_versions (workspace_id,quote_id,version,items,total_cents,valid_until)
+      values ($1,$2,2,$3,100000,'2099-01-01') returning id`, [s.ws, s.quote, JSON.stringify(free)])).rows[0] as { id: string };
+    const need = await s.pg.query<{ n: boolean }>("select private.needs_exception($1,$2,$3,100000) n", [s.ws, v2.id, JSON.stringify(free)]);
+    expect(need.rows[0].n).toBe(true);
+  });
+
+  it("trocar o id por outro produto sem trocar o texto não solta o piso", async () => {
+    const s = await scene();
+    const forged = linked(s.caneca, "Squeeze");
+    await s.edit(forged);
+    await expect(s.publish()).rejects.toThrow(/Margem abaixo/);
+    expect(await s.floor(forged)).toBe(5000);
+  });
+
+  it("trocar por outro produto do catálogo vale o piso do novo", async () => {
+    const s = await scene();
+    const other = linked(s.caneca, "Caneca");
+    await s.edit(other);
+    expect(await s.floor(other)).toBe(3000);
+    await s.publish();
+  });
+
+  it("item antigo sem id segue valendo pelo nome, inclusive depois de renomeado", async () => {
+    const s = await scene(() => items);
+    await expect(s.publish()).rejects.toThrow(/Margem abaixo/);
+    await s.edit([{ ...items[0], description: "Outro nome" }]);
+    await expect(s.publish()).rejects.toThrow(/Margem abaixo/);
+  });
+
+  it("o formulário preserva o vínculo quando o texto do item é editado", () => {
+    const id = "11111111-1111-4111-8111-111111111111";
+    const form: Record<string, string> = { item_desc_0: "Novo texto", item_qty_0: "2", item_product_0: id, item_desc_1: "Livre", item_qty_1: "1", item_product_1: "x" };
+    const parsed = parseItems((n) => form[n] ?? "", 2);
+    expect(parsed[0].product_id).toBe(id);
+    expect("product_id" in parsed[1]).toBe(false);
+    expect(publicItems(parsed)[0].product_id).toBe(id);
   });
 });

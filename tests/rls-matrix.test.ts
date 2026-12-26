@@ -24,7 +24,7 @@ const CM: Role[] = [...C, "media"];
 const NONE: Role[] = [];
 
 type Ctx = Record<"ws" | "company" | "contact" | "stage" | "opportunity" | "connection" | "campaign" | "product"
-  | "competitor" | "cadence" | "enrollment" | "task" | "run" | "source" | "partnership" | "experiment" | "authorization" | "skill" | "skillVersion" | "process" | "processVersion" | "plan" | "material" | "landingPage" | "landingVersion" | "landingVersionB" | "landingExperiment" | "asset" | "feedback" | "resource" | "user", string>;
+  | "competitor" | "cadence" | "enrollment" | "task" | "run" | "source" | "partnership" | "experiment" | "authorization" | "skill" | "skillVersion" | "process" | "processVersion" | "plan" | "material" | "landingPage" | "landingVersion" | "landingVersionB" | "landingExperiment" | "asset" | "feedback" | "resource" | "quote" | "user", string>;
 type Spec = {
   read: Role[]; insert: Role[]; update: Role[]; delete: Role[];
   /** Linha válida; `n` diferencia as colunas únicas. */
@@ -111,6 +111,7 @@ const TABLES: Record<string, Spec & { as?: keyof Ctx; rows?: number }> = {
   landing_experiments: { ...spec([...C, "media"], [...M, "media"], (c, n) => ({ workspace_id: c.ws, page_id: c.landingPage, hypothesis: "hipótese de teste", version_a: c.landingVersion, version_b: c.landingVersionB, min_sample: 50, status: n === "seed" ? "running" : "stopped" })), as: "landingExperiment" },
   landing_events: spec([...C, "media"], NONE, (c, n) => ({ workspace_id: c.ws, page_id: c.landingPage, variant: "a", visitor: n, kind: "view" })),
   revenue_goals: spec([...M, "finance"], M, (c, n) => ({ workspace_id: c.ws, month: `${2000 + [...n].reduce((t, x) => t + x.charCodeAt(0), 0)}-01-01`, target_cents: 100 })),
+  quote_product_links: spec([...C, "finance"], NONE, (c) => ({ workspace_id: c.ws, quote_id: c.quote, product_id: c.product })),
   revenue_exclusions: spec([...C, "media", "finance"], M, (c) => ({ workspace_id: c.ws, opportunity_id: c.opportunity, reason: "test" })),
 };
 
@@ -189,6 +190,7 @@ async function seed(ws: string, slug: string, user: string): Promise<Ctx> {
     "insert into campaigns (workspace_id, connection_id, channel, name, daily_budget_cents) values ($1,$2,'google_search','Campanha',100) returning id",
     [ws, c.connection]);
   c.product = await one("insert into products (workspace_id, slug, name) values ($1,'caneca','Caneca') returning id", [ws]);
+  c.quote = await one("insert into quotes (workspace_id, opportunity_id, billed_by) values ($1,$2,'b') returning id", [ws, c.opportunity]);
   c.landingPage = await one("insert into landing_pages (workspace_id, slug, title) values ($1,'pagina','Página') returning id", [ws]);
   c.landingVersionB = await one("insert into landing_page_versions (workspace_id, page_id, number, content) values ($1,$2,99,'{}') returning id", [ws, c.landingPage]);
   for (const [table, s] of Object.entries(TABLES)) {

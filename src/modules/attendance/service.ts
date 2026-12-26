@@ -331,7 +331,7 @@ export async function createQuoteDraft(db: SupabaseClient, ws: string, o: {
     if (isOption(built)) option = built;
   }
   const lines = chosen.map((p) => ({
-    description: p.name, variant: "", engraving: "", quantity,
+    description: p.name, product_id: p.id, variant: "", engraving: "", quantity,
     unit_price_cents: (asked && p.available && asked >= p.min_quantity ? tierPrice(tiersOf(p.commercial?.price_tiers), asked) : null) ?? 0,
   }));
   // Produto fora do catálogo entra só pelo texto, sem preço.

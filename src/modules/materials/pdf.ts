@@ -41,7 +41,7 @@ export function wrap(text: string, size: number, max: number): string[] {
   return lines;
 }
 
-export function renderPdf(doc: MaterialContent): Uint8Array {
+export function renderPdf(doc: Partial<MaterialContent> & Pick<MaterialContent, "title" | "intro" | "sections" | "notes">): Uint8Array {
   const pages: string[] = [];
   let ops = "", y = H - MARGIN;
   const flush = () => { if (ops) pages.push(ops); ops = ""; y = H - MARGIN; };

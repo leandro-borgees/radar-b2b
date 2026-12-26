@@ -43,10 +43,10 @@ export async function createQuote(form: FormData) {
   const start = today(workspace.timezone);
   const rules = workspace.commercial_rules;
   // Pedido vindo do site já entra como primeira linha, sem preço.
-  const { data: request } = await supabase.from("quote_requests").select("quantity, products(name)")
+  const { data: request } = await supabase.from("quote_requests").select("quantity, products(id,name)")
     .eq("workspace_id", workspace.id).eq("opportunity_id", opportunityId).order("created_at", { ascending: false }).limit(1).maybeSingle();
-  const product = (request?.products as unknown as { name: string } | null)?.name;
-  const items: Item[] = product ? [{ description: product, variant: "", engraving: "", quantity: request?.quantity ?? 1, unit_price_cents: 0 }] : [];
+  const product = request?.products as unknown as { id: string; name: string } | null | undefined;
+  const items: Item[] = product ? [{ description: product.name, product_id: product.id, variant: "", engraving: "", quantity: request?.quantity ?? 1, unit_price_cents: 0 }] : [];
   await must(supabase.from("quote_versions").insert({
     workspace_id: workspace.id, quote_id: quote.id, version: 1, items,
     valid_until: addDays(start, rules.quote_days ?? 2), delivery_estimate: addDays(start, forecastDays(rules)), needs_margin_approval: true,
@@ -132,7 +132,7 @@ export async function saveDraft(form: FormData) {
     pending = manual.pending;
     const gross = items.reduce((s, i) => s + i.quantity * i.unit_price_cents, 0) + freight - discount;
     ({ costs, fee } = withFee(manual.costs, Math.max(0, gross), workspace.commercial_rules.fee_bps));
-    minMarginBps = await marginFloor(supabase, workspace.id, items, workspace.commercial_rules.min_margin_bps, stored?.min_margin_bps);
+    minMarginBps = await marginFloor(supabase, workspace.id, items, workspace.commercial_rules.min_margin_bps, stored?.min_margin_bps, quoteId);
     priced = priceQuote({ items, freightCents: freight, discountCents: discount, costs, minMarginBps });
   } catch (e) {
     return fail(back, (e as Error).message);
@@ -163,7 +163,7 @@ export async function approveMargin(form: FormData) {
   const justification = text(form, "justification").trim();
   if (justification.length < 10) fail(back, "Justifique a exceção com pelo menos 10 caracteres.");
   const [{ data: v }, { data: costs }] = await Promise.all([
-    supabase.from("quote_versions").select("status,items,freight_cents,discount_cents,delivery_estimate,created_at")
+    supabase.from("quote_versions").select("quote_id,status,items,freight_cents,discount_cents,delivery_estimate,created_at")
       .eq("workspace_id", workspace.id).eq("id", versionId).maybeSingle(),
     supabase.from("quote_version_costs").select("*").eq("workspace_id", workspace.id).eq("quote_version_id", versionId).maybeSingle(),
   ]);
@@ -172,7 +172,7 @@ export async function approveMargin(form: FormData) {
   const items = publicItems(v!.items);
   let minMarginBps = 0;
   try {
-    minMarginBps = await marginFloor(supabase, workspace.id, items, workspace.commercial_rules.min_margin_bps, costs!.min_margin_bps);
+    minMarginBps = await marginFloor(supabase, workspace.id, items, workspace.commercial_rules.min_margin_bps, costs!.min_margin_bps, v!.quote_id);
   } catch (e) {
     fail(back, (e as Error).message);
   }
@@ -211,7 +211,7 @@ export async function publishVersion(form: FormData) {
   // A exigência de margem é recalculada dos custos gravados, não lida da tela.
   let minMarginBps = 0;
   try {
-    minMarginBps = await marginFloor(supabase, workspace.id, items, workspace.commercial_rules.min_margin_bps, costs!.min_margin_bps);
+    minMarginBps = await marginFloor(supabase, workspace.id, items, workspace.commercial_rules.min_margin_bps, costs!.min_margin_bps, quoteId);
   } catch (e) {
     fail(back, (e as Error).message);
   }
