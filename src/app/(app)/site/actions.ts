@@ -39,11 +39,13 @@ export async function saveBrand(form: FormData) {
 
 export async function createPage(form: FormData) {
   const { supabase, workspace } = await requireContext(EDITORS);
-  const template = PAGE_TEMPLATES[text(form, "template") as keyof typeof PAGE_TEMPLATES] ?? PAGE_TEMPLATES.vazia;
+  const key = text(form, "template");
+  const known = Object.hasOwn(PAGE_TEMPLATES, key);
+  const template = known ? PAGE_TEMPLATES[key as keyof typeof PAGE_TEMPLATES] : PAGE_TEMPLATES.vazia;
   const title = text(form, "title") || template.title;
   if (!toSlug(title)) fail("/site", "Informe o título da página.");
   const [row] = await must(supabase.from("landing_pages")
-    .insert({ workspace_id: workspace.id, title, body: template.body, slug: toSlug(title) }).select("id"), "/site");
+    .insert({ workspace_id: workspace.id, title, body: template.body, slug: toSlug(title), intent: known && key !== "vazia" ? key : null }).select("id"), "/site");
   redirect(`/site/paginas/${row.id}`);
 }
 

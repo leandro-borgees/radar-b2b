@@ -5,6 +5,7 @@ import { appUrl } from "@/lib/env";
 import { likeTerm, PAGE_SIZE, pageOf } from "@/modules/sales/db";
 import { txtName, txtValue } from "@/modules/site/hosts";
 import { addDomain, createPage, removeDomain, saveBrand, setEmbed, verifyDomain } from "./actions";
+import { PAGE_TEMPLATES } from "@/modules/site/templates";
 
 export default async function Sites({ searchParams }: { searchParams: Promise<{ q?: string; estado?: string; p?: string; ok?: string; erro?: string }> }) {
   const { supabase, workspace, role } = await requireContext(["owner", "commercial_manager", "media"]);
@@ -29,8 +30,8 @@ export default async function Sites({ searchParams }: { searchParams: Promise<{ 
         <Card title="Nova página de campanha">
           <form action={createPage} className="flex flex-wrap gap-2">
             <select className={`${inputCls} max-w-xs`} name="template" aria-label="Modelo">
-              <option value="garrafas">Modelo: garrafas</option><option value="ecobags">Modelo: ecobags</option>
-              <option value="kits">Modelo: kits</option><option value="vazia">Página vazia</option>
+              {Object.keys(PAGE_TEMPLATES).filter((k) => k !== "vazia").map((k) => <option key={k} value={k}>Modelo: {k}</option>)}
+              <option value="vazia">Página vazia</option>
             </select>
             <input className={`${inputCls} max-w-md`} name="title" placeholder="Título (opcional com modelo)" aria-label="Título" />
             <button className={buttonCls}>Criar rascunho</button>
