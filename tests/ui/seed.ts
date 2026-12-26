@@ -166,6 +166,7 @@ export async function seed(pg: PGlite) {
   const landing = (await pg.query<{ id: string }>("select id from landing_pages limit 1")).rows[0].id;
   const landingVersion = await add("landing_page_versions", { page_id: landing, number: 1, content: { title: `${F} Página de campanha`, body: "Texto fictício.", category_id: category.id } });
   await add("landing_page_versions", { page_id: landing, number: 2, content: { title: `${F} Página de campanha, segunda versão`, body: "Outro texto fictício.", category_id: category.id } });
+  await add("landing_approvals", { page_id: landing, version_id: landingVersion.id });
   await pg.query("update landing_pages set published_version_id = $1 where id = $2", [landingVersion.id, landing]);
   const plan = await add("seasonal_plans", { event_name: `${F} Dia do cliente`, edition: 2027, target_date: "2027-09-15", windows: {} });
   await add("seasonal_steps", { plan_id: plan.id, key: "arte", title: `${F} aprovar arte`, position: 1, due_on: day(20) });
