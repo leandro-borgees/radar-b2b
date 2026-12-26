@@ -1,6 +1,6 @@
 # Operação, publicação e rollback
 
-Estado em 25/12/2026. **No Supabase estão aplicadas a 0011 (`agents`) e a 0012 (`intelligence`), desde 25/12/2026. Faltam da 0013 à 0019, paradas a pedido do responsável. O branch `main` não foi alterado.** As duas aplicadas só acrescentam estruturas e não mudam o funcionamento do que está no ar. Não as reaplique. Falta conferir se o esquema real confere com os arquivos. Este documento é o roteiro para quando houver autorização. Cada passo que muda produção depende de autorização explícita do responsável; a lista está em `HOMOLOGACAO.md`, seção 5.
+Estado em 25/12/2026. **As migrações 0011 a 0019 foram aplicadas no Supabase de produção. O branch `main` não foi alterado: o que está no ar é o código anterior.** O esquema real foi comparado com um banco local montado pelos mesmos arquivos: colunas, restrições, índices, políticas e gatilhos iguais; só a função `private.bind_art_version` (0007) difere num comentário. Não reaplique as migrações; os passos de aplicação abaixo ficam como registro.
 
 Documentos relacionados: `docs/operacao.md` (operação do dia a dia, anterior ao 2.0), `docs/publicacao-vercel.md` e `docs/publicacao-vps.md` (passos de hospedagem), `SEGURANCA.md` (travas e riscos).
 
