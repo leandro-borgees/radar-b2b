@@ -4,7 +4,7 @@ Base: branch `radar-3.0` em f873e6d, comparada com `main` (8e7bec6). O `src` est
 
 **Como ler.** S = sim, P = parcial, N = não. **Código** implementado; **Integrado** ligado ao fluxo na branch; **Teste local** existe teste (PGlite e provedores simulados) que cobre o item. A verificação foi por localização de código e testes: **a suíte não foi rodada de novo** aqui e não é auditoria linha a linha. **Staging** e **Real** são N em tudo. Responsável: C código, D dono, P provedor. Evidência: código em `src/modules/<nome>.ts` (salvo caminho completo); `t:` = `tests/<nome>.test.ts` (nomes com `ui/` são arquivos em `tests/ui/`).
 
-**Produção:** a `0025` está aplicada. As `0026`–`0040` não constam como aplicadas (segundo os registros do projeto, não conferido aqui) e a `radar-3.0` não foi publicada: "Integrado S" não quer dizer em uso.
+**Produção:** as `0025`–`0040` foram aplicadas e a `radar-3.0` publicada em 26/12/2026, depois desta reconciliação; as colunas abaixo não foram recontadas (ver [continuação](CONTINUACAO.md)).
 
 ## Contagem (69 linhas, calculada por script)
 | Coluna | S | P | N |

@@ -41,3 +41,14 @@ abaixo do piso, e rascunhos aprovados por ele precisam de nova aprovação.
 - Gmail sem corpo/anexos; Agenda só leitura; publicação em rede social e avaliações só manual; PDF de proposta.
 - Logs agregados e concorrência do worker (Q22-03).
 - Revisão cruzada parcial em: executor de Ads, etapas de processos, retenção, conectores e reuniões.
+
+## Branch `radar-3.1` (26/12/2026, não publicada)
+Cinco lacunas do prompt: piso de margem pelo id do produto (**migration 0041, não aplicada**; até lá o banco
+compara por nome); proposta pública com PDF (só texto), logo, fotos e "tirar dúvida"; pausa das campanhas no ar
+durante a parada de anúncios; aprovações em português com motivo na reprovação; memória da empresa visível no
+atendimento, na cotação e no briefing. Testes: 1251 ok, 2 pulados, 1 pendente; lint, typecheck e verificador de
+tela (Supabase falso) ok. Nada testado com provedor real.
+
+Para revisar: agentes automáticos não leem a memória (só pessoas veem); tirar produto de um orçamento pode manter
+o piso antigo, também no aceite de propostas já publicadas (o dono aprova a exceção); cada pausa cria autorização
+de 15 minutos; reprovar em `/processos` ainda não pede motivo; campanhas criadas direto na plataforma não entram.
