@@ -9,6 +9,7 @@ export default async function Page() {
     ["etapas", "Etapas do funil", "Nomes, ordem e tipos"],
     ["operacao", "Operação", "Marca e regras comerciais"],
     ["radar", "Radar e agentes", "Objetivos, perfil ideal, limites e pesos da pontuação"],
+    ["provedores", "Configuração guiada", "Situação de cada provedor, o que falta e teste sem envio"],
     ["conexoes", "Conexões", "Situação das integrações (somente leitura)"],
     ["saude", "Saúde do sistema", "Cron, fila em segundo plano e alertas"],
     ...(role === "owner" ? [
