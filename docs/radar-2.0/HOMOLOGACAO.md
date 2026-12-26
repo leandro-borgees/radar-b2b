@@ -2,7 +2,7 @@
 
 Estado em 25/12/2026.
 
-**Nenhuma fase está homologada.** Todas as 12 fases estão como "implementado" (com testes locais) ou "parcial". Dependências externas estão como "bloqueado externamente". O Radar 2.0 não está pronto para produção: falta aplicar as migrações 0011 a 0019, abrir as telas no navegador, exercitar os serviços reais e configurar a operação.
+**Nenhuma fase está homologada.** Todas as 12 fases estão como "implementado" (com testes locais) ou "parcial". Dependências externas estão como "bloqueado externamente". O Radar 2.0 não está pronto para produção: falta aplicar as migrações 0013 a 0019, abrir as telas no navegador, exercitar os serviços reais e configurar a operação.
 
 Estados usados: **implementado** (código e testes locais passam), **homologado** (validado em ambiente real com dados descartáveis e com a pessoa responsável aceitando), **parcial** (faltam partes do critério), **bloqueado externamente** (depende de credencial, aprovação, contrato ou dado que não existe no repositório).
 
@@ -20,7 +20,7 @@ O que **não** foi feito nesta verificação:
 - Nenhuma tela foi aberta no navegador. Roteiro 15 (uso em celular e computador) está como `it.todo`.
 - Não houve chamada a PostgREST, Auth ou Storage reais. A RLS foi testada em PGlite com as migrações do projeto.
 - Nenhuma integração externa foi exercitada (WhatsApp, Meta, Google, OpenAI, Anthropic, PNCP).
-- Nenhuma migração foi aplicada no Supabase. Nada foi enviado ao GitHub.
+- No Supabase só a 0011 e a 0012 foram aplicadas (25/12/2026); da 0013 à 0019 faltam. O branch `main` não foi alterado.
 - Os scripts `scripts/e2e*.ts` não foram executados (gravam no Supabase).
 
 ## 2. Matriz das 12 fases
@@ -208,7 +208,7 @@ Nenhuma destas ações foi feita. Cada uma exige autorização explícita da pes
 
 | # | Ação | Quem autoriza ou fornece | Estado atual | Risco se feita sem cuidado |
 |---|---|---|---|---|
-| 1 | Aplicar migrações 0011 a 0019 no Supabase de produção | Responsável | Não feito | Quebra entrada de lead, WhatsApp, ganho e perda, PNCP e telas de empresas |
+| 1 | Aplicar migrações 0013 a 0019 no Supabase de produção | Responsável | 0011 e 0012 feitas | Quebra entrada de lead, WhatsApp, ganho e perda, PNCP e telas de empresas |
 | 2 | Backup do Supabase e teste de restauração | Responsável | Não feito | Perda de dados em caso de erro |
 | 3 | Merge ou push para `main` | Responsável | Não feito | Push em `main` publica em produção |
 | 4 | Configurar variáveis na Vercel ou na VPS (`CRON_SECRET`, `APP_ENCRYPTION_KEY`, `NEXT_PUBLIC_APP_URL`) | Responsável | Não feito | Tokens cifrados perdidos se a chave mudar |

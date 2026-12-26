@@ -1,6 +1,6 @@
 # Operação, publicação e rollback
 
-Estado em 25/12/2026. **Nada do Radar 2.0 foi aplicado no Supabase (migrações 0011 a 0019) nem enviado ao GitHub.** Este documento é o roteiro para quando houver autorização. Cada passo que muda produção depende de autorização explícita do responsável; a lista está em `HOMOLOGACAO.md`, seção 5.
+Estado em 25/12/2026. **No Supabase estão aplicadas a 0011 (`agents`) e a 0012 (`intelligence`), desde 25/12/2026. Faltam da 0013 à 0019, paradas a pedido do responsável. O branch `main` não foi alterado.** As duas aplicadas só acrescentam estruturas e não mudam o funcionamento do que está no ar. Não as reaplique. Falta conferir se o esquema real confere com os arquivos. Este documento é o roteiro para quando houver autorização. Cada passo que muda produção depende de autorização explícita do responsável; a lista está em `HOMOLOGACAO.md`, seção 5.
 
 Documentos relacionados: `docs/operacao.md` (operação do dia a dia, anterior ao 2.0), `docs/publicacao-vercel.md` e `docs/publicacao-vps.md` (passos de hospedagem), `SEGURANCA.md` (travas e riscos).
 

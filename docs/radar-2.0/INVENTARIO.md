@@ -64,7 +64,7 @@ Desde `f43b610`, nenhum arquivo de `src/app` ou `src/modules` foi removido (`git
 |---|---|---|
 | 0001 a 0007 | Núcleo, CRM, vendas, canais, endurecimento, revisão de segurança, arte | Sim, segundo o README (20/12/2026) |
 | 0008 a 0010 | Carteira protegida desligada, texto de abordagem, sinais | Não confirmado |
-| 0011 a 0015 | Agentes, inteligência, comercial, estúdio e marketing, crescimento | **Não** |
+| 0011 a 0015 | Agentes, inteligência, comercial, estúdio e marketing, crescimento | **Só 0011 e 0012** |
 | 0016 a 0019 | Índice de cadência, piso de margem, índices do estúdio, guardas de autoria | **Não** |
 
 ## Fases 1 a 12
