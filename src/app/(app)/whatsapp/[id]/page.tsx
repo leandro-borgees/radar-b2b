@@ -3,6 +3,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Badge, Card, Empty, Field, Flash, PageHeader, buttonCls, ghostCls, inputCls } from "@/components/ui";
 import { requireContext } from "@/lib/auth";
+import { uuid } from "@/modules/crm/schemas";
 import { flag } from "@/lib/env";
 import { date } from "@/lib/format";
 import { COMMERCIAL, ROLE_LABEL, type Role } from "@/lib/roles";
@@ -29,6 +30,7 @@ export default async function Page({ params, searchParams }: { params: Promise<{
   const [{ id }, sp] = await Promise.all([params, searchParams]);
   const { supabase, workspace } = await requireContext(COMMERCIAL);
   const ws = workspace.id;
+  if (!uuid.safeParse(id).success) notFound();
   const conv = must(await supabase.from("conversations")
     .select("id, phone, status, assignee_id, contact_id, opportunity_id, last_inbound_at, referral")
     .eq("workspace_id", ws).eq("id", id).maybeSingle());

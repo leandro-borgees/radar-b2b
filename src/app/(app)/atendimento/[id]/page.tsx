@@ -2,6 +2,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Badge, Card, Empty, Field, Flash, PageHeader, buttonCls, ghostCls, inputCls } from "@/components/ui";
 import { requireContext } from "@/lib/auth";
+import { uuid } from "@/modules/crm/schemas";
 import { brl, date } from "@/lib/format";
 import { COMMERCIAL } from "@/lib/roles";
 import { FIELDS, fieldLabel } from "@/modules/attendance/rules";
@@ -16,6 +17,7 @@ export default async function Page({ params, searchParams }: {
 }) {
   const [{ id }, sp] = await Promise.all([params, searchParams]);
   const { supabase, workspace } = await requireContext(COMMERCIAL);
+  if (!uuid.safeParse(id).success) notFound();
   const lead = await loadLead(supabase, workspace.id, id);
   if (!lead) notFound();
   const saved = await loadSaved(supabase, workspace.id, id);

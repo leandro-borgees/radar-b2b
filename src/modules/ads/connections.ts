@@ -20,6 +20,8 @@ export async function saveSecret(admin: SupabaseClient, connectionId: string, se
 }
 
 export async function getConnection(admin: SupabaseClient, workspaceId: string, id: string): Promise<Connection | null> {
+  // O id vem da URL: algo que não é UUID é "não encontrada", não erro do banco.
+  if (!/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(id)) return null;
   const { data, error } = await admin.from("connections").select("*").eq("workspace_id", workspaceId).eq("id", id)
     .in("provider", ["google_ads", "instagram_ads"]).maybeSingle();
   if (error) throw new Error(error.message);

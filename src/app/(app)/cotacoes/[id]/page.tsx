@@ -59,14 +59,14 @@ export default async function Quote({ params, searchParams }: { params: Promise<
         <Badge tone={current.status === "approved" ? "good" : "neutral"}>Versão {current.version}</Badge>
       </PageHeader>
       <Flash params={await searchParams} />
-      <div className="grid gap-4">
+      <div className="grid grid-cols-1 gap-4">
         <Card title={draft ? "Rascunho" : "Versão vigente"}>
           {/* key recarrega os valores padrão quando muda a versão */}
           <form key={current.id} action={saveDraft} className="space-y-4">
             {hidden}<input type="hidden" name="rows" value={rows} />
-            <fieldset disabled={!draft} className="space-y-4">
+            <fieldset disabled={!draft} className="min-w-0 space-y-4">
               {Array.from({ length: rows }, (_, i) => (
-                <div key={i} className="grid gap-2 border-b border-stone-100 pb-2 sm:grid-cols-6">
+                <div key={i} className="grid grid-cols-1 gap-2 border-b border-stone-100 pb-2 sm:grid-cols-6">
                   <input className={`${inputCls} sm:col-span-2`} name={`item_desc_${i}`} defaultValue={items[i]?.description} placeholder="Item" aria-label={`Item ${i + 1}`} />
                   <input className={inputCls} name={`item_variant_${i}`} defaultValue={items[i]?.variant} placeholder="Variante" aria-label="Variante" />
                   <input className={inputCls} name={`item_engraving_${i}`} defaultValue={items[i]?.engraving} placeholder="Gravação" aria-label="Gravação" />
@@ -74,7 +74,7 @@ export default async function Quote({ params, searchParams }: { params: Promise<
                   <input className={inputCls} name={`item_price_${i}`} defaultValue={reais(items[i]?.unit_price_cents)} inputMode="decimal" placeholder="Preço unit." aria-label="Preço unitário" />
                 </div>
               ))}
-              <div className="grid gap-3 sm:grid-cols-4">
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-4">
                 <Field label="Frete cobrado"><input className={inputCls} name="freight" defaultValue={reais(current.freight_cents)} inputMode="decimal" /></Field>
                 <Field label="Desconto"><input className={inputCls} name="discount" defaultValue={reais(current.discount_cents)} inputMode="decimal" /></Field>
                 <Field label="Validade"><input className={inputCls} type="date" name="valid_until" defaultValue={current.valid_until} required /></Field>
@@ -82,7 +82,7 @@ export default async function Quote({ params, searchParams }: { params: Promise<
               </div>
               <Field label="Escopo e condições (o cliente vê)"><textarea className={inputCls} name="scope" rows={3} defaultValue={current.scope ?? ""} /></Field>
               <p className="text-sm font-medium">Custos totais (internos, o cliente não vê)</p>
-              <div className="grid gap-3 sm:grid-cols-5">
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-5">
                 {COST_FIELDS.map(([k, label]) => <Field key={k} label={label}><input className={inputCls} name={k} defaultValue={reais(costs?.[k])} inputMode="decimal" /></Field>)}
               </div>
             </fieldset>

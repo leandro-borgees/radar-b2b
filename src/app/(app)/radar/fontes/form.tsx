@@ -13,7 +13,7 @@ API: {"records":"events","itemsPath":"data","fields":{"name":"titulo","startsOn"
 export function SourceForm({ source = {} }: { source?: Source }) {
   const { next_step, ...config } = (source.config ?? {}) as { next_step?: string };
   return (
-    <form action={saveSource} className="grid gap-3 sm:grid-cols-2">
+    <form action={saveSource} className="grid grid-cols-1 gap-3 sm:grid-cols-2">
       {source.id && <input type="hidden" name="id" value={source.id} />}
       <Field label="Nome"><input className={inputCls} name="name" defaultValue={source.name} required /></Field>
       <Field label="Tipo">
@@ -31,7 +31,7 @@ export function SourceForm({ source = {} }: { source?: Source }) {
         <Field label="Configuração (JSON)">
           <textarea className={inputCls + " font-mono"} rows={5} name="config" defaultValue={JSON.stringify(config, null, 2)} />
         </Field>
-        <pre className="mt-1 whitespace-pre-wrap text-xs text-stone-600">{EXAMPLE}</pre>
+        <pre className="mt-1 whitespace-pre-wrap break-all text-xs text-stone-600">{EXAMPLE}</pre>
       </div>
       <label className="flex gap-2 text-sm sm:col-span-2">
         <input type="checkbox" name="collection_allowed" defaultChecked={source.collection_allowed} />
