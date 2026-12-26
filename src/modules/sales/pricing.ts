@@ -17,7 +17,51 @@ export function priceQuote(input: { items: Item[]; freightCents: number; discoun
   if (total < 0) throw new Error("O desconto é maior que o valor da proposta.");
   const cost = COST_FIELDS.reduce((s, [k]) => s + input.costs[k], 0);
   const marginBps = total > 0 ? Math.max(-1_000_000, Math.floor(((total - cost) * 10000) / total)) : 0;
-  return { subtotal, total, cost, marginBps, needsApproval: total === 0 || marginBps < input.minMarginBps };
+  // Contribuição = preço menos custo variável. Margem é sobre o preço; markup é sobre o custo. Nada aqui é lucro líquido.
+  const contribution = total - cost;
+  const markupBps = cost > 0 ? Math.floor((contribution * 10000) / cost) : null;
+  return { subtotal, total, cost, marginBps, contribution, markupBps, needsApproval: total === 0 || marginBps < input.minMarginBps };
+}
+
+/** Tributos, taxas e comissão sobre o total, arredondados para cima (nunca a favor da margem). */
+export const feeCents = (total: number, bps = 0) => Math.ceil((total * bps) / 10000);
+
+/** Soma a taxa em "outros diretos": é assim que painel, relatórios e banco a enxergam. */
+export function withFee(costs: Costs, total: number, bps = 0) {
+  const fee = feeCents(total, bps);
+  return { costs: { ...costs, other_direct_cents: costs.other_direct_cents + fee }, fee };
+}
+
+/**
+ * Maior desconto que ainda respeita o piso. `costCents` não inclui a taxa.
+ * Nulo quando nem sem desconto o piso é atendido.
+ */
+export function maxDiscountCents(o: { subtotal: number; freightCents: number; costCents: number; feeBps?: number; minMarginBps: number }) {
+  const gross = o.subtotal + o.freightCents;
+  const rate = 10000 - o.minMarginBps - (o.feeBps ?? 0);
+  const ok = (t: number) => t > 0 && (t - o.costCents - feeCents(t, o.feeBps)) * 10000 >= o.minMarginBps * t;
+  if (rate < 0 || (rate === 0 && o.costCents > 0)) return null;
+  let total = rate === 0 ? 1 : Math.max(1, Math.ceil((o.costCents * 10000) / rate));
+  while (total <= gross && !ok(total)) total++;
+  return total > gross ? null : gross - total;
+}
+
+/** Campo vazio é custo desconhecido (pendência); "0" é zero informado. */
+export function parseCosts(get: (name: string) => string) {
+  const pending: (keyof Costs)[] = [];
+  const costs = Object.fromEntries(COST_FIELDS.map(([k, label]) => {
+    if (!get(k).trim()) pending.push(k);
+    return [k, money(get(k), label)];
+  })) as Costs;
+  return { costs, pending };
+}
+
+/** O que a pessoa viu na tela ao aprovar; mudou qualquer número, a aprovação não vale. */
+export function fingerprint(
+  v: { items: unknown; freight_cents: unknown; discount_cents: unknown }, costs: Partial<Record<keyof Costs, unknown>> | null,
+) {
+  return JSON.stringify([publicItems(v.items), Number(v.freight_cents), Number(v.discount_cents),
+    costs ? COST_FIELDS.map(([k]) => Number(costs[k])) : null]);
 }
 
 export function money(input: string, label: string): number {

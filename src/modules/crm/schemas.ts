@@ -67,6 +67,7 @@ export const inviteSchema = z.object({
 const days = z.coerce.number().int().min(0).max(365);
 export const rulesSchema = z.object({
   min_margin_percent: z.coerce.number().min(0).max(99),
+  fee_percent: z.coerce.number().min(0).max(99).default(0),
   quote_days: days, art_days: days, supply_days: days, personalization_days: days, shipping_days: days, buffer_days: days,
 });
 export const brandSchema = z.object({

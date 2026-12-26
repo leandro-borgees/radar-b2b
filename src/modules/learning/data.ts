@@ -2,8 +2,8 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { CONTACT_CHANNELS, messageFact, outreachFact } from "@/modules/marketing/contact-channels";
 import { fetchAll } from "@/modules/reports/fetch";
-import { channelOf, localDay, stillWon } from "@/modules/reports/metrics";
-import { loadExclusions } from "@/modules/reports/sales";
+import { channelOf, isOrder, localDay, stillWon } from "@/modules/reports/metrics";
+import { loadExclusions, loadSales } from "@/modules/reports/sales";
 import { CRITERIA } from "@/modules/scoring/score";
 import type { Fact } from "./stats";
 
@@ -79,9 +79,13 @@ export async function loadFacts(db: SupabaseClient, ws: string, o: { from: strin
     if (id && t.status === "done" && by(t.finished_at) && aiRuns.has(t.id)) (taskByOpp.get(id) ?? taskByOpp.set(id, []).get(id)!).push(t);
   }
 
+  // Mesma regra de pedido do painel e da meta: sem reabertos, perdidos ou cancelados.
+  const kept = (x: Row) => ({ ...x, stage_kind: stageKinds.get(x.stage_id) }) as unknown as Parameters<typeof isOrder>[0];
+  const sales = await loadSales(db, ws, opps.filter((x) => stillWon(kept(x))).map((x) => String(x.id)));
+
   return opps.map((x): Fact => {
     const id = String(x.id), company = companies.get(x.company_id);
-    const won = by(x.won_at) && stillWon({ ...x, stage_kind: stageKinds.get(x.stage_id) });
+    const won = by(x.won_at) && isOrder(kept(x), sales);
     const lostAt = stages.filter((a) => a.opportunity_id === id).map((a) => String(a.occurred_at)).sort().pop();
     const lost = !won && !!x.loss_reason && (!lostAt || by(lostAt));
     const published = versionsByOpp.get(id) ?? [];

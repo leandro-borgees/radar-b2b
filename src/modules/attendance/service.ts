@@ -1,5 +1,6 @@
 /** Leitura e gravação do atendimento. Sem select embutido (testável) e sempre filtrado por workspace. */
 import { promptGuidance } from "@/modules/learning/texts";
+import { writeCosts } from "@/modules/sales/quoting";
 import { createHash } from "node:crypto";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { today } from "@/lib/format";
@@ -353,9 +354,10 @@ export async function createQuoteDraft(db: SupabaseClient, ws: string, o: {
   if (version.error?.code === "23505") return { quoteId: derived, created: false };
   if (version.error) throw new Error(version.error.message);
   if (option) {
-    must(await db.from("quote_version_costs").insert({
+    must(await writeCosts(db, {
       quote_version_id: version.data.id, workspace_id: ws, ...option.costs, margin_bps: option.marginBps,
       min_margin_bps: option.minMarginBps, needed_by: fields.needed_by?.value ?? null, lead_days: option.leadDays,
+      pending_costs: option.pending, fee_cents: option.feeCents, floor_bps: option.minMarginBps,
     }));
   }
   return { quoteId: derived, created: true };

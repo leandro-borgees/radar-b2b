@@ -71,7 +71,7 @@ export async function autoSendProposal(db: SupabaseClient, ws: string, versionId
   if (!quote.billed_by?.trim() || !v.delivery_estimate || !items.length
     || items.some((i) => !i.description || i.quantity <= 0 || i.unit_price_cents <= 0)) return no("Dados da proposta incompletos.");
   const costs = must(await db.from("quote_version_costs").select("*").eq("workspace_id", ws).eq("quote_version_id", v.id).maybeSingle()) as
-    (Costs & { min_margin_bps?: number | null; needed_by?: unknown; lead_days?: number | null }) | null;
+    (Costs & { min_margin_bps?: number | null; needed_by?: unknown; lead_days?: number | null; pending_costs?: string[] | null }) | null;
   if (!costs) return no("Versão sem custos.");
   const floor = await marginFloor(db, ws, items, space.commercial_rules.min_margin_bps, costs.min_margin_bps);
   if (!(floor > 0)) return no("Margem mínima não configurada.");
@@ -83,7 +83,7 @@ export async function autoSendProposal(db: SupabaseClient, ws: string, versionId
   if (priced.total !== Number(v.total_cents)) return no("Total gravado não confere com os itens.");
   const reasons = approvalReasons({
     priced, minMarginBps: floor, deliveryEstimate: day(v.delivery_estimate), neededBy: costs.needed_by ? day(costs.needed_by) : null,
-    leadDays: costs.lead_days, today: today(space.timezone, new Date(v.created_at)),
+    leadDays: costs.lead_days, today: today(space.timezone, new Date(v.created_at)), pending: costs.pending_costs,
   });
   if (reasons.length && !v.margin_approved_by) return no(`Falta aprovação da gestão: ${reasons.join("; ")}.`);
 

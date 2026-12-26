@@ -1,6 +1,6 @@
 /** Briefing -> opções. Tudo calculado no servidor a partir do catálogo; nenhum preço é criado por markup. */
 import { kitItems, kitViability, tiersOf, viability, type CatalogProduct, type Rules, type Tier } from "@/modules/kits/rules";
-import { addDays, priceQuote, type Costs, type Item } from "./pricing";
+import { addDays, COST_FIELDS, priceQuote, withFee, type Costs, type Item } from "./pricing";
 
 /** Valores da proposta informados pelo operador; null = não informado. */
 export type Extras = {
@@ -16,9 +16,12 @@ export const floorBps = (...values: (number | null | undefined)[]) => Math.max(0
 /** Motivos que exigem a gestão. Vazio = pode publicar. */
 export function approvalReasons(o: {
   priced: { total: number; marginBps: number }; minMarginBps: number; deliveryEstimate: string | null;
-  neededBy?: string | null; leadDays?: number | null; today: string;
+  neededBy?: string | null; leadDays?: number | null; today: string; pending?: string[] | null;
 }): string[] {
   const reasons: string[] = [];
+  if (o.pending?.length) {
+    reasons.push(`custo não informado: ${o.pending.map((k) => COST_FIELDS.find(([f]) => f === k)?.[1] ?? k).join(", ")}`);
+  }
   if (o.priced.total === 0 || o.priced.marginBps < o.minMarginBps) reasons.push("margem abaixo do mínimo");
   if (o.neededBy && (!o.deliveryEstimate || o.deliveryEstimate > o.neededBy)) reasons.push("entrega depois da data pedida");
   if (o.leadDays != null && o.deliveryEstimate && o.deliveryEstimate < addDays(o.today, o.leadDays)) reasons.push("entrega antes do prazo de produção");
@@ -28,7 +31,7 @@ export function approvalReasons(o: {
 export type Option = {
   key: string; label: string; title: string; kind: "product" | "kit"; refId: string; quantity: number;
   items: Item[]; costs: Costs; minMarginBps: number; leadDays: number; deliveryEstimate: string;
-  totalCents: number; costCents: number; marginBps: number; reasons: string[]; missingCosts: string[];
+  totalCents: number; costCents: number; marginBps: number; reasons: string[]; missingCosts: string[]; pending: (keyof Costs)[]; feeCents: number;
 };
 export type Excluded = { title: string; problems: string[] };
 
@@ -42,18 +45,22 @@ function assemble(base: Pick<Option, "key" | "label" | "title" | "kind" | "refId
     variant: l.product.variants.some((v) => v.name === variant) ? variant : "",
     engraving: l.product.engraving_types.includes(engraving) ? engraving : "",
   }));
-  const costs: Costs = {
+  const base_costs: Costs = {
     supply_cents: lines.reduce((s, l) => s + l.product.commercial!.cost_cents! * l.quantity, 0),
     engraving_cents: x.engravingCostCents ?? 0, other_direct_cents: 0,
     packaging_cents: x.packagingCostCents ?? 0, freight_cost_cents: x.freightCostCents ?? 0,
   };
   const minMarginBps = floorBps(b.rules.min_margin_bps, ...lines.map((l) => l.product.commercial?.min_margin_bps));
+  const gross = items.reduce((s, i) => s + i.quantity * i.unit_price_cents, 0) + x.freightCents - x.discountCents;
+  const { costs, fee } = withFee(base_costs, Math.max(0, gross), b.rules.fee_bps);
   const priced = priceQuote({ items, freightCents: x.freightCents, discountCents: x.discountCents, costs, minMarginBps });
+  const pending = ([["engraving_cents", x.engravingCostCents], ["packaging_cents", x.packagingCostCents], ["freight_cost_cents", x.freightCostCents]] as const)
+    .filter(([, v]) => v === null).map(([k]) => k);
   const deliveryEstimate = addDays(b.today, lead);
   const missingCosts = ([["gravação", x.engravingCostCents], ["embalagem", x.packagingCostCents], ["frete", x.freightCostCents]] as const)
     .filter(([, v]) => v === null).map(([k]) => k);
   return {
-    ...base, items, costs, minMarginBps, leadDays: lead, deliveryEstimate, missingCosts,
+    ...base, items, costs, minMarginBps, leadDays: lead, deliveryEstimate, missingCosts, pending, feeCents: fee,
     totalCents: priced.total, costCents: priced.cost, marginBps: priced.marginBps,
     reasons: approvalReasons({ priced, minMarginBps, deliveryEstimate, neededBy: b.neededBy, leadDays: lead, today: b.today }),
   };

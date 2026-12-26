@@ -8,7 +8,7 @@ import { COMMERCIAL } from "@/lib/roles";
 import { ENTRY_LABEL } from "@/modules/production/finance";
 import { artReleases } from "@/modules/sales/art";
 import { approvalReasons } from "@/modules/sales/briefing";
-import { COST_FIELDS, priceQuote, publicItems, type Costs } from "@/modules/sales/pricing";
+import { COST_FIELDS, fingerprint, maxDiscountCents, priceQuote, publicItems, type Costs } from "@/modules/sales/pricing";
 import { marginFloor } from "@/modules/sales/quoting";
 import { addEntry, approveMargin, createOrder, createProposalLink, newVersion, publishVersion, revokeLink, saveDraft } from "../actions";
 import { LinkButton } from "../link-button";
@@ -41,9 +41,20 @@ export default async function Quote({ params, searchParams }: { params: Promise<
   const items = publicItems(current.items);
   const rows = draft ? items.length + 3 : items.length;
   const floor = await marginFloor(supabase, workspace.id, items, workspace.commercial_rules.min_margin_bps, costs?.min_margin_bps);
+  const priced = costs ? priceQuote({ items, freightCents: current.freight_cents, discountCents: current.discount_cents, costs: costs as Costs, minMarginBps: floor }) : null;
+  const pending: string[] = costs?.pending_costs ?? [];
+  // Outros diretos na tela é só a parte digitada; a taxa calculada é somada de novo ao salvar.
+  const fee = Number(costs?.fee_cents ?? 0);
+  const costValue = (k: keyof Costs) => !costs || pending.includes(k) ? ""
+    : ((Number(costs[k]) - (k === "other_direct_cents" ? fee : 0)) / 100).toFixed(2).replace(".", ",");
+  const maxDiscount = priced && !pending.length ? maxDiscountCents({
+    subtotal: priced.subtotal, freightCents: current.freight_cents, costCents: priced.cost - fee,
+    feeBps: workspace.commercial_rules.fee_bps, minMarginBps: floor,
+  }) : null;
+  const belowFloor = !!priced && (priced.total === 0 || priced.marginBps < floor || pending.length > 0);
   // Mesma conta feita ao publicar, para a gestão ver o que está aprovando.
-  const reasons = costs && current.status === "draft" ? approvalReasons({
-    priced: priceQuote({ items, freightCents: current.freight_cents, discountCents: current.discount_cents, costs: costs as Costs, minMarginBps: floor }),
+  const reasons = priced && current.status === "draft" ? approvalReasons({
+    priced, pending,
     minMarginBps: floor, deliveryEstimate: current.delivery_estimate, neededBy: costs.needed_by, leadDays: costs.lead_days,
     today: today(workspace.timezone, new Date(current.created_at)),
   }) : [];
@@ -83,20 +94,32 @@ export default async function Quote({ params, searchParams }: { params: Promise<
                 <Field label="Previsão de entrega"><input className={inputCls} type="date" name="delivery_estimate" defaultValue={current.delivery_estimate ?? ""} /></Field>
               </div>
               <Field label="Escopo e condições (o cliente vê)"><textarea className={inputCls} name="scope" rows={3} defaultValue={current.scope ?? ""} /></Field>
-              <p className="text-sm font-medium">Custos totais (internos, o cliente não vê)</p>
+              <p className="text-sm font-medium">Custos totais (internos, o cliente não vê). Vazio fica pendente; digite 0 quando não houver.</p>
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-5">
-                {COST_FIELDS.map(([k, label]) => <Field key={k} label={label}><input className={inputCls} name={k} defaultValue={reais(costs?.[k])} inputMode="decimal" /></Field>)}
+                {COST_FIELDS.map(([k, label]) => <Field key={k} label={label}><input className={inputCls} name={k} defaultValue={costValue(k)} inputMode="decimal" /></Field>)}
               </div>
             </fieldset>
             <p className="text-sm">Total: <strong>{brl(current.total_cents)}</strong>{costs && <> · Margem: {(costs.margin_bps / 100).toFixed(1)}% (mínimo {(floor / 100).toFixed(1)}%)</>}
               {current.needs_margin_approval && <> <Badge tone={current.margin_approved_by ? "good" : "warn"}>{current.margin_approved_by ? "Aprovada pela gestão" : "Exige aprovação da gestão"}</Badge></>}</p>
+            {priced && !pending.length && (
+              <p className="text-sm">Contribuição (preço menos custo variável): {brl(priced.contribution)}
+                {priced.markupBps !== null && <> · Markup sobre o custo: {(priced.markupBps / 100).toFixed(1)}%</>}
+                {fee > 0 && <> · Tributos e taxas no custo: {brl(fee)}</>}
+                {" · "}Desconto máximo sem exceção: {maxDiscount === null ? "nenhum" : brl(maxDiscount)}</p>
+            )}
             {!!reasons.length && <p className="text-sm text-amber-900">Motivo da exceção: {reasons.join("; ")}.</p>}
             {costs?.needed_by && <p className="text-sm">Data pedida no briefing: {date(costs.needed_by)}</p>}
             {draft && <button className={buttonCls}>Salvar rascunho</button>}
           </form>
           {draft && (
             <div className="mt-3 flex flex-wrap items-center gap-3 border-t border-stone-200 pt-3">
-              {manager && current.needs_margin_approval && !current.margin_approved_by && <form action={approveMargin}>{hidden}<button className={ghostCls}>Aprovar exceção (margem ou prazo)</button></form>}
+              {manager && current.needs_margin_approval && !current.margin_approved_by && (role === "owner" || !belowFloor) && (
+                <form action={approveMargin} className="flex flex-wrap gap-2">
+                  {hidden}<input type="hidden" name="fingerprint" value={fingerprint(current, costs)} />
+                  <input className={`${inputCls} max-w-xs`} name="justification" required minLength={10} maxLength={500} placeholder="Justificativa da exceção" aria-label="Justificativa da exceção" />
+                  <button className={ghostCls}>Aprovar exceção (margem ou prazo)</button>
+                </form>
+              )}
               <form action={publishVersion} className="flex flex-wrap items-center gap-3">
                 {hidden}
                 <label className="text-sm"><input type="checkbox" name="supply_confirmed" required /> Confirmei insumo, personalização e prazo</label>

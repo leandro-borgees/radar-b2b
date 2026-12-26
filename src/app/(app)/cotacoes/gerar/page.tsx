@@ -9,11 +9,21 @@ import { TIERS } from "@/modules/kits/rules";
 import {
   isOption, kitOption, quantityOptions, rangeOptions, type Briefing, type Excluded, type Kit, type Option,
 } from "@/modules/sales/briefing";
-import { money } from "@/modules/sales/pricing";
+import { maxDiscountCents, money } from "@/modules/sales/pricing";
 import { generateQuote } from "../actions";
 
 const FIELDS = ["product", "quantity", "needed_by", "occasion", "engraving", "variant", "freight", "discount", "engraving_cost", "packaging_cost", "freight_cost"] as const;
 type Params = Partial<Record<(typeof FIELDS)[number] | "kit" | "ok" | "erro", string>>;
+
+/** Só há desconto máximo quando todos os custos são conhecidos. */
+function maxLabel(o: Option, b: Briefing) {
+  if (o.pending.length) return "pendente de custos";
+  const max = maxDiscountCents({
+    subtotal: o.totalCents - b.extras.freightCents + b.extras.discountCents, freightCents: b.extras.freightCents,
+    costCents: o.costCents - o.feeCents, feeBps: b.rules.fee_bps, minMarginBps: o.minMarginBps,
+  });
+  return max === null ? "nenhum" : brl(max);
+}
 
 export default async function Generate({ searchParams }: { searchParams: Promise<Params> }) {
   const { supabase, workspace } = await requireContext(COMMERCIAL);
@@ -119,8 +129,9 @@ export default async function Generate({ searchParams }: { searchParams: Promise
                 ))}
               </ul>
               <p className="mt-2 text-sm">Total <strong>{brl(o.totalCents)}</strong> · custo interno {brl(o.costCents)} · margem {(o.marginBps / 100).toFixed(1)}% (mínimo {(o.minMarginBps / 100).toFixed(1)}%)</p>
+              <p className="text-sm">Contribuição {brl(o.totalCents - o.costCents)} · desconto máximo {maxLabel(o, briefing!)}</p>
               <p className="text-sm">Entrega estimada em {date(o.deliveryEstimate)} ({o.leadDays} dias)</p>
-              {!!o.missingCosts.length && <p className="text-sm text-amber-900">Margem parcial: custo de {o.missingCosts.join(", ")} não informado.</p>}
+              {!!o.missingCosts.length && <p className="text-sm text-amber-900">Margem parcial: custo de {o.missingCosts.join(", ")} não informado. Informe (0 se não houver) antes de publicar.</p>}
               {!!o.reasons.length && <p className="my-1 text-sm"><Badge tone="warn">Exige aprovação da gestão</Badge> {o.reasons.join("; ")}</p>}
               <form action={generateQuote} className="mt-2 flex flex-wrap gap-2">
                 <input type="hidden" name="query" value={query} />

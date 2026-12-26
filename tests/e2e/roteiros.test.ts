@@ -2,6 +2,7 @@
  * Roteiros E2E da seção 20 da especificação: serviços, ações, rotas e jobs reais (worker `tick`)
  * sobre PGlite com as migrações do projeto. IA, HTTP, DNS e Storage são simulados.
  */
+import { fingerprint } from "@/modules/sales/pricing";
 import type { PGlite } from "@electric-sql/pglite";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
@@ -159,6 +160,11 @@ const siteLead = (slug: string, extra: Record<string, string> = {}) => submitQuo
   quantity: "200", city: "São Paulo", description: "Preciso de garrafas para a convenção", ...extra,
 }, null);
 
+/** O que a tela de cotação mostra a quem aprova. */
+const shown = async (id: string) => fingerprint(
+  await one("select items, freight_cents, discount_cents from quote_versions where id=$1", [id]),
+  await one("select * from quote_version_costs where quote_version_id=$1", [id]));
+
 /** Cotação criada pelo atendimento, precificada, publicada e aceita pelo link público. */
 async function sellUntilAccepted(op: Op, opportunityId: string) {
   op.login();
@@ -169,13 +175,14 @@ async function sellUntilAccepted(op: Op, opportunityId: string) {
   const ids = { quote_id: quoteId, version_id: version.id };
   const saved = await redirected(saveDraft(form({
     ...ids, rows: "1", item_desc_0: "Garrafa térmica", item_qty_0: "200", item_price_0: "25,00", freight: "0", discount: "0",
-    supply_cents: "2000,00", valid_until: version.valid_until,
+    supply_cents: "2000,00", engraving_cents: "0", other_direct_cents: "0", packaging_cents: "0", freight_cost_cents: "0",
+    valid_until: version.valid_until,
   })));
   expect(saved).toContain("Rascunho salvo");
   const publish = () => redirected(publishVersion(form({ ...ids, supply_confirmed: "on" })));
   let out = await publish();
   if (out!.includes("aprovação")) {
-    await redirected(approveMargin(form(ids)));
+    await redirected(approveMargin(form({ ...ids, justification: "Exceção autorizada no roteiro de teste", fingerprint: await shown(version.id) })));
     out = await publish();
   }
   expect(out).toContain("Versão publicada");

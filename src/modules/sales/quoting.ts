@@ -30,17 +30,31 @@ export async function createOptionVersion(db: SupabaseClient, o: {
   const row = await db.from("quote_versions").insert({
     workspace_id: ws, quote_id: quoteId, version, items: o.option.items, freight_cents: o.freightCents,
     discount_cents: o.discountCents, total_cents: o.option.totalCents, delivery_estimate: o.option.deliveryEstimate,
-    valid_until: addDays(o.today, o.quoteDays), needs_margin_approval: o.option.reasons.length > 0,
+    valid_until: addDays(o.today, o.quoteDays), needs_margin_approval: o.option.reasons.length > 0 || o.option.pending.length > 0,
   }).select("id").single();
   if (row.error) return { error: row.error.message, quoteId };
   const versionId = row.data.id as string;
-  const costs = await db.from("quote_version_costs").insert({
+  const costs = await writeCosts(db, {
     quote_version_id: versionId, workspace_id: ws, ...o.option.costs, margin_bps: o.option.marginBps,
     min_margin_bps: o.option.minMarginBps, needed_by: o.neededBy, lead_days: o.option.leadDays,
+    pending_costs: o.option.pending, fee_cents: o.option.feeCents, floor_bps: o.option.minMarginBps,
   });
   // Sem custos o rascunho não publica; o erro fica visível para o operador salvar de novo.
   if (costs.error) return { error: `Rascunho criado sem os custos: ${costs.error.message}`, quoteId };
   return { quoteId, versionId };
+}
+
+/** Grava os custos; sem as colunas da migração 0031, grava como antes (menos quando há taxa a registrar). */
+export async function writeCosts(db: SupabaseClient, row: Record<string, unknown>, mode: "insert" | "upsert" = "insert") {
+  const first = await db.from("quote_version_costs")[mode](row);
+  if (!first.error || !["42703", "PGRST204"].includes(first.error.code ?? "")) return first;
+  const rest = { ...row };
+  const fee_cents = rest.fee_cents;
+  for (const key of ["pending_costs", "fee_cents", "floor_bps"]) delete rest[key];
+  if (Number(fee_cents) > 0) {
+    return { ...first, error: { ...first.error, message: "Aplique a migração 0031 antes de usar tributos e taxas." } };
+  }
+  return db.from("quote_version_costs")[mode](rest);
 }
 
 /** Maior mínimo entre a operação, o gravado na geração e os produtos citados pelo nome nos itens. */

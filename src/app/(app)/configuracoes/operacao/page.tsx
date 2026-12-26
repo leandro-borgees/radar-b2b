@@ -26,6 +26,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ o
           </div></Card>
           <Card title="Regras comerciais"><div className="grid gap-3">
             <Field label="Margem mínima (%)"><input className={inputCls} type="number" step="0.01" min={0} max={99} name="min_margin_percent" defaultValue={(rules.min_margin_bps ?? 0) / 100} required /></Field>
+            <Field label="Tributos, taxas e comissão (% sobre o total)"><input className={inputCls} type="number" step="0.01" min={0} max={99} name="fee_percent" defaultValue={(rules.fee_bps ?? 0) / 100} /></Field>
             {RULES.map(([name, label]) => <Field key={name} label={label}><input className={inputCls} type="number" min={0} max={365} name={name} defaultValue={rules[name] ?? 0} required /></Field>)}
           </div></Card>
           {role === "owner" && <button className={buttonCls + " lg:col-span-2"}>Salvar</button>}
