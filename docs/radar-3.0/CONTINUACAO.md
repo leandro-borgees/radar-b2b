@@ -5,6 +5,8 @@ Regras do dono: no máximo 2 subagentes por vez, Sonnet ou Haiku, sem Opus, cuid
 
 As 18 melhorias têm núcleo implementado e testado **só localmente** (N1). Não são a especificação completa e
 nada foi homologado com provedor real nem em staging. Detalhe por item em `MATRIZ_FUNCIONAL.md`.
+O verificador de tela (`bash tests/ui/ci.sh`, Supabase falso) abre as telas da 3.0 e passou; o envio dos
+formulários novos ainda não é exercitado.
 
 ## Antes de publicar
 1. Backup restaurado e staging (o prompt exige; nenhum existe).
