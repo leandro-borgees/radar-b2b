@@ -86,11 +86,11 @@ export default async function Page({ params, searchParams }: {
                   {f.speaker ? ` · ${f.speaker}` : ""}: “{f.quote}” {f.uncertain && <Badge tone="warn">conferir: trecho incerto</Badge>}
                   {f.applied && <Badge tone="good">aplicado</Badge>}</p>
                 <div className="flex flex-wrap items-center gap-2">
-                  <label className="flex gap-1"><input type="checkbox" name={`ok_${f.id}`} defaultChecked={f.status === "approved"} />Aprovar</label>
+                  <label className="flex items-center gap-1"><input type="checkbox" className="size-6" name={`ok_${f.id}`} defaultChecked={f.status === "approved"} />Aprovar</label>
                   <select className={inputCls} name={`kind_${f.id}`} defaultValue={f.kind} aria-label="Tipo">
                     {Object.entries(FACT_KINDS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select>
                   <input className={`${inputCls} min-w-60 flex-1`} name={`text_${f.id}`} defaultValue={f.text} aria-label="Fato" maxLength={300} />
-                  <label className="flex gap-1"><input type="checkbox" name={`task_${f.id}`} />Criar tarefa</label>
+                  <label className="flex items-center gap-1"><input type="checkbox" className="size-6" name={`task_${f.id}`} />Criar tarefa</label>
                 </div>
               </fieldset>
             ))}

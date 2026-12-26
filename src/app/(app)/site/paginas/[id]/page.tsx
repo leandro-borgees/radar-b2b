@@ -43,7 +43,7 @@ export default async function EditPage({ params, searchParams }: {
         <Link className={ghostCls} href="/site">Voltar</Link>
       </PageHeader>
       <Flash params={sp} />
-      <div className="grid gap-4">
+      <div className="grid grid-cols-1 gap-4">
         <Card title={versions ? "Rascunho" : "Conteúdo"}>
           {versions && <p className="mb-3 text-sm text-stone-600">Salvar cria uma versão. O que está no ar só muda quando você publicar.</p>}
           <form action={savePage} className="grid max-w-2xl gap-3">

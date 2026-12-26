@@ -135,6 +135,8 @@ async function main() {
       "/resultados/experimentos", "/resultados/simulador", "/sinais", "/sinais/fontes", "/site", "/site/paginas/{page}", "/vendas", "/whatsapp",
       "/whatsapp/automacoes", "/whatsapp/conexao", "/whatsapp/modelos", "/whatsapp/{conv}",
       "/s/ficticia-cheia", "/s/ficticia-cheia/cotar", "/s/ficticia-cheia/produto/caneca", "/s/ficticia-cheia/categoria/canecas", "/s/ficticia-cheia/campanha/feira",
+      "/anuncios/funil", "/calendario/campanhas", "/carteira/feedback", "/carteira/feedback/{feedback}", "/configuracoes/conexoes/google", "/configuracoes/qualidade", "/empresas/{company}/memoria", "/estudio/calendario", "/estudio/marca", "/kits/configurar", "/marketing/materiais", "/processos", "/processos/{process}", "/reunioes", "/reunioes/{meeting}", "/skills", "/skills/{skill}", "/site/paginas/{page}/previa?versao={version}", "/s/ficticia-cheia/material/checklist",
+      "/resultados/estrategia/textos", "/concorrencia/coleta", "/marketing/contato", "/atendimento/webchat",
       "/sinais/pesquisas", "/configuracoes/email", "/configuracoes/saude", "/configuracoes/privacidade", "/configuracoes/privacidade/{contact}",
       "/resultados/tempo",
       "/p/{token}", "/arte/{arttoken}", "/convite/{invite}", "/sem-acesso", "/login", "/senha", "/senha/nova",
@@ -145,7 +147,7 @@ async function main() {
 
     const seen = new Set<string>();
     // Devolvem arquivo (não são tela): conferidas à parte, no fim.
-    const download = /\/(export|exportar|modelo|arquivo|mockup|anexos|media)(\/|\?|$)/;
+    const download = /\/(export|exportar|modelo|arquivo|mockup|anexos|media)(\/|\?|$)|\/marketing\/materiais\/[0-9a-f-]{36}|\/api\//;
     const found = new Set<string>();
     let opened = 0;
     async function visit(label: string, url: string, phase: string, mobile: boolean) {
@@ -226,7 +228,8 @@ async function main() {
     const cookie = `sb-127-auth-token=base64-${Buffer.from(JSON.stringify(session())).toString("base64url")}; ws=${full}`;
     for (const path of [`/artes/arquivo/${i.art}`, `/artes/mockup/${i.mockup}`, "/empresas/exportar", `/estudio/${i.asset}/exportar`,
       `/funil/${i.opp}/anexos/${i.anexo}`, "/relatorios/export", "/resultados/export", "/configuracoes/carteira/modelo", "/whatsapp/media/00000000-0000-4000-8000-000000000000",
-      "/senha/confirmar", `/convite/${TOKENS.invite}/confirmar`, "/api/cron", "/api/oauth/google", "/api/oauth/google/callback", "/api/oauth/meta",
+      "/senha/confirmar", `/marketing/materiais/${i.material}`, `/empresas/${i.company}/memoria/exportar`, `/reunioes/${i.meeting}/exportar`,
+      `/configuracoes/privacidade/${i.contact}/exportar`, "/api/oauth/connectors", "/api/oauth/connectors/callback", `/convite/${TOKENS.invite}/confirmar`, "/api/cron", "/api/oauth/google", "/api/oauth/google/callback", "/api/oauth/meta",
       "/api/oauth/meta/callback", "/api/webhooks/whatsapp", "/api/webhooks/meta-leads"]) {
       const logFrom = serverLog.length, errFrom = fake.errors.length;
       const res = await fetch(APP + path, { headers: { cookie }, redirect: "manual" });

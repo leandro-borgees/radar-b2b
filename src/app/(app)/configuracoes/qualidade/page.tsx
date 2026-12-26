@@ -34,7 +34,7 @@ export default async function Page() {
       <PageHeader title="Qualidade dos envios" hint="Conferência automática por regras antes de cada saída. Aprovação técnica não substitui a autorização comercial."><Back /></PageHeader>
       {error ? <Empty>O registro do fiscal ainda não está disponível (migração 0033). As regras continuam valendo.</Empty>
         : !rows.length ? <Empty>Nenhum achado.</Empty> : (
-          <div className="grid gap-4">
+          <div className="grid grid-cols-1 gap-4">
             <Card title="Por regra (últimos 200 itens)">
               <Table head={["Regra", "Gravidade", "Achados", "Retidos", "Liberados"]}>
                 {[...totals.values()].sort((a, b) => b.total - a.total).map((t) => (

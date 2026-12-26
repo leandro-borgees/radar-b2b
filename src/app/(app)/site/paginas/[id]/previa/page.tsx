@@ -12,8 +12,9 @@ export default async function Preview({ params, searchParams }: { params: Promis
   const { id } = await params;
   const { versao } = await searchParams;
   const { data: page } = await supabase.from("landing_pages").select("slug").eq("workspace_id", workspace.id).eq("id", id).maybeSingle();
+  if (!page) notFound();
   const version = (await listVersions(supabase, workspace.id, id))?.find((v) => v.id === versao);
-  if (!page || !version) notFound();
+  if (!version) notFound();
   const color = /^#[0-9a-f]{6}$/i.test(workspace.brand.color ?? "") ? workspace.brand.color! : "#1f4d3f";
   const products = version.content.category_id ? await publishedProducts(workspace.id, version.content.category_id) : [];
   return (

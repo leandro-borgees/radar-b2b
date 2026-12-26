@@ -165,7 +165,7 @@ export default async function Page({ params, searchParams }: { params: Promise<{
               </div>
               <fieldset className="text-sm"><legend className="mb-1 font-medium">Delegabilidade</legend>
                 {Object.entries(DELEGATION).map(([k, label]) => (
-                  <label key={k} className="mr-4 inline-flex items-center gap-1"><input type="checkbox" name={k} defaultChecked={spec.delegation[k as keyof typeof DELEGATION]} />{label}</label>
+                  <label key={k} className="mr-4 inline-flex items-center gap-1"><input type="checkbox" className="size-6" name={k} defaultChecked={spec.delegation[k as keyof typeof DELEGATION]} />{label}</label>
                 ))}
               </fieldset>
               <p className="text-sm text-stone-600">Etapas: deixe o identificador em branco para remover. Etapas sem dependência entre si rodam em paralelo.</p>
@@ -182,7 +182,7 @@ export default async function Page({ params, searchParams }: { params: Promise<{
                   <Field label="Entrada da Skill (campo: valor)"><textarea className={inputCls} name={`input${i}`} rows={2} defaultValue={Object.entries(s?.input ?? {}).map(([k, v]) => `${k}: ${v}`).join("\n")} /></Field>
                   <Field label="Depende de (identificadores, por vírgula)"><input className={inputCls} name={`deps${i}`} defaultValue={s?.dependsOn.join(", ")} /></Field>
                   <Field label="Prazo (horas)"><input className={inputCls} type="number" min={1} max={720} name={`deadline${i}`} defaultValue={s?.deadlineHours ?? ""} /></Field>
-                  <label className="flex items-center gap-1 text-sm"><input type="checkbox" name={`optional${i}`} defaultChecked={s?.optional} />Falha não derruba a execução</label>
+                  <label className="flex items-center gap-1 text-sm"><input type="checkbox" className="size-6" name={`optional${i}`} defaultChecked={s?.optional} />Falha não derruba a execução</label>
                   <Field label="Condição: etapa de origem"><input className={inputCls} name={`from${i}`} defaultValue={s?.when?.from} /></Field>
                   <Field label="Condição: campo do resultado"><input className={inputCls} name={`field${i}`} defaultValue={s?.when?.field} /></Field>
                   <Field label="Condição: regra"><select className={inputCls} name={`op${i}`} defaultValue={s?.when?.op ?? "gt0"}>{options(OPERATORS)}</select></Field>

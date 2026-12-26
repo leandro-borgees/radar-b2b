@@ -2,6 +2,10 @@
 import type { PGlite } from "@electric-sql/pglite";
 import { createHash } from "node:crypto";
 import { DEFAULT_STAGES } from "../../src/modules/crm/types";
+import { buildMaterial } from "../../src/modules/materials/templates";
+import { PROCESS_CATALOG } from "../../src/modules/processes/catalog";
+import { specSchema as processSchema } from "../../src/modules/processes/contract";
+import { CATALOG as SKILLS } from "../../src/modules/skills/catalog";
 import { USER } from "./fake-supabase";
 
 export const TOKENS = { proposal: "token-ficticio-proposta-00000000", art: "token-ficticio-arte-000000000000", invite: "token-ficticio-convite-000000000000" };
@@ -142,7 +146,34 @@ export async function seed(pg: PGlite) {
   await add("agent_tasks", { agent: "attendance", kind: "qualify", title: `${F} etapa do ciclo`, status: "failed", error: "erro-ficticio-sem-espacos-muito-comprido-para-testar-quebra-de-linha-na-tabela-do-ciclo", parent_task_id: cycle.id, depends_on: [cycle.id] });
   await add("partnerships", { company_id: company2.id, name: `${F} Parceiro achado na web`, kind: "events", dedupe_key: "pt-2", evidence_url: "https://fonte-ficticia.invalid/parceiro", evidence: "A conferir na fonte. trecho fictício", history: [] });
 
+  // Telas do Radar 3.0: uma linha por tela de detalhe e o mínimo para as listas não ficarem vazias.
+  const skill = await add("skills", { slug: SKILLS[0].slug });
+  const skillVersion = await add("skill_versions", { skill_id: skill.id, number: 1, content: SKILLS[0].spec, content_hash: "h", status: "published", published_at: at() });
+  await add("skill_runs", { skill_id: skill.id, version_id: skillVersion.id, status: "no_ai", dry_run: true });
+  const proc = await add("processes", { slug: PROCESS_CATALOG[0].slug });
+  const procVersion = await add("process_versions", { process_id: proc.id, number: 1, content: processSchema.parse(PROCESS_CATALOG[0].spec), content_hash: "h" });
+  const procTask = await add("agent_tasks", { agent: "director", kind: "process.run", title: `${F} execução de processo`, status: "done", created_by: USER.id });
+  await add("process_runs", { process_id: proc.id, version_id: procVersion.id, task_id: procTask.id, trigger: "manual", slot: "s1", dry_run: true });
+  await add("agent_tasks", { agent: "director", kind: "process.human", title: `${F} revisar abordagens`, status: "waiting_human", created_by: USER.id, parent_task_id: procTask.id, input: { step: PROCESS_CATALOG[0].spec.steps[0].key } });
+  await add("quality_findings", { channel: "email", origin: "human", subject_id: "msg-1", content_hash: "h", result: "CORRIGIR", severity: "soft", status: "warned", findings: [{ rule: "promise", severity: "soft", evidence: `${F} entregamos amanhã`, fix: "Confirme o prazo antes de prometer." }] });
+  await add("piece_publications", { asset_id: asset.id, channel: "instagram", scheduled_at: at(2), code: "pub-ficticio" });
+  const meeting = await add("meetings", { title: `${F} Reunião de briefing`, company_id: company.id, contact_id: contact.id, opportunity_id: opp.id, consent_basis: "own_notes", consent_confirmed: true, consent_by: USER.id, purpose: "fictícia", retention_until: day(90), source: "notes", transcript_origin: "notes", status: "extracted", segments: [{ speaker: null, start: null, text: "Quer 500 canecas." }], facts_source: "rules",
+    facts: (["proposed", "approved"] as const).map((status, i) => ({ id: `f${i}`, kind: "need", text: `${F} 500 canecas`, segment: 0, quote: "Quer 500 canecas.", at: null, speaker: null, quantity: 500, date: null, cents: null, uncertain: i === 0, status, applied: false })) });
+  const feedback = await add("feedback_items", { source: "email", entry: "manual", dedupe_key: "fb-1", received_on: day(-2), rating: 2, author_label: `${F} Maria`, body: `${F} a entrega atrasou um dia`, contact_id: contact.id, opportunity_id: opp.id, category: "delay", sentiment: "negative", urgency: "high", confidence: "low" });
+  await add("feedback_replies", { feedback_id: feedback.id, body: `${F} resposta em rascunho` });
+  const content = buildMaterial("event_checklist", { brand: { name: `${F} Gráfica`, whatsapp: null, site: "https://empresa-ficticia.invalid" }, products: [], kits: [], events: [], today: day() });
+  const material = await add("materials", { type: "event_checklist", slug: "checklist", version: 1, title: content.title, content, content_hash: "h", as_of: day(), status: "published", approved_by: USER.id, approved_at: at(), published_at: at() });
+  const landing = (await pg.query<{ id: string }>("select id from landing_pages limit 1")).rows[0].id;
+  const landingVersion = await add("landing_page_versions", { page_id: landing, number: 1, content: { title: `${F} Página de campanha`, body: "Texto fictício.", category_id: category.id } });
+  await add("landing_page_versions", { page_id: landing, number: 2, content: { title: `${F} Página de campanha, segunda versão`, body: "Outro texto fictício.", category_id: category.id } });
+  await pg.query("update landing_pages set published_version_id = $1 where id = $2", [landingVersion.id, landing]);
+  const plan = await add("seasonal_plans", { event_name: `${F} Dia do cliente`, edition: 2027, target_date: "2027-09-15", windows: {} });
+  await add("seasonal_steps", { plan_id: plan.id, key: "arte", title: `${F} aprovar arte`, position: 1, due_on: day(20) });
+  await add("company_memory", { company_id: company.id, kind: "preference", key: "cor", value: `${F} prefere azul`, source_type: "manual" });
+  await add("editorial_items", { day: day(3), theme: `${F} brindes para feiras`, objective: "awareness", channel: "instagram", product_id: product.id });
+
   const ids = {
+    skill: skill.id, process: proc.id, meeting: meeting.id, feedback: feedback.id, material: material.id, version: landingVersion.id,
     company: company.id, contact: contact.id, event: event.id, source: source.id, opp: opp.id, product: product.id, quote: quote.id,
     order: order.id, campaign: campaign.id, conv: conv.id, message: "", task: task.id, brief: brief.id, asset: asset.id, mockup: mockup.id,
     art: art.id, partnership: partnership.id, tender: tender.id, batch: batch.id, page: "",

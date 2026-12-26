@@ -24,6 +24,7 @@ const ROUTES = [
   "/site/paginas/{page}", "/vendas", "/whatsapp", "/whatsapp/automacoes", "/whatsapp/conexao", "/whatsapp/modelos", "/whatsapp/{conv}",
   "/s/ficticia-cheia", "/s/ficticia-cheia/cotar", "/s/ficticia-cheia/produto/caneca", "/p/{token}", "/arte/{arttoken}", "/convite/{invite}",
   "/sem-acesso", "/login", "/senha", "/senha/nova",
+  "/anuncios/funil", "/calendario/campanhas", "/carteira/feedback", "/carteira/feedback/{feedback}", "/configuracoes/conexoes/google", "/configuracoes/qualidade", "/empresas/{company}/memoria", "/estudio/calendario", "/estudio/marca", "/kits/configurar", "/marketing/materiais", "/processos", "/processos/{process}", "/reunioes", "/reunioes/{meeting}", "/skills", "/skills/{skill}", "/site/paginas/{page}/previa?versao={version}", "/s/ficticia-cheia/material/checklist", "/s/ficticia-cheia/campanha/feira",
 ];
 /** Telas de detalhe cujos links mostram o caminho origem → venda. */
 const CHAIN = new Set(["/sinais", "/radar/eventos/{event}", "/empresas/{company}", "/empresas/contatos/{contact}", "/funil/{opp}", "/atendimento/{opp}",

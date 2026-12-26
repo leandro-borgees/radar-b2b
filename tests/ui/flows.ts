@@ -3,7 +3,7 @@
  * último porque grava na base fictícia. Sozinho:
  *   bash -c ". tests/ui/env.sh && UI_ONLY=/inicio UI_PHASES=cheia UI_SCRIPT=tests/ui/flows.ts npx tsx tests/ui/crawl.ts"
  */
-import { USER } from "./fake-supabase";
+import { session, USER } from "./fake-supabase";
 import { TOKENS } from "./seed";
 
 /* eslint-disable @typescript-eslint/no-explicit-any -- contexto do crawl */
@@ -97,7 +97,12 @@ export default async function flows({ fake, go, js, size, cdp, report, fail, APP
   const proposal = `form[action="/api/public/proposal"]`;
   // A proposta da semente já está aprovada: publica uma versão 2 para responder.
   await fake.pg.query(`insert into quote_versions (workspace_id, quote_id, version, status, valid_until, items, freight_cents, total_cents, delivery_estimate, supply_confirmed, published_at)
-    select workspace_id, quote_id, 2, 'published', valid_until, items, freight_cents, total_cents, delivery_estimate, supply_confirmed, now() from quote_versions where version = 1`);
+    select workspace_id, quote_id, 2, 'draft', valid_until, items, freight_cents, total_cents, delivery_estimate, supply_confirmed, now() from quote_versions where version = 1`);
+  // O aceite revalida a margem: a versão 2 precisa dos custos, como uma versão publicada de verdade.
+  await fake.pg.query(`insert into quote_version_costs (workspace_id, quote_version_id, supply_cents, engraving_cents, margin_bps, min_margin_bps, lead_days)
+    select c.workspace_id, n.id, c.supply_cents, c.engraving_cents, c.margin_bps, c.min_margin_bps, c.lead_days
+    from quote_version_costs c, quote_versions n where n.version = 2`);
+  await fake.pg.query("update quote_versions set status = 'published' where version = 2");
   await go(`/p/${TOKENS.proposal}`);
   await submit("revisão sem comentário", proposal, { name: "Pessoa Fictícia" }, "[value=changes_requested]");
   await expect("proposta: revisão exige comentário", alert("Descreva o ajuste desejado."));
@@ -119,6 +124,34 @@ export default async function flows({ fake, go, js, size, cdp, report, fail, APP
     for (const path of ["/configuracoes/provedores", "/configuracoes/auditoria"]) {
       await go(path);
       await expect(`vendedor não abre ${path}`, has("This page could not be found"));
+    }
+  } finally {
+    await role("owner");
+  }
+  // Radar 3.0: telas e arquivos novos negam quem não tem o papel (produção em todos; vendedor nos de gestão).
+  const i = fake.ids;
+  const restricted = ["/anuncios/funil", "/configuracoes/conexoes/google", "/configuracoes/qualidade", `/site/paginas/${i.page}/previa?versao=${i.version}`];
+  const commercial = ["/calendario/campanhas", "/carteira/feedback", `/carteira/feedback/${i.feedback}`, `/empresas/${i.company}/memoria`,
+    "/estudio/calendario", "/estudio/marca", "/kits/configurar", "/marketing/materiais", "/processos", `/processos/${i.process}`,
+    "/reunioes", `/reunioes/${i.meeting}`, "/skills", `/skills/${i.skill}`];
+  const files = [`/empresas/${i.company}/memoria/exportar`, `/reunioes/${i.meeting}/exportar`, `/marketing/materiais/${i.material}`,
+    `/configuracoes/privacidade/${i.contact}/exportar`];
+  const cookie = `sb-127-auth-token=base64-${Buffer.from(JSON.stringify(session())).toString("base64url")}; ws=${fake.full}`;
+  try {
+    for (const [who, pages] of [["production", [...restricted, ...commercial]], ["sales", restricted]] as const) {
+      await role(who);
+      for (const path of pages) {
+        await go(path);
+        await expect(`${who} não abre ${path}`, has("This page could not be found"));
+      }
+    }
+    await role("production");
+    for (const path of files) {
+      done++;
+      const res = await fetch(APP + path, { headers: { cookie }, redirect: "manual" });
+      await res.arrayBuffer();
+      if (res.status !== 404) fail(`produção baixou ${path}: status ${res.status}`);
+      else report.push(`fluxo ok: produção não baixa ${path}`);
     }
   } finally {
     await role("owner");

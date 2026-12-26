@@ -163,10 +163,10 @@ export type LandingArm = NonNullable<Awaited<ReturnType<typeof resolveArm>>>;
 /** Registra visita ou lead. Repetição não conta duas vezes; sem a migração, não faz nada. */
 export async function recordLandingEvent(db: SupabaseClient, ws: string, arm: LandingArm, kind: "view" | "lead", quoteRequestId?: string) {
   if (!arm.visitor && kind === "view") return;
-  const insert = await db.from("landing_events").insert({
+  const insert = await db.from("landing_events").upsert({
     workspace_id: ws, page_id: arm.pageId, experiment_id: arm.experimentId, variant: arm.variant, kind,
     visitor: arm.visitor ?? `pedido-${quoteRequestId}`, quote_request_id: quoteRequestId ?? null,
-  });
+  }, { onConflict: "workspace_id,page_id,experiment_id,visitor,kind,quote_request_id", ignoreDuplicates: true });
   if (insert.error && insert.error.code !== "23505" && !missingTable(insert.error)) throw new Error(insert.error.message);
 }
 

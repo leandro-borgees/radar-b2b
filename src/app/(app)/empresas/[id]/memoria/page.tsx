@@ -59,7 +59,7 @@ export default async function Page({ params, searchParams }:
                       <input className={inputCls} name="value" defaultValue={f.value} required maxLength={500} aria-label="Valor correto" />
                       <button className={ghostCls}>Salvar</button></form></details>
                 )}
-                {manager && <form action={removeFact}>{company}<input type="hidden" name="id" value={f.id} /><button className="underline">Excluir</button></form>}
+                {manager && <form action={removeFact}>{company}<input type="hidden" name="id" value={f.id} /><button className="py-1 underline">Excluir</button></form>}
               </li>))}</ul>
           )}
         </Card>
