@@ -12,7 +12,7 @@ export default async function Page({ params, searchParams }:
   const { token } = await params;
   const invite = await findPendingInvite(token);
   if (!invite) {
-    return <main className="mx-auto max-w-sm p-8"><Empty>Convite inválido, expirado ou já utilizado. Peça um novo ao proprietário.</Empty></main>;
+    return <main className="mx-auto max-w-sm p-8"><h1 className="mb-4 text-2xl font-semibold">Convite</h1><Empty>Convite inválido, expirado ou já utilizado. Peça um novo ao proprietário.</Empty></main>;
   }
   const { data: { user } } = await (await userClient()).auth.getUser();
   const matches = !!user?.email_confirmed_at && user.email?.toLowerCase() === invite.email;

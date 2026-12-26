@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { Badge, Card, Empty, Field, Flash, PageHeader, buttonCls, ghostCls, inputCls } from "@/components/ui";
+import { Trail } from "@/components/trail";
 import { requireContext } from "@/lib/auth";
 import { uuid } from "@/modules/crm/schemas";
 import { flag } from "@/lib/env";
@@ -28,7 +29,7 @@ type Params = { ok?: string; erro?: string; resposta?: string; modelo?: string; 
 
 export default async function Page({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<Params> }) {
   const [{ id }, sp] = await Promise.all([params, searchParams]);
-  const { supabase, workspace } = await requireContext(COMMERCIAL);
+  const { supabase, workspace, role } = await requireContext(COMMERCIAL);
   const ws = workspace.id;
   if (!uuid.safeParse(id).success) notFound();
   const conv = must(await supabase.from("conversations")
@@ -84,6 +85,7 @@ export default async function Page({ params, searchParams }: { params: Promise<{
         <Link className={ghostCls} href="/whatsapp">Voltar</Link>
       </PageHeader>
       <Flash params={sp} />
+      <Trail db={supabase} ws={ws} role={role} opportunityId={conv.opportunity_id} here={`/whatsapp/${conv.id}`} />
       <p className="mb-4 flex flex-wrap gap-2 text-sm">
         <Badge tone={live ? "good" : "warn"}>{live ? "Envio real pela Cloud API" : connected ? "Demonstração: envios simulados" : "Desconectado: envios simulados"}</Badge>
         <Badge tone={open ? "good" : "warn"}>{open ? "Janela de 24h aberta" : "Fora da janela: só modelo aprovado"}</Badge>

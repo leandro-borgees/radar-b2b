@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { buttonCls, Card, Field, Flash, inputCls, PageHeader } from "@/components/ui";
+import { Trail } from "@/components/trail";
 import { requireContext } from "@/lib/auth";
 import { date } from "@/lib/format";
 import { nextStatuses, STATUS_LABEL, type Status } from "@/modules/production/flow";
@@ -13,16 +14,20 @@ export default async function Order({ params, searchParams }: { params: Promise<
   const { id } = await params;
   // Somente o que o fabricante precisa: nada de preço ou cliente.
   const [{ data: order }, { data: events }] = await Promise.all([
-    supabase.from("production_orders").select("id,status,spec,quantity,due_on,delivery,instructions,art_version_id")
+    supabase.from("production_orders").select("id,status,spec,quantity,due_on,delivery,instructions,art_version_id,quote_version_id")
       .eq("workspace_id", workspace.id).eq("id", id).maybeSingle(),
     supabase.from("production_events").select("id,status,note,occurred_at").eq("workspace_id", workspace.id).eq("order_id", id).order("occurred_at"),
   ]);
   if (!order) notFound();
+  // Sem acesso à cotação (parceiro, produção), a RLS devolve vazio e o caminho não aparece.
+  const version = (await supabase.from("quote_versions").select("quote_id").eq("workspace_id", workspace.id).eq("id", order.quote_version_id).maybeSingle()).data;
+  const quote = version && (await supabase.from("quotes").select("opportunity_id").eq("workspace_id", workspace.id).eq("id", version.quote_id).maybeSingle()).data;
   const next = ["owner", "commercial_manager", "production", "partner"].includes(role) ? nextStatuses(order.status as Status, role === "partner") : [];
   return (
     <>
       <PageHeader title={STATUS_LABEL[order.status as Status]} hint={`${order.quantity} unidades, prazo ${date(order.due_on)}`} />
       <Flash params={await searchParams} />
+      <Trail db={supabase} ws={workspace.id} role={role} opportunityId={quote?.opportunity_id} here={`/producao/${order.id}`} />
       <div className="grid gap-4">
         <Card title="Especificação">
           <ul className="space-y-1 text-sm">{(order.spec as Spec).items?.map((i, n) => <li key={n}>{i.quantity} × {i.description} {[i.variant, i.engraving].filter(Boolean).join(" · ")}</li>)}</ul>

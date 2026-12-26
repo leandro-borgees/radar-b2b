@@ -148,7 +148,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<Par
                 <p className="mt-1 text-sm">{s.description}</p>
                 {doubt && <p className="mt-1 text-sm text-amber-900">Revisar: {doubt}</p>}
                 {s.status === "dismissed" && <p className="mt-1 text-sm text-stone-600">Motivo do descarte: {s.dismiss_reason ?? NA}</p>}
-                <dl className="mt-2 grid gap-x-4 gap-y-1 text-sm text-stone-600 sm:grid-cols-2">
+                <div className="mt-2 grid gap-x-4 gap-y-1 text-sm text-stone-600 sm:grid-cols-2">
                   <div>Fonte: {s.source_url ? <a className="underline" href={s.source_url} target="_blank" rel="noreferrer">{s.source_name}</a> : `${s.source_name} (sem link)`}</div>
                   <div>Confiança: {s.confidence === null ? NA : `${s.confidence}/100`}{s.score !== null && ` · nota ${s.score}`}</div>
                   <div>Ocorre em: {s.occurs_on ? date(s.occurs_on) : NA}</div>
@@ -162,7 +162,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<Par
                   <div>Validado: {s.validated_at ? date(s.validated_at, tz) : "ainda não"}{s.expires_on && ` · vale até ${date(s.expires_on)}`}</div>
                   <div>CNPJ: {s.company_document ?? NA} · site: {s.company_domain ?? NA}</div>
                   <div>Evidência: {s.evidence ?? NA}</div>
-                </dl>
+                </div>
                 {s.kind === "public_purchase" && <p className="mt-1 text-xs text-stone-600">Edital aberto não é venda confirmada.</p>}
                 {d.deadlineOn && d.assumed.length > 0 && <p className="mt-1 text-xs text-stone-600">Prazo calculado com dias padrão em {d.assumed.length} etapa(s); ajuste em Configurações &gt; Operação.</p>}
                 <div className="mt-2 flex flex-wrap items-center gap-2">

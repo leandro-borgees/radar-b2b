@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Badge, buttonCls, Card, Field, Flash, ghostCls, inputCls, PageHeader, Table } from "@/components/ui";
+import { Trail } from "@/components/trail";
 import { requireContext } from "@/lib/auth";
 import { brl, date, today } from "@/lib/format";
 import { COMMERCIAL } from "@/lib/roles";
@@ -17,7 +18,7 @@ const reais = (cents: number | undefined) => (cents ? (cents / 100).toFixed(2).r
 export default async function Quote({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ ok?: string; erro?: string }> }) {
   const { supabase, workspace, role } = await requireContext([...COMMERCIAL, "finance"]);
   const { id } = await params;
-  const { data: quote } = await supabase.from("quotes").select("id,number,billed_by,opportunities(title)").eq("workspace_id", workspace.id).eq("id", id).maybeSingle();
+  const { data: quote } = await supabase.from("quotes").select("id,number,billed_by,opportunity_id,opportunities(title)").eq("workspace_id", workspace.id).eq("id", id).maybeSingle();
   if (!quote) notFound();
   const [{ data: versions }, { data: links }, { data: arts }, { data: entries }, { data: partners }] = await Promise.all([
     supabase.from("quote_versions").select("*").eq("workspace_id", workspace.id).eq("quote_id", id).order("version", { ascending: false }),
@@ -59,6 +60,7 @@ export default async function Quote({ params, searchParams }: { params: Promise<
         <Badge tone={current.status === "approved" ? "good" : "neutral"}>Versão {current.version}</Badge>
       </PageHeader>
       <Flash params={await searchParams} />
+      <Trail db={supabase} ws={workspace.id} role={role} opportunityId={quote.opportunity_id} here={`/cotacoes/${quote.id}`} />
       <div className="grid grid-cols-1 gap-4">
         <Card title={draft ? "Rascunho" : "Versão vigente"}>
           {/* key recarrega os valores padrão quando muda a versão */}

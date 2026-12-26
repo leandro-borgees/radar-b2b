@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Badge, Card, Empty, Field, Flash, PageHeader, buttonCls, ghostCls, inputCls } from "@/components/ui";
+import { Trail } from "@/components/trail";
 import { requireContext } from "@/lib/auth";
 import { uuid } from "@/modules/crm/schemas";
 import { brl, date } from "@/lib/format";
@@ -18,7 +19,7 @@ export default async function Page({ params, searchParams }: {
   params: Promise<{ id: string }>; searchParams: Promise<{ ok?: string; erro?: string }>;
 }) {
   const [{ id }, sp] = await Promise.all([params, searchParams]);
-  const { supabase, workspace } = await requireContext(COMMERCIAL);
+  const { supabase, workspace, role } = await requireContext(COMMERCIAL);
   if (!uuid.safeParse(id).success) notFound();
   const lead = await loadLead(supabase, workspace.id, id);
   if (!lead) notFound();
@@ -47,6 +48,7 @@ export default async function Page({ params, searchParams }: {
         <Link className={ghostCls} href="/atendimento">Voltar</Link>
       </PageHeader>
       <Flash params={sp} />
+      <Trail db={supabase} ws={workspace.id} role={role} opportunityId={id} here={`/atendimento/${id}`} />
       <p className="mb-4 flex flex-wrap gap-2 text-sm">
         {state && <Badge tone={state === "overdue" ? "bad" : state === "met" ? "good" : "warn"}>
           {responded ? `Respondido ${state === "met" ? "no prazo" : "com atraso"}: ${date(responded, workspace.timezone)}`

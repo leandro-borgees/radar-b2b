@@ -16,6 +16,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
     .filter((g) => g.items.length);
   return (
     <div className="min-h-screen md:flex">
+      <a href="#conteudo" className="sr-only focus:not-sr-only focus:absolute focus:left-2 focus:top-2 focus:z-50 focus:rounded-md focus:bg-white focus:px-3 focus:py-2">Pular para o conteúdo</a>
       <aside className="border-b border-stone-200 bg-white p-4 md:w-60 md:shrink-0 md:border-b-0 md:border-r">
         <p className="font-semibold">{workspace.name}</p>
         <p className="text-xs text-stone-600">{ROLE_LABEL[role]}</p>
@@ -23,7 +24,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
         <MainNav groups={groups.map((g) => ({ label: g.label, items: g.items.map(({ href, label }) => ({ href, label })) }))} />
         <form action={signOut} className="mt-4"><button className={ghostCls}>Sair</button></form>
       </aside>
-      <main className="min-w-0 flex-1 p-4 md:p-8">
+      <main id="conteudo" tabIndex={-1} className="min-w-0 flex-1 p-4 md:p-8">
         {COMMERCIAL.includes(role) && <LeadAlert />}
         {alerts > 0 && (
           <p role="status" className="mb-4 rounded-md bg-amber-50 p-3 text-sm text-amber-900">

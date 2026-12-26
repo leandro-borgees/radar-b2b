@@ -171,13 +171,13 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ o
 
         <Card title="Consumo de IA no mês">
           {!owner ? <p className="text-sm text-stone-600">Consumo e custo são visíveis apenas ao proprietário.</p> : (
-            <dl className="space-y-1 text-sm">
-              <div><dt className="inline font-medium">Tokens (usados ou reservados): </dt><dd className="inline">{tokens.toLocaleString("pt-BR")}</dd></div>
-              <div><dt className="inline font-medium">Custo estimado: </dt><dd className="inline">{usd(cost)}</dd></div>
-              <div><dt className="inline font-medium">Limite da operação: </dt><dd className="inline">{settings.data?.ai_monthly_token_limit?.toLocaleString("pt-BR") ?? "não informado (vale o do servidor)"}</dd></div>
+            <div className="space-y-1 text-sm">
+              <p><span className="font-medium">Tokens (usados ou reservados): </span>{tokens.toLocaleString("pt-BR")}</p>
+              <p><span className="font-medium">Custo estimado: </span>{usd(cost)}</p>
+              <p><span className="font-medium">Limite da operação: </span>{settings.data?.ai_monthly_token_limit?.toLocaleString("pt-BR") ?? "não informado (vale o do servidor)"}</p>
               {unpriced > 0 && <p className="text-stone-600">{unpriced} chamada(s) sem preço conhecido não entram no custo.</p>}
               <p className="text-stone-600">Estimativa pelo preço de lista, em dólar. A fatura do provedor é a referência.</p>
-            </dl>
+            </div>
           )}
         </Card>
 

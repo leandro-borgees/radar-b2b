@@ -1,1 +1,5 @@
 @import "tailwindcss";
+
+/* Foco sempre visível, inclusive nos subcampos de data. */
+:focus-visible, input:focus-within { outline: 2px solid #065f46; outline-offset: 2px; }
+main:focus { outline: none; }

@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Badge, buttonCls, Card, Empty, Field, Flash, ghostCls, inputCls, PageHeader } from "@/components/ui";
+import { Trail } from "@/components/trail";
 import { requireContext } from "@/lib/auth";
 import { loadContext, purposeOf } from "@/modules/cadence/context";
 import { channelBlock } from "@/modules/cadence/eligibility";
@@ -60,6 +61,7 @@ export default async function Page({ params, searchParams }:
         </div>
       </PageHeader>
       <Flash params={await searchParams} />
+      <Trail db={supabase} ws={ws} role={role} opportunityId={o.id} here={`/funil/${o.id}`} />
       <div className="mb-4 flex flex-wrap gap-2">
         {company && <Link className="text-sm underline" href={`/empresas/${company.id}`}>{company.name}</Link>}
         {o.needs_triage && <Badge tone="warn">Aguardando triagem</Badge>}

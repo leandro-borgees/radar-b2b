@@ -28,6 +28,8 @@ export default async function Page({ params, searchParams }:
     .select("id,contact_id,field,value,source_url,method,confidence,observed_at")
     .eq("workspace_id", workspace.id).eq("contact_id", row.id).order("observed_at", { ascending: false }).limit(50);
   const [c] = withLastSeen([row], evidence ?? []);
+  const { data: opportunities } = await supabase.from("opportunities").select("id,title")
+    .eq("workspace_id", workspace.id).eq("contact_id", row.id).order("created_at", { ascending: false }).limit(20);
   const channels: { key: Channel; label: string; value: string | null }[] = [
     { key: "email", label: "E-mail", value: c.email }, { key: "phone", label: "Ligação", value: c.phone },
     { key: "whatsapp", label: "WhatsApp", value: c.phone },
@@ -95,6 +97,13 @@ export default async function Page({ params, searchParams }:
                 {e.source_url && /^https?:\/\//i.test(e.source_url) && <> · <a className="underline" href={e.source_url} target="_blank" rel="noreferrer">fonte</a></>}
               </li>))}
             </ul>
+          )}
+        </Card>
+      </div>
+      <div className="mt-4">
+        <Card title="Oportunidades deste contato">
+          {!opportunities?.length ? <p className="text-sm text-stone-600">Nenhuma oportunidade ligada.</p> : (
+            <ul className="space-y-1 text-sm">{opportunities.map((o) => <li key={o.id}><Link className="inline-block py-1 underline" href={`/funil/${o.id}`}>{o.title}</Link></li>)}</ul>
           )}
         </Card>
       </div>

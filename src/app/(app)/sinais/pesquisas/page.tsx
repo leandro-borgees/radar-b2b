@@ -61,7 +61,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ o
         </Card>
         <Card title="Desempenho por fonte">
           {!metrics.length ? <Empty>Nenhum sinal registrado.</Empty> : (
-            <div className="overflow-x-auto">
+            <div tabIndex={0} role="region" aria-label="Resultados da pesquisa" className="overflow-x-auto">
               <table className="w-full text-left text-sm">
                 <thead><tr>{COLS.map((c) => <th key={c} scope="col" className="p-2 font-medium">{c}</th>)}</tr></thead>
                 <tbody>
