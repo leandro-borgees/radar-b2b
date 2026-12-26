@@ -2,6 +2,7 @@
  * Briefing determinístico do diretor (sem IA): meta, riscos, frescor das fontes e plano do dia.
  * `db` é o cliente service_role. Sem a migração 0032 nada é gravado e as leituras devolvem vazio.
  */
+import { dueSteps, missingTable as missingSeasonal } from "@/modules/seasonal/due";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { today } from "@/lib/format";
 import { waitingLeads } from "@/modules/crm/lead-alert";
@@ -195,6 +196,20 @@ export async function buildBriefing(db: SupabaseClient, ws: string, now = new Da
     counts.newSignals = signals.count ?? 0;
     if (failed.length) risks.push({ text: `${failed.length} fonte(s) com falha de coleta.`, href: "/sinais/fontes" });
     return { ...asOf(await latest("signals", "created_at")), ...(failed.length ? { status: "erro" as const } : {}) };
+  });
+
+  await section("Sazonal", async () => {
+    let steps: Awaited<ReturnType<typeof dueSteps>>;
+    try { steps = await dueSteps(db, ws, day); }
+    catch (e) {
+      if (!missingSeasonal(e as { code?: string; message: string })) throw e;
+      return { asOf: null, status: "sem dados" };
+    }
+    for (const s of steps) candidates.push({
+      key: `season:${s.id}`, title: s.title, href: "/calendario/campanhas", opportunityId: null, agentTaskId: null, dependency: null,
+      reasons: [{ factor: "prazo", points: 30, reason: "Passo de campanha sazonal no prazo ou atrasado" }], nextAction: "Cumprir o passo da campanha",
+    });
+    return { asOf: read, status: "ok" };
   });
 
   await section("Recompra", async () => {

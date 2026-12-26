@@ -11,6 +11,7 @@ import { IMAGE_MIMES, MB, readUpload, storagePath } from "@/modules/sales/files"
 import { toSlug } from "@/modules/site/form";
 import { normalizeHost, txtMatches, txtName } from "@/modules/site/hosts";
 import { PAGE_TEMPLATES } from "@/modules/site/templates";
+import { contentOf, publish, saveDraft, startExperiment, stopExperiment, unpublish } from "@/modules/site/landing";
 
 const EDITORS = ["owner", "commercial_manager", "media"] as const;
 
@@ -49,15 +50,65 @@ export async function createPage(form: FormData) {
   redirect(`/site/paginas/${row.id}`);
 }
 
+/** Roda a operação e volta à página com a mensagem. */
+async function onPage(back: string, ok: string, run: () => Promise<unknown>) {
+  let problem = "";
+  try {
+    await run();
+  } catch (e) {
+    problem = e instanceof Error ? e.message : String(e);
+  }
+  if (problem) fail(back, problem);
+  done(back, ok);
+}
+
 export async function savePage(form: FormData) {
   const { supabase, workspace } = await requireContext(EDITORS);
   const id = text(form, "id");
   const back = `/site/paginas/${id}`;
+  const { data: page } = await supabase.from("landing_pages").select("*").eq("workspace_id", workspace.id).eq("id", id).maybeSingle();
+  if (!page) fail(back, "Página não encontrada.");
+  const fields = Object.fromEntries([...form.entries()].filter((e): e is [string, string] => typeof e[1] === "string"));
+  let draft: string | null = null;
+  try {
+    draft = await saveDraft(supabase, workspace.id, page!, { ...contentOf(page!), ...fields });
+  } catch (e) {
+    fail(back, e instanceof Error ? e.message : String(e));
+  }
+  if (draft) done(back, "Rascunho salvo. O que está no ar não mudou.");
+  // Sem a migração 0038 não há versões: a edição vale direto, como antes.
   await must(supabase.from("landing_pages").update({
     title: text(form, "title"), body: text(form, "body") || null, category_id: text(form, "category_id") || null,
     published: form.get("published") === "on",
   }).eq("workspace_id", workspace.id).eq("id", id).select("id"), back);
   done(back, "Página salva.");
+}
+
+export async function publishVersion(form: FormData) {
+  const { supabase, workspace } = await requireContext(EDITORS);
+  const id = text(form, "id");
+  await onPage(`/site/paginas/${id}`, "Versão publicada.", () => publish(supabase, workspace.id, id, text(form, "version")));
+}
+
+export async function unpublishPage(form: FormData) {
+  const { supabase, workspace } = await requireContext(EDITORS);
+  const id = text(form, "id");
+  await onPage(`/site/paginas/${id}`, "Página despublicada.", () => unpublish(supabase, workspace.id, id));
+}
+
+export async function startTest(form: FormData) {
+  const { supabase, workspace } = await requireContext(EDITORS);
+  const id = text(form, "id");
+  await onPage(`/site/paginas/${id}`, "Teste iniciado.", () => startExperiment(supabase, workspace.id, id, {
+    versionB: text(form, "version"), hypothesis: text(form, "hypothesis"), minSample: Number(text(form, "min_sample")),
+    minDays: Number(text(form, "min_days")), maxDays: Number(text(form, "max_days")),
+  }));
+}
+
+export async function stopTest(form: FormData) {
+  const { supabase, workspace } = await requireContext(EDITORS);
+  const id = text(form, "id");
+  await onPage(`/site/paginas/${id}`, "Teste encerrado.", () => stopExperiment(supabase, workspace.id, text(form, "experiment")));
 }
 
 export async function addDomain(form: FormData) {

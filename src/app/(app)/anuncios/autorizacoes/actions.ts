@@ -2,8 +2,9 @@
 import { requireContext } from "@/lib/auth";
 import { done, fail } from "@/lib/flash";
 import { toCents } from "@/lib/format";
+import { flag } from "@/lib/env";
 import { adminClient } from "@/lib/supabase/admin";
-import { ACTIONS, executeAdChange, monthCapEntry, requestAdChange, type Action, type Change } from "@/modules/ads/executor";
+import { ACTIONS, executeAdChange, monthCapEntry, reconcileAdChange, requestAdChange, type Action, type Change } from "@/modules/ads/executor";
 import { zonedToIso } from "@/modules/crm/util";
 import { emergencyReason, guardedFetch } from "@/modules/maintenance/emergency";
 
@@ -89,4 +90,21 @@ export async function executeChange(f: FormData) {
   }
   if (problem) fail(PAGE, problem);
   done(PAGE, `Mudança conferida na plataforma. ${notice}`.trim());
+}
+
+/** Só lê a plataforma; nunca reenvia a mudança. */
+export async function checkChange(f: FormData) {
+  const { workspace } = await requireContext(["owner"]);
+  if (!flag("ALLOW_LIVE_ADS")) fail(PAGE, "Publicação real desligada (ALLOW_LIVE_ADS): não é possível ler a plataforma.");
+  const admin = adminClient();
+  let status = "", problem = "";
+  try {
+    status = await reconcileAdChange(admin, workspace.id, field(f, "id"), { fetch: guardedFetch(admin, workspace.id) });
+  } catch (e) {
+    problem = message(e);
+  }
+  if (problem) fail(PAGE, problem);
+  done(PAGE, status === "applied" ? "Conferido: a mudança foi aplicada na plataforma."
+    : status === "failed" ? "Conferido: a mudança não foi aplicada. A conta foi liberada."
+    : "A plataforma ainda não permite confirmar. A conta continua retida; tente mais tarde.");
 }

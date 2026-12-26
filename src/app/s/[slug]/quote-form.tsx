@@ -11,6 +11,7 @@ function L({ label, children }: { label: string; children: React.ReactNode }) {
 
 export function QuoteForm(props: {
   slug: string; idempotencyKey: string; product?: string; page?: string; variants?: Variant[]; fields?: CustomField[]; minQuantity?: number;
+  variant?: string; versionId?: string; preview?: boolean;
 }) {
   const [sending, setSending] = useState(false);
   const [error, setError] = useState("");
@@ -18,6 +19,7 @@ export function QuoteForm(props: {
 
   async function submit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
+    if (props.preview) return;
     setSending(true);
     setError("");
     const body = new FormData(e.currentTarget);
@@ -83,6 +85,8 @@ export function QuoteForm(props: {
       <input type="hidden" name="idempotency_key" value={props.idempotencyKey} />
       {props.product && <input type="hidden" name="product" value={props.product} />}
       {props.page && <input type="hidden" name="page" value={props.page} />}
+      {props.variant && <input type="hidden" name="page_variant" value={props.variant} />}
+      {props.versionId && <input type="hidden" name="page_version" value={props.versionId} />}
       <div aria-hidden="true" className="absolute -left-[9999px]"><input name="website" tabIndex={-1} autoComplete="off" /></div>
       <L label="Nome"><input className={input} name="name" required minLength={2} autoComplete="name" /></L>
       <L label="Empresa"><input className={input} name="company" autoComplete="organization" /></L>
@@ -115,7 +119,7 @@ export function QuoteForm(props: {
         Seus dados são usados para responder este pedido e preparar o orçamento, junto com a origem da visita. Para pedir acesso, correção ou exclusão, fale com a empresa pelo mesmo canal.
       </p>
       {error && <p role="alert" className="bg-red-100 p-3 text-red-900 sm:col-span-2">{error}</p>}
-      <button disabled={sending} className="bg-[var(--brand)] px-4 py-4 text-lg font-bold text-white disabled:opacity-60 sm:col-span-2">{sending ? "Enviando..." : "Enviar pedido"}</button>
+      <button disabled={sending || props.preview} className="bg-[var(--brand)] px-4 py-4 text-lg font-bold text-white disabled:opacity-60 sm:col-span-2">{sending ? "Enviando..." : "Enviar pedido"}</button>
     </form>
   );
 }

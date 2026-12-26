@@ -24,7 +24,7 @@ const CM: Role[] = [...C, "media"];
 const NONE: Role[] = [];
 
 type Ctx = Record<"ws" | "company" | "contact" | "stage" | "opportunity" | "connection" | "campaign" | "product"
-  | "competitor" | "cadence" | "enrollment" | "task" | "run" | "source" | "partnership" | "experiment" | "authorization" | "skill" | "skillVersion" | "process" | "processVersion" | "user", string>;
+  | "competitor" | "cadence" | "enrollment" | "task" | "run" | "source" | "partnership" | "experiment" | "authorization" | "skill" | "skillVersion" | "process" | "processVersion" | "plan" | "material" | "landingPage" | "landingVersion" | "landingVersionB" | "landingExperiment" | "user", string>;
 type Spec = {
   read: Role[]; insert: Role[]; update: Role[]; delete: Role[];
   /** Linha válida; `n` diferencia as colunas únicas. */
@@ -36,7 +36,7 @@ const spec = (read: Role[], write: Role[], row: Spec["row"], over: Partial<Spec>
   ({ read, insert: write, update: write, delete: write, row, ...over });
 
 /** A ordem importa: pais antes dos filhos (a chave em Ctx é preenchida com o id da linha semeada). */
-const TABLES: Record<string, Spec & { as?: keyof Ctx }> = {
+const TABLES: Record<string, Spec & { as?: keyof Ctx; rows?: number }> = {
   radar_settings: spec([...C, "media", "finance"], M, (c) => ({ workspace_id: c.ws }), { delete: NONE }),
   wallet_settings: spec(C, O, (c) => ({ workspace_id: c.ws }), { delete: NONE }),
   emergency_stops: spec([...C, "media", "production", "finance"], O, (c) => ({ workspace_id: c.ws }), { delete: NONE }),
@@ -90,10 +90,18 @@ const TABLES: Record<string, Spec & { as?: keyof Ctx }> = {
   processes: { ...spec(C, NONE, (c, n) => ({ workspace_id: c.ws, slug: `p-${n}`.replace(/[^a-z0-9-]/g, "-") })), as: "process" },
   process_versions: { ...spec(C, NONE, (c, n) => ({ workspace_id: c.ws, process_id: c.process, number: n === "seed" ? 1 : 2, content: "{}", content_hash: "h" })), as: "processVersion" },
   process_runs: spec(C, NONE, (c, n) => ({ workspace_id: c.ws, process_id: c.process, version_id: c.processVersion, trigger: "manual", slot: n })),
+  seasonal_plans: { ...spec(CM, NONE, (c, n) => ({ workspace_id: c.ws, event_name: n, edition: 2027, target_date: "2027-01-01", windows: "{}" })), as: "plan" },
+  seasonal_steps: spec(CM, NONE, (c, n) => ({ workspace_id: c.ws, plan_id: c.plan, key: n, title: "t", position: 0, due_on: "2027-01-01" })),
+  materials: { ...spec(CM, NONE, (c, n) => ({ workspace_id: c.ws, type: "gift_guide", slug: "guia", version: n === "seed" ? 1 : 2, title: "t", content: "{}", content_hash: "h", as_of: "2027-01-01" })), as: "material" },
+  material_downloads: spec(C, NONE, (c, n) => ({ workspace_id: c.ws, material_id: c.material, slug: "guia", idempotency_key: n })),
   director_reports: spec(M, NONE, (c) => ({ workspace_id: c.ws, kind: "daily", period_start: "2026-01-01", content: "{}" })),
   director_briefings: spec(M, NONE, (c) => ({ workspace_id: c.ws, kind: "daily", period_start: "2026-01-01", content: "{}" })),
   director_items: spec(M, NONE, (c, n) => ({ workspace_id: c.ws, day: "2026-01-01", key: n, title: "t", href: "/x", score: 1, next_action: "a" })),
   quality_findings: spec(M, NONE, (c, n) => ({ workspace_id: c.ws, channel: "email", origin: "human", subject_id: n, content_hash: "h", result: "APROVADO", severity: "soft", status: "warned" })),
+  landing_page_versions: { ...spec([...C, "media"], [...M, "media"], (c, n) => ({ workspace_id: c.ws, page_id: c.landingPage, number: n === "seed" ? 1 : 2, content: "{}" }), { update: NONE, delete: NONE }), as: "landingVersion", rows: 2 },
+  landing_publications: spec([...C, "media"], [...M, "media"], (c) => ({ workspace_id: c.ws, page_id: c.landingPage, action: "unpublish" }), { update: NONE, delete: NONE }),
+  landing_experiments: { ...spec([...C, "media"], [...M, "media"], (c, n) => ({ workspace_id: c.ws, page_id: c.landingPage, hypothesis: "hipótese de teste", version_a: c.landingVersion, version_b: c.landingVersionB, min_sample: 50, status: n === "seed" ? "running" : "stopped" })), as: "landingExperiment" },
+  landing_events: spec([...C, "media"], NONE, (c, n) => ({ workspace_id: c.ws, page_id: c.landingPage, variant: "a", visitor: n, kind: "view" })),
   revenue_goals: spec([...M, "finance"], M, (c, n) => ({ workspace_id: c.ws, month: `${2000 + [...n].reduce((t, x) => t + x.charCodeAt(0), 0)}-01-01`, target_cents: 100 })),
   revenue_exclusions: spec([...C, "media", "finance"], M, (c) => ({ workspace_id: c.ws, opportunity_id: c.opportunity, reason: "test" })),
 };
@@ -109,6 +117,8 @@ const RPCS = {
   publish_skill_version: "service",
   respond_proposal: "service",
   is_company_protected: "member",
+  publish_landing_version: "editor",
+  unpublish_landing: "editor",
 } as const;
 
 let pg: PGlite, A: Ctx, B: Ctx, ownerB: string;
@@ -171,6 +181,8 @@ async function seed(ws: string, slug: string, user: string): Promise<Ctx> {
     "insert into campaigns (workspace_id, connection_id, channel, name, daily_budget_cents) values ($1,$2,'google_search','Campanha',100) returning id",
     [ws, c.connection]);
   c.product = await one("insert into products (workspace_id, slug, name) values ($1,'caneca','Caneca') returning id", [ws]);
+  c.landingPage = await one("insert into landing_pages (workspace_id, slug, title) values ($1,'pagina','Página') returning id", [ws]);
+  c.landingVersionB = await one("insert into landing_page_versions (workspace_id, page_id, number, content) values ($1,$2,99,'{}') returning id", [ws, c.landingPage]);
   for (const [table, s] of Object.entries(TABLES)) {
     const r = await insert(table, s.row(c, "seed"));
     if (s.as) c[s.as] = r.rows[0].id;
@@ -222,7 +234,7 @@ describe.each(Object.entries(TABLES))("%s", (table, s) => {
   it("leitura por papel", async () => {
     const got: Record<string, number> = {};
     for (const actor of ACTORS) got[actor] = await visible(actor, table, A.ws);
-    expect(got).toEqual(Object.fromEntries(ACTORS.map((a) => [a, s.read.includes(a as Role) ? 1 : 0])));
+    expect(got).toEqual(Object.fromEntries(ACTORS.map((a) => [a, s.read.includes(a as Role) ? s.rows ?? 1 : 0])));
   });
 
   it("inserir, alterar e apagar por papel", async () => {
@@ -310,6 +322,8 @@ describe("RPCs", () => {
     is_company_protected: ["select is_company_protected($1, $2) as r", [c.ws, c.company]],
     respond_proposal: ["select respond_proposal('x', gen_random_uuid(), 'approved', $1, null) as r", [c.ws]],
     publish_skill_version: ["select publish_skill_version($1, gen_random_uuid(), gen_random_uuid()) as r", [c.ws]],
+    publish_landing_version: ["select publish_landing_version($1, $2, gen_random_uuid()) as r", [c.ws, c.landingPage]],
+    unpublish_landing: ["select unpublish_landing($1, $2) as r", [c.ws, c.landingPage]],
   } satisfies Record<keyof typeof RPCS, [string, unknown[]]>)[name] as [string, unknown[]];
   const approvalOf = (c: Ctx) => one("select id from approvals where workspace_id = $1", [c.ws]);
   const result = async (actor: Actor | { id: string }, q: [string, unknown[]]) => as(actor, async () => {

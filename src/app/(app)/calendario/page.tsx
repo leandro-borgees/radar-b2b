@@ -3,7 +3,9 @@ import { requireContext } from "@/lib/auth";
 import { date, today } from "@/lib/format";
 import { COMMERCIAL } from "@/lib/roles";
 import { BASE_YEAR, CATEGORIES, CATEGORY_LABEL, MONTHS, prospectFrom, type Category } from "@/modules/intel/calendar";
-import { copyToNextYear, importCalendar, removeEvent, saveEvent } from "./actions";
+import Link from "next/link";
+import { computeDates, copyToNextYear, importCalendar, removeEvent, saveEvent } from "./actions";
+import { planEvent } from "./campanhas/actions";
 
 type Row = {
   id: string; name: string; year: number; month: number; starts_on: string | null; ends_on: string | null; category: Category;
@@ -64,10 +66,14 @@ export default async function Page({ searchParams }: { searchParams: Promise<Par
   if (error) throw new Error(error.message);
   const rows = data as Row[];
 
+  const categories = manager
+    ? (await supabase.from("categories").select("id,name").eq("workspace_id", workspace.id).order("name")).data ?? [] : [];
+
   return (
     <>
       <PageHeader title="Calendário" hint="Datas e feiras, com quando começar a prospectar" />
       <Flash params={params} />
+      <p className="mb-4 text-sm"><Link className="underline" href="/calendario/campanhas">Campanhas sazonais (planos e antecedência)</Link></p>
       <form className="mb-4 grid gap-2 sm:grid-cols-4">
         <input className={inputCls} type="number" name="ano" min={2024} max={2100} defaultValue={year} aria-label="Ano" />
         <select className={inputCls} name="categoria" defaultValue={category ?? ""} aria-label="Categoria">
@@ -80,6 +86,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<Par
       {manager && (
         <div className="mb-4 flex flex-wrap gap-2">
           {year === BASE_YEAR && <form action={importCalendar}><button className={buttonCls}>Importar calendário-base {BASE_YEAR}</button></form>}
+          {rows.length > 0 && <form action={computeDates}><input type="hidden" name="year" value={year} /><button className={ghostCls}>Calcular datas móveis e fixas</button></form>}
           {rows.length > 0 && year < 2100 && (
             <form action={copyToNextYear}><input type="hidden" name="year" value={year} /><button className={ghostCls}>Copiar {year} para {year + 1} (como estimativa)</button></form>
           )}
@@ -112,6 +119,17 @@ export default async function Page({ searchParams }: { searchParams: Promise<Par
                     <p className="text-stone-600">
                       Fonte: {e.source_url ? <a className="underline" href={e.source_url} target="_blank" rel="noreferrer">{e.source_name}</a> : e.source_name}
                     </p>
+                    {manager && !over && e.active && e.starts_on && (
+                      <form action={planEvent} className="mt-1">
+                        <input type="hidden" name="event" value={e.id} />
+                        <select className={inputCls + " mr-2 w-auto"} name="category" aria-label={`Categoria das ofertas de ${e.name}`}>
+                          <option value="">Todo o catálogo</option>
+                          {categories.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+                        </select>
+                        <input className={inputCls + " mr-2 w-40"} name="budget" type="number" min={0} step="0.01" placeholder="Orçamento (R$)" aria-label={`Orçamento sugerido de ${e.name}`} />
+                        <button className={ghostCls}>Planejar campanha</button>
+                      </form>
+                    )}
                     {manager && (
                       <details className="mt-1">
                         <summary className="cursor-pointer text-stone-600">Editar</summary>

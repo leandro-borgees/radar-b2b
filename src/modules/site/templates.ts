@@ -24,5 +24,21 @@ export const PAGE_TEMPLATES = {
     title: "Squeezes personalizados para empresas e eventos",
     body: "Squeezes com a sua marca para ações de equipe, eventos esportivos e relacionamento.\nConte a data e a quantidade aproximada. Respondemos com opções de modelo e gravação.",
   },
+  onboarding: {
+    title: "Kits de onboarding para novos colaboradores",
+    body: "Kits de boas-vindas com a sua marca para quem está chegando na equipe.\nConte quantas pessoas entram, a data de início e o que não pode faltar. Respondemos com composições possíveis.",
+  },
+  fim_de_ano: {
+    title: "Brindes de fim de ano para equipe e clientes",
+    body: "Brindes e kits com a sua marca para encerrar o ano com equipe, clientes e parceiros.\nConte a data em que precisa entregar, a quantidade e a faixa de investimento. Respondemos com opções e o prazo possível.",
+  },
+  sustentaveis: {
+    title: "Brindes com proposta sustentável",
+    body: "Opções de brindes reutilizáveis ou de materiais alternativos, conforme o catálogo disponível.\nConte o objetivo e o que importa para a sua empresa. Informamos o material de cada opção antes de você decidir.",
+  },
+  congressos: {
+    title: "Brindes e kits para congressos",
+    body: "Itens com a sua marca para credenciamento, participantes e palestrantes.\nConte a data, o local e a quantidade aproximada. Respondemos com opções adequadas ao público.",
+  },
   vazia: { title: "", body: "" },
 } as const;

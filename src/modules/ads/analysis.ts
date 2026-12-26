@@ -2,7 +2,9 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { today } from "@/lib/format";
 import { fetchAll } from "@/modules/reports/fetch";
+import { loadExclusions } from "@/modules/reports/sales";
 import { fillCampaigns } from "./account";
+import { loadFunnel } from "./funnel";
 import { LIMITS, recommend, type MetricRow, type Recommendation, type TermRow } from "./recommend";
 
 const AD_CHANNEL: Record<string, string> = { google_ads: "google_search", instagram_ads: "instagram", meta_ads: "instagram" };
@@ -14,20 +16,37 @@ export async function analyze(db: SupabaseClient, workspaceId: string, timeZone:
     "channel,campaign_external_id,creative_key,currency,source,cost_cents,impressions,clicks").gte("day", since).order("id").range(a, b));
   const terms = await fetchAll<TermRow>((a, b) => table("ad_search_terms",
     "campaign_external_id,term,cost_cents,clicks,conversions,source").gte("day", since).order("id").range(a, b));
-  const opps = await fillCampaigns(db, workspaceId, await fetchAll<{ attributed_origin: { channel?: string; campaign_id?: string; ad_id?: string } | null }>((a, b) =>
-    table("opportunities", "attributed_origin").gte("created_at", `${since}T00:00:00Z`).order("id").range(a, b)));
+  const opps = await fillCampaigns(db, workspaceId, await fetchAll<{ id: string; attributed_origin: { channel?: string; campaign_id?: string; ad_id?: string } | null }>((a, b) =>
+    table("opportunities", "id,attributed_origin").gte("created_at", `${since}T00:00:00Z`).order("id").range(a, b)));
   const campaigns = await fetchAll<{ external_id: string | null; name: string }>((a, b) =>
     table("campaigns", "external_id,name").order("id").range(a, b));
   const leads = new Map<string, number>();
   const gaps = new Set<string>();
-  for (const o of opps) {
+  // Teste, simulação e duplicata não contam como lead.
+  const { ids: excluded } = await loadExclusions(db, workspaceId);
+  for (const o of opps.filter((x) => !excluded.has(x.id))) {
     const id = o.attributed_origin?.campaign_id;
     const channel = AD_CHANNEL[o.attributed_origin?.channel ?? ""];
     if (id) leads.set(id, (leads.get(id) ?? 0) + 1);
     else if (channel) gaps.add(channel);
   }
   const names = new Map(campaigns.flatMap((c) => (c.external_id ? [[c.external_id, c.name] as const] : [])));
-  return recommend({ metrics, terms, leads, names, gaps });
+  // A página de destino é julgada só pelo funil, que sabe quando o lead veio de formulário da plataforma.
+  const list = recommend({ metrics, terms, leads, names, gaps }).filter((r) => r.kind !== "landing_page");
+  // Etapas depois do clique (CRM até o pedido). Entram na mesma lista: o que fica de fora é removido ao salvar.
+  const funnel = await loadFunnel(db, workspaceId, "owner", { from: since, to: today(timeZone, now) }, timeZone, "first", now);
+  for (const row of funnel.rows) {
+    for (const d of row.diagnoses) {
+      // Amostra e falta de rastreamento já saem das regras de mídia acima.
+      if (d.kind === "sample" || d.kind === "tracking") continue;
+      list.push({
+        kind: d.kind, campaignExternalId: row.campaign, title: `${names.get(row.campaign) ?? row.campaign}: ${d.title}`,
+        evidence: { campaign: row.campaign, ...d.evidence }, window_days: LIMITS.windowDays, sample_size: d.sample,
+        risk: d.risk, confidence: d.confidence, dedupe_key: `${d.kind}:${row.campaign}:`,
+      });
+    }
+  }
+  return list;
 }
 
 /**

@@ -4,12 +4,18 @@ import { enqueue, type ModuleJobs } from "@/lib/jobs";
 import { stoppedWorkspaces } from "@/modules/maintenance/emergency";
 import { pausedWorkspaces } from "@/modules/maintenance/pause";
 import { importFromApi } from "./import";
+import { queueReconciliations } from "./reconcile-job";
+import { reconcileAdChange } from "./reservation";
 import { sendConversion } from "./send";
 
 export const jobs: ModuleJobs = {
   handlers: {
     "ads.conversion": async (job, db) => {
       if (job.workspace_id) await sendConversion(db, job.workspace_id, String(job.payload.id));
+    },
+    // Só leitura na plataforma: confere o que houve com uma mudança sem resultado confirmado.
+    "ads.reconcile": async (job, db) => {
+      if (job.workspace_id) await reconcileAdChange(db, job.workspace_id, String(job.payload.id));
     },
     "ads.import": async (job, db) => {
       if (!job.workspace_id) return;
@@ -21,6 +27,8 @@ export const jobs: ModuleJobs = {
   schedule: async (db) => {
     const hour = new Date().toISOString().slice(0, 13);
     const paused = await pausedWorkspaces(db);
+    // Falha aqui (ex.: migração 0027 ausente) não pode parar as demais rotinas de anúncios.
+    await queueReconciliations(db, paused).catch((e) => console.error("ads.reconcile", e instanceof Error ? e.message : e));
     if (flag("ALLOW_LIVE_CONVERSIONS")) {
       // Os que estão há mais tempo sem tentativa primeiro; no máximo uma por hora.
       let pending = db.from("conversion_events").select("id, workspace_id")

@@ -45,5 +45,5 @@ export async function loadAttribution(db: SupabaseClient, workspaceId: string, r
   const monthlyCosts = await fetchAll<{ channel: string; monthly_cost_cents: number }>((a, b) =>
     table("channel_configs", "channel,monthly_cost_cents").order("id").range(a, b));
   const days = Math.round((Date.parse(p.to) - Date.parse(p.from)) / 86_400_000) + 1;
-  return { can, untouched, ...buildReport({ leads, sales, spend, monthlyCosts, days }) };
+  return { can, untouched, leads, ...buildReport({ leads, sales, spend, monthlyCosts, days }) };
 }

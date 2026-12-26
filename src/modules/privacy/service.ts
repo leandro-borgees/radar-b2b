@@ -4,6 +4,7 @@
  * Nada aqui roda sozinho: a retenção só lista candidatos para revisão.
  * Exige cliente service_role; workspaceId resolvido no servidor.
  */
+import { anonymizeLandingEvents } from "@/modules/site/landing";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { phoneE164 } from "@/lib/format";
 import { hasSuppression, suppress, suppressionValues } from "@/modules/contacts/suppression";
@@ -82,6 +83,9 @@ async function linked(db: SupabaseClient, ws: string, c: Contact) {
     activities: await by("activities", "opportunity_id", oppIds),
     qualifications: await by("lead_qualifications", "opportunity_id", oppIds),
     conversions: await by("conversion_events", "opportunity_id", oppIds),
+    // Capturas de materiais (0037), sem o hash do link.
+    materialDownloads: (await hasTable(db, "material_downloads") ? await by("material_downloads", "contact_id", [c.id]) : [])
+      .map((r): Row => ({ ...r, token_hash: undefined })),
     // Memória da empresa e recomendações de kit (0036). Sem as tabelas, não há o que tratar.
     ...(await hasTable(db, "company_memory")
       ? { companyMemory: await by("company_memory", "contact_id", [c.id]),
@@ -199,6 +203,7 @@ export async function anonymizeSubject(
       ...(String(q.document ?? "").replace(/\D/g, "").length === 14 ? {} : { document: null }),
     });
   }
+  await anonymizeLandingEvents(db, ws, d.quoteRequests.map((q) => q.id as string));
   // Repetição (ex.: apelido lembrado depois): o cadastro já não tem nome, só os apelidos valem.
   const name = c.name === ANONYMOUS ? "" : c.name.trim();
   const aliases = (options.aliases ?? []).map((a) => a.trim()).filter((a) => a.length > 1);
@@ -233,6 +238,13 @@ export async function anonymizeSubject(
   // Auditoria das decisões dele (guarda o nome digitado).
   await clearDecisionAudit(db, ws, "quote_versions", decisions.map((r) => String(r.quote_version_id)));
   await clearDecisionAudit(db, ws, "art_versions", ids(arts) as string[]);
+  // Capturas: o link morre e a origem fica só com o canal.
+  for (const m of d.materialDownloads) {
+    await patch("material_downloads", [m.id], {
+      token_hash: null, token_expires_at: null, marketing_opt_in: false,
+      origin: { channel: (m.origin as { channel?: string } | null)?.channel ?? "unknown" },
+    });
+  }
   // Links em aberto não valem mais.
   const now = new Date().toISOString();
   await patch("proposal_links", ids(d.proposalLinks.filter((l) => !l.revoked_at)), { revoked_at: now });

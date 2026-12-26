@@ -22,7 +22,7 @@ const check = (r: { error: { message: string } | null }) => {
 };
 
 /** Reserva abandonada: sem tentativa de envio é apagada; com tentativa vira incerta. Nunca é liberada só pelo tempo. */
-async function sweep(admin: SupabaseClient, ws: string, connectionId: string, now: Date) {
+export async function sweepReservations(admin: SupabaseClient, ws: string, connectionId: string, now: Date) {
   const cutoff = new Date(now.getTime() - GRACE_MS).toISOString();
   check(await admin.from(RESERVATIONS).delete().eq("workspace_id", ws).eq("connection_id", connectionId)
     .eq("status", "reserved").is("attempted_at", null).lt("created_at", cutoff));
@@ -35,7 +35,7 @@ export async function reserve(admin: SupabaseClient, ws: string, row: {
   external_id: string; new_daily_budget_cents: number | null;
 }, now: Date): Promise<{ id: string } | { blocker: string }> {
   try {
-    await sweep(admin, ws, row.connection_id, now);
+    await sweepReservations(admin, ws, row.connection_id, now);
     const r = await admin.from(RESERVATIONS).insert({ workspace_id: ws, ...row }).select("id").single();
     if (r.error?.code === "23505") {
       return { blocker: "Há outra mudança em andamento nesta conta, ou esta aprovação já foi executada." };

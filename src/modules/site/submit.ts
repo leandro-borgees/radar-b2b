@@ -9,6 +9,7 @@ import { inspectUpload, isUploadPath } from "@/modules/sales/direct-upload";
 import { MB, readUpload, safeName, storagePath, type Mime, type Upload } from "@/modules/sales/files";
 import { publishedProduct } from "./data";
 import { checkAgainstPublished, quoteSchema, type QuoteInput } from "./form";
+import { recordLandingEvent, resolveArm } from "./landing";
 import { parseOrigin } from "./origin";
 
 export const PUBLIC_UPLOAD_LIMIT = 8 * MB;
@@ -66,6 +67,17 @@ export async function submitQuote(db: SupabaseClient, fields: Record<string, str
   }
 
   const origin = parseOrigin(fields);
+  // Qual página e variante geraram o pedido; segue para a oportunidade e a atribuição.
+  // Variante e versão são decididas aqui, não pelo que o formulário diz. Falha na medição não derruba o pedido.
+  const arm = input.page
+    ? await resolveArm(db, ws.id, input.page, fields.radar_visitor, fields.page_variant)
+      .catch((e) => (console.error("variante da página", e instanceof Error ? e.message : e), null))
+    : null;
+  if (input.page) {
+    origin.landing_page = input.page;
+    if (arm?.versionId) origin.landing_version = arm.versionId;
+    if (arm?.experimentId) origin.landing_variant = arm.variant;
+  }
   const description = [input.description, ...extra, input.page ? `Página: ${input.page}` : ""].filter(Boolean).join("\n") || null;
   let row: { id: string; protocol: string; public_ref: string } | null = null;
   for (let attempt = 0; !row && attempt < 5; attempt++) {
@@ -84,6 +96,11 @@ export async function submitQuote(db: SupabaseClient, fields: Record<string, str
     }
   }
   if (!row) throw new Error("Não foi possível gerar o protocolo.");
+
+  // Medição nunca derruba o pedido.
+  if (arm) {
+    await recordLandingEvent(db, ws.id, arm, "lead", row.id).catch((e) => console.error("lead da página", e instanceof Error ? e.message : e));
+  }
 
   if (direct) {
     const record = {

@@ -1,27 +1,48 @@
+import type { Metadata } from "next";
 import { randomUUID } from "node:crypto";
+import { cookies, headers } from "next/headers";
 import { notFound } from "next/navigation";
-import { getSite, publishedProducts } from "@/modules/site/data";
-import { QuoteForm } from "../../quote-form";
-import { ProductGrid } from "../../parts";
+import { appUrl } from "@/lib/env";
+import { catalogUrl, getSite, publishedProducts } from "@/modules/site/data";
+import { liveLanding } from "@/modules/site/landing";
+import { VISITOR_COOKIE } from "@/modules/site/variant";
+import { LandingView } from "../../landing-view";
+import { ViewBeacon } from "./view-beacon";
 
-export default async function CampaignPage({ params }: { params: Promise<{ slug: string; page: string }> }) {
+type Props = { params: Promise<{ slug: string; page: string }> };
+
+async function load({ params }: Props) {
   const { slug, page } = await params;
-  const { db, ws, base } = await getSite(slug);
-  const { data } = await db.from("landing_pages").select("slug,title,body,category_id")
-    .eq("workspace_id", ws.id).eq("slug", page).eq("published", true).maybeSingle();
-  if (!data) notFound();
+  const site = await getSite(slug);
+  const live = await liveLanding(site.db, site.ws.id, page, (await cookies()).get(VISITOR_COOKIE)?.value);
+  if (!live) notFound();
+  return { slug, live, ...site };
+}
+
+export async function generateMetadata(props: Props): Promise<Metadata> {
+  const { slug, live, base, brand, name } = await load(props);
+  const h = await headers();
+  // Domínio próprio só quando o visitante chegou por ele; há domínios usados apenas para iframe.
+  const origin = base === "" ? `https://${h.get("x-forwarded-host") ?? h.get("host")}` : appUrl();
+  const url = `${origin}${base === "" ? "" : `/s/${slug}`}/campanha/${live.page.slug}`;
+  const c = live.content;
+  const title = c.seo_title || c.title;
+  const description = c.seo_description || c.body.split("\n")[0].slice(0, 160) || undefined;
+  return {
+    title, description, alternates: { canonical: url },
+    openGraph: { title, description, url, siteName: name, type: "website", locale: "pt_BR", ...(brand.logo_path ? { images: [catalogUrl(brand.logo_path)] } : {}) },
+  };
+}
+
+export default async function CampaignPage(props: Props) {
+  const { slug, live, ws, base } = await load(props);
   // Sem categoria a página não mostra vitrine: nada de produto que não foi escolhido.
-  const products = data.category_id ? await publishedProducts(ws.id, data.category_id) : [];
+  const products = live.content.category_id ? await publishedProducts(ws.id, live.content.category_id) : [];
   return (
     <>
-      <h1 className="max-w-3xl text-4xl font-black leading-tight">{data.title}</h1>
-      {data.body && <p className="mt-4 max-w-2xl whitespace-pre-line text-lg">{data.body}</p>}
-      <a href="#cotar" className="mt-5 inline-block bg-[var(--brand)] px-5 py-3 font-bold text-white">Quero opções para meu evento</a>
-      {!!products.length && <div className="mt-10"><ProductGrid products={products} base={base} /></div>}
-      <section id="cotar" className="mt-10">
-        <h2 className="mb-4 text-2xl font-black">Conte sobre o evento</h2>
-        <QuoteForm slug={slug} idempotencyKey={randomUUID()} page={data.slug} />
-      </section>
+      <LandingView content={live.content} products={products} base={base} slug={slug} page={live.page.slug} formKey={randomUUID()}
+        variant={live.experiment ? live.variant : undefined} versionId={live.versionId || undefined} />
+      <ViewBeacon slug={slug} page={live.page.slug} />
     </>
   );
 }

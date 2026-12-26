@@ -11,7 +11,8 @@ const RISK: Record<string, string> = { low: "baixo", medium: "médio", high: "al
 const CONFIDENCE: Record<string, string> = { insufficient: "amostra insuficiente", low: "baixa", medium: "média", high: "alta" };
 const KIND: Record<string, string> = {
   negative_term: "Termo para negativar", waste: "Desperdício", creative: "Criativo", landing_page: "Página de destino",
-  tracking: "Rastreamento", sample: "Amostra",
+  tracking: "Rastreamento", sample: "Amostra", ctr: "Poucos cliques", qualification: "Qualificação",
+  delay: "Demora comercial", closing: "Fechamento", margin: "Margem",
 };
 
 export default async function Page({ searchParams }: {

@@ -45,6 +45,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ d
       <PageHeader title="Canais e atribuição" hint={`Leads criados de ${date(period.from)} a ${date(period.to)}.`}>
         <Link className={ghostCls} href="/marketing/contato">Canais de contato</Link>
         <Link className={ghostCls} href="/marketing/canais">Configurar canais</Link>
+        <Link className={ghostCls} href="/marketing/materiais">Materiais gratuitos</Link>
       </PageHeader>
       <form className="mb-4 flex flex-wrap gap-2">
         <input type="date" name="de" defaultValue={period.from} aria-label="De" className={inputCls + " md:w-44"} />

@@ -4,20 +4,22 @@ import { requireContext } from "@/lib/auth";
 import { flag } from "@/lib/env";
 import { brl, date } from "@/lib/format";
 import { ACTIONS, monthlyCapCents, type Action } from "@/modules/ads/executor";
-import { createAuthorization, executeChange, requestChange, revokeAuthorization } from "./actions";
+import { checkChange, createAuthorization, executeChange, requestChange, revokeAuthorization } from "./actions";
 
 const APPROVAL: Record<string, string> = { pending: "Aguardando aprovação", approved: "Aprovado", rejected: "Recusado", used: "Usado", revoked: "Substituído", expired: "Expirado" };
 
 export default async function Page({ searchParams }: { searchParams: Promise<{ todas?: string; ok?: string; erro?: string }> }) {
   const sp = await searchParams;
   const { supabase, workspace, role } = await requireContext(["owner", "commercial_manager", "media"]);
-  const [auths, connections, campaigns, approvals] = await Promise.all([
+  const [auths, connections, campaigns, approvals, pending] = await Promise.all([
     supabase.from("ad_authorizations").select("id,connection_id,campaign_id,actions,max_daily_budget_cents,max_changes_per_day,expires_at,revoked_at")
       .eq("workspace_id", workspace.id).order("created_at", { ascending: false }).limit(100),
     supabase.from("connections").select("id,display_name").eq("workspace_id", workspace.id).in("provider", ["google_ads", "instagram_ads"]),
     supabase.from("campaigns").select("id,name,connection_id,external_id,daily_budget_cents").eq("workspace_id", workspace.id),
     supabase.from("approvals").select("id,title,status,amount_cents,expires_at").eq("workspace_id", workspace.id)
       .eq("action_kind", "ads.change").order("created_at", { ascending: false }).limit(20),
+    supabase.from("ad_budget_reservations").select("id,connection_id,campaign_id,action,status,new_daily_budget_cents,attempted_at")
+      .eq("workspace_id", workspace.id).in("status", ["reserved", "uncertain"]).order("created_at").limit(50),
   ]);
   if (auths.error) throw new Error(auths.error.message);
   const now = new Date().toISOString();
@@ -67,6 +69,28 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ t
       ) : <Empty>Nenhuma autorização.</Empty>}
 
       <div className="mt-6 space-y-4">
+        {!!pending.data?.length && (
+          <Card title="Mudanças sem resultado confirmado">
+            <p className="mb-2 text-sm text-stone-600">
+              Enquanto não houver confirmação, a conta não aceita outra mudança. Conferir apenas lê a plataforma; nada é reenviado.
+            </p>
+            <ul className="space-y-2 text-sm">
+              {pending.data.map((r) => (
+                <li key={r.id} className="flex flex-wrap items-center gap-2">
+                  <span>
+                    {account(r.connection_id)} · {campaigns.data?.find((c) => c.id === r.campaign_id)?.name ?? "campanha removida"} · {ACTIONS[r.action as Action]}
+                    {r.new_daily_budget_cents !== null ? ` para ${brl(Number(r.new_daily_budget_cents))}` : ""}
+                    {r.attempted_at ? ` · enviada em ${date(r.attempted_at, workspace.timezone)}` : ""}
+                  </span>
+                  <Badge tone="warn">{r.status === "uncertain" ? "Sem confirmação" : "Em andamento"}</Badge>
+                  {role === "owner" && r.status === "uncertain" && flag("ALLOW_LIVE_ADS") && (
+                    <form action={checkChange}><input type="hidden" name="id" value={r.id} /><button className={ghostCls}>Conferir agora</button></form>
+                  )}
+                </li>
+              ))}
+            </ul>
+          </Card>
+        )}
         {role === "owner" && (
           <Card title="Nova autorização">
             {connections.data?.length ? (

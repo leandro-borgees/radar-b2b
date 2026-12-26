@@ -77,6 +77,16 @@ export const PROCESS_CATALOG: Item[] = [
     agent("analise", "Relatório e sugestões", "analyst:analyst.report"),
     human("decidir", "Decidir os ajustes sugeridos", ["analise"], 72),
   ], { frequency: "Semanal" }),
+  item("campanha-sazonal", "Campanha sazonal", "Planejar uma data do calendário com antecedência.", [
+    human("demanda", "Identificar a demanda e quem pode comprar"),
+    human("ofertas", "Selecionar ofertas viáveis no prazo", ["demanda"]),
+    human("margem", "Revisar preço e margem das ofertas", ["ofertas"]),
+    human("materiais", "Gerar material e página em rascunho", ["margem"]),
+    human("aprovar", "Aprovar a campanha no calendário", ["materiais"]),
+    human("campanha", "Acionar os canais elegíveis", ["aprovar"]),
+    human("medir", "Medir o resultado", ["campanha"]),
+    human("encerrar", "Encerrar e registrar o aprendizado", ["medir"]),
+  ], { trigger: { type: "manual" }, maxOpenRuns: 5, frequency: "Por data do calendário" }),
   item("alertas", "Alertas operacionais", "Conferir o que precisa de atenção.", [
     agent("plano", "Levantar riscos e pendências", "director:director.plan"),
     human("tratar", "Tratar os alertas", ["plano"], 8),

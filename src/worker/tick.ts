@@ -10,6 +10,7 @@ import { jobs as studio } from "@/modules/studio/jobs";
 import { jobs as partnerships } from "@/modules/partnerships/jobs";
 import { jobs as tenders } from "@/modules/tenders/jobs";
 import { jobs as retention } from "@/modules/retention/jobs";
+import { jobs as seasonal } from "@/modules/seasonal/jobs";
 import { jobs as learning } from "@/modules/learning/jobs";
 import { jobs as scoring } from "@/modules/scoring/jobs";
 import { jobs as ads } from "@/modules/ads/jobs";
@@ -26,7 +27,7 @@ import { jobs as pncp } from "@/modules/signals/pncp-jobs";
 import { jobs as whatsapp } from "@/modules/whatsapp/jobs";
 
 const modules: ModuleJobs[] = [radar, whatsapp, ads, reactivation, maintenance, contacts, pncp,
-  agents, director, intel, cadence, attendance, marketing, studio, partnerships, tenders, retention, learning, scoring, processes];
+  agents, director, intel, cadence, attendance, marketing, studio, partnerships, tenders, retention, learning, scoring, processes, seasonal];
 const handlers = Object.assign({}, ...modules.map((m) => m.handlers));
 const db = adminClient();
 

@@ -149,7 +149,9 @@ export async function syncRetention(db: SupabaseClient, ws: string,
     ...(await loadLost(db, ws, o.timezone)).flatMap((l) => recovery(l) ?? []),
   ];
   const blocked = await blockChecker(db, ws);
-  const fresh = suggestions.filter((x) => !outcomes.has(x.dedupeKey));
+  // Empresa com contato sazonal aberto não ganha recompra em paralelo; a sugestão volta quando ele for resolvido.
+  const seasonal = new Set(existing.filter((r) => r.status === "open" && String(r.dedupe_key).startsWith("season:")).map((r) => s(r.company_id)));
+  const fresh = suggestions.filter((x) => !outcomes.has(x.dedupeKey) && !(x.kind === "repurchase" && seasonal.has(x.companyId)));
   if (fresh.length) {
     const { error } = await db.from("retention_actions").upsert(fresh.map((x) => ({
       workspace_id: ws, company_id: x.companyId, opportunity_id: x.opportunityId, kind: x.kind, due_on: x.dueOn,
