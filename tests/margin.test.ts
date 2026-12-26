@@ -85,6 +85,25 @@ describe("banco: exceção de margem e custo pendente (0031)", () => {
     await expect(s.publish(s.manager)).rejects.toThrow(/Margem abaixo/);
   });
 
+  it("aprovação existente não cobre preço ou custo mudado depois por quem não é proprietário", async () => {
+    const s = await scene({ pending_costs: [], floor_bps: 3000, supply_cents: 90000 });
+    await s.approve(s.owner);
+    const run = (sql: string, id = s.id) => asUser(s.pg, s.manager, () => s.pg.query(sql, [id]));
+    await expect(run("update quote_versions set discount_cents = 50000, total_cents = 50000 where id = $1")).rejects.toThrow(/proprietário/);
+    await expect(run("update quote_version_costs set supply_cents = 99000 where quote_version_id = $1")).rejects.toThrow(/proprietário/);
+    await expect(run("update quote_versions set discount_cents = 50000, total_cents = 50000, status = 'published' where id = $1")).rejects.toThrow(/proprietário/);
+    // Sem mudar número nenhum, a gestão publica a exceção que o proprietário autorizou.
+    await s.publish(s.manager);
+  });
+
+  it("gestão segue ajustando proposta aprovada só por prazo, dentro do piso", async () => {
+    const s = await scene({ pending_costs: [], floor_bps: 3000 });
+    await s.approve(s.manager);
+    await asUser(s.pg, s.manager, () => s.pg.query("update quote_versions set discount_cents = 100, total_cents = 99900 where id = $1", [s.id]));
+    await asUser(s.pg, s.manager, () => s.pg.query("update quote_version_costs set supply_cents = 61000 where quote_version_id = $1", [s.id]));
+    await s.publish(s.manager);
+  });
+
   it("dentro do piso publica sem exceção", async () => {
     const s = await scene({ pending_costs: [], floor_bps: 3000 });
     await s.publish(s.manager);

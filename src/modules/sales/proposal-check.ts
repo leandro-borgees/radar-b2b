@@ -28,7 +28,8 @@ type Space = { name: string; timezone: string; commercial_rules: Record<string, 
  */
 async function priceCheck(db: SupabaseClient, ws: string, v: Version, space: Space, billedBy: string, requireFloor: boolean) {
   const items = publicItems(v.items);
-  if (!billedBy?.trim() || !v.delivery_estimate || !items.length
+  // Publicar nunca exigiu previsão de entrega: só o envio automático não sai sem ela.
+  if (!billedBy?.trim() || (requireFloor && !v.delivery_estimate) || !items.length
     || items.some((i) => !i.description || i.quantity <= 0 || i.unit_price_cents <= 0)) return fail("Dados da proposta incompletos.");
   const costs = must(await db.from("quote_version_costs").select("*").eq("workspace_id", ws).eq("quote_version_id", v.id).maybeSingle()) as
     (Costs & { min_margin_bps?: number | null; needed_by?: unknown; lead_days?: number | null; pending_costs?: string[] | null }) | null;
@@ -42,10 +43,17 @@ async function priceCheck(db: SupabaseClient, ws: string, v: Version, space: Spa
   });
   if (priced.total !== Number(v.total_cents)) return fail("Total gravado não confere com os itens.");
   const reasons = approvalReasons({
-    priced, minMarginBps: floor, deliveryEstimate: day(v.delivery_estimate), neededBy: costs.needed_by ? day(costs.needed_by) : null,
+    priced, minMarginBps: floor, deliveryEstimate: v.delivery_estimate ? day(v.delivery_estimate) : null, neededBy: costs.needed_by ? day(costs.needed_by) : null,
     leadDays: costs.lead_days, today: today(space.timezone, new Date(v.created_at)), pending: costs.pending_costs,
   });
   if (reasons.length && !v.margin_approved_by) return fail(`Falta aprovação da gestão: ${reasons.join("; ")}.`);
+  // Aprovação registrada (0031) com a margem dentro do piso liberou só o prazo. Aprovações antigas,
+  // sem esse registro, continuam valendo.
+  if (v.margin_approved_by && (priced.total === 0 || priced.marginBps < floor)) {
+    const [last] = must(await db.from("audit_log").select("detail").eq("workspace_id", ws).eq("action", "margin_exception")
+      .eq("entity_id", v.id).order("id", { ascending: false }).limit(1)) as { detail: { abaixo_do_piso?: boolean } }[];
+    if (last?.detail?.abaixo_do_piso === false) return fail("A aprovação da gestão não cobriu margem abaixo do mínimo.");
+  }
   return { ok: true as const, items, priced };
 }
 

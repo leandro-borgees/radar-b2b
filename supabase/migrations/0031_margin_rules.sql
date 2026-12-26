@@ -1,6 +1,6 @@
 -- R3-13: custo pendente, tributos/taxas, piso efetivo e exceção de margem só do proprietário.
 -- Aditiva e idempotente. Sem ela o aplicativo segue com o comportamento anterior.
--- Reversão: restaurar private.guard_margin da 0005, remover o gatilho guard_margin_exception e as três colunas.
+-- Reversão: restaurar private.guard_margin da 0005, remover os gatilhos guard_margin_exception e guard_exception_costs e as três colunas.
 alter table public.quote_version_costs
   -- Custos que ninguém informou. Nulo = linha anterior a esta migração.
   add column if not exists pending_costs text[],
@@ -34,7 +34,7 @@ begin
     end if;
     if private.needs_exception(new.workspace_id, new.id, new.items, new.total_cents) and (new.margin_approved_by is null
        or not exists (select 1 from public.memberships m
-         where m.workspace_id = new.workspace_id and m.user_id = new.margin_approved_by and m.role = 'owner')) then
+         where m.workspace_id = new.workspace_id and m.user_id = new.margin_approved_by and m.role = 'owner' and m.revoked_at is null)) then
       raise exception 'Margem abaixo do mínimo ou custo pendente exige aprovação do proprietário';
     end if;
   end if;
@@ -45,7 +45,18 @@ end $$;
 create or replace function private.guard_margin_exception() returns trigger language plpgsql security definer set search_path = '' as $$
 declare below boolean;
 begin
-  if new.margin_approved_by is null or new.margin_approved_by is not distinct from old.margin_approved_by then return new; end if;
+  if new.margin_approved_by is null then return new; end if;
+  if new.margin_approved_by is not distinct from old.margin_approved_by then
+    -- A aprovação vale para os números aprovados: quem não é proprietário não os leva para baixo do piso.
+    if (select auth.uid()) is not null
+       and (new.items, new.total_cents, new.freight_cents, new.discount_cents)
+           is distinct from (old.items, old.total_cents, old.freight_cents, old.discount_cents)
+       and not private.has_role(new.workspace_id, '{owner}')
+       and private.needs_exception(new.workspace_id, new.id, new.items, new.total_cents) then
+      raise exception 'Somente o proprietário altera para margem abaixo do mínimo uma proposta já aprovada';
+    end if;
+    return new;
+  end if;
   below := private.needs_exception(new.workspace_id, new.id, new.items, new.total_cents);
   if (select auth.uid()) is not null then
     if new.margin_approved_by <> (select auth.uid()) then raise exception 'A aprovação é registrada em nome de quem aprova'; end if;
@@ -61,3 +72,19 @@ end $$;
 drop trigger if exists guard_margin_exception on public.quote_versions;
 create trigger guard_margin_exception before update on public.quote_versions
   for each row execute function private.guard_margin_exception();
+
+-- O mesmo vale para os custos de uma versão já aprovada.
+create or replace function private.guard_exception_costs() returns trigger language plpgsql security definer set search_path = '' as $$
+declare v public.quote_versions;
+begin
+  if (select auth.uid()) is null or to_jsonb(new) is not distinct from to_jsonb(old) then return null; end if;
+  select * into v from public.quote_versions where id = new.quote_version_id;
+  if v.margin_approved_by is not null and not private.has_role(v.workspace_id, '{owner}')
+     and private.needs_exception(v.workspace_id, v.id, v.items, v.total_cents) then
+    raise exception 'Somente o proprietário altera para margem abaixo do mínimo uma proposta já aprovada';
+  end if;
+  return null;
+end $$;
+drop trigger if exists guard_exception_costs on public.quote_version_costs;
+create trigger guard_exception_costs after update on public.quote_version_costs
+  for each row execute function private.guard_exception_costs();

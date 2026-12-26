@@ -100,6 +100,28 @@ describe("proposta: link, aceite e acompanhamento", () => {
     await floor(2000);
   });
 
+  it("sem previsão de entrega a proposta publicada ainda gera link e aceita", async () => {
+    const s = await scenario();
+    // Versões publicadas antes podem não ter previsão: publicar nunca exigiu.
+    await pg.exec("alter table quote_versions disable trigger freeze_version");
+    await pg.query("update quote_versions set delivery_estimate = null where id = $1", [s.version]);
+    await pg.exec("alter table quote_versions enable trigger freeze_version");
+    const token = await link(s.quote);
+    expect(await decide(token, s.version)).toBe("ok");
+  });
+
+  it("aprovação dada só por prazo não cobre margem que ficou abaixo do piso", async () => {
+    const s = await scenario();
+    const { user } = await seedWorkspace(pg, `aprovador${n}`);
+    // Gravada pelo gatilho da 0031: na hora da aprovação a margem estava dentro do piso.
+    await pg.query("update quote_versions set margin_approved_by = $2 where id = $1", [s.version, user]);
+    const token = await link(s.quote);
+    await floor(5000);
+    expect((await issueLink(db, db, ws, s.quote, now)).error).toMatch(/margem/);
+    expect(await decide(token, s.version)).toBe("revisar");
+    await floor(2000);
+  });
+
   it("vencida não gera link; o link acaba junto com a validade", async () => {
     const s = await scenario();
     const token = await link(s.quote);
