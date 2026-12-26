@@ -16,7 +16,7 @@ export const FUNNEL = {
 const DAY = 86_400_000;
 
 export type Delivery = { impressions: number; clicks: number; costCents: number | null };
-export type FunnelLead = { created_at: string; qualified_at: string | null; won_at: string | null; quoted_at: string | null; form: boolean };
+export type FunnelLead = { created_at: string; qualified_at: string | null; won_at: string | null; quoted_at: string | null; form: boolean; outside_window?: boolean };
 export type Diagnosis = {
   kind: "tracking" | "sample" | "ctr" | "landing_page" | "qualification" | "delay" | "closing" | "margin";
   title: string; sample: number; risk: "low" | "medium" | "high"; confidence: "insufficient" | "low" | "medium";
@@ -73,7 +73,7 @@ export function diagnose(input: {
       "o interesse esfria antes do orçamento", "responder antes; não muda a mídia");
   }
   // Orçamento recente ainda está em maturação: não conta como perdido.
-  const quoted = leads.filter((l) => l.quoted_at);
+  const quoted = leads.filter((l) => l.quoted_at && !l.outside_window);
   const mature = quoted.filter((l) => l.won_at || now - Date.parse(l.quoted_at!) >= FUNNEL.maturityDays * DAY);
   const won = mature.filter((l) => l.won_at).length;
   if (check(mature.length, FUNNEL.quoted) && won / mature.length < FUNNEL.closeRate) {
@@ -101,8 +101,8 @@ export type CampaignFunnel = {
   currency: string | null; quoted: number | null; indicators: Indicators; diagnoses: Diagnosis[];
 };
 
-export async function loadFunnel(db: SupabaseClient, ws: string, role: Role, p: Period, tz: string, model: Model = "first", now = new Date()) {
-  const report = await loadAttribution(db, ws, role, p, tz, model);
+export async function loadFunnel(db: SupabaseClient, ws: string, role: Role, p: Period, tz: string, model: Model = "first", now = new Date(), windowDays: number | null = null) {
+  const report = await loadAttribution(db, ws, role, p, tz, model, windowDays);
   const metrics = report.can.media ? await fetchAll<{ campaign_external_id: string; currency: string; cost_cents: number; impressions: number; clicks: number }>(
     (a, b) => db.from("ad_metrics").select("campaign_external_id,currency,cost_cents,impressions,clicks").eq("workspace_id", ws)
       .neq("source", "demo").gte("day", p.from).lte("day", p.to).order("id").range(a, b)) : [];
@@ -131,6 +131,7 @@ export async function loadFunnel(db: SupabaseClient, ws: string, role: Role, p: 
         return {
           created_at: x.created_at, qualified_at: l.qualified_at, won_at: l.won_at, quoted_at: quotedAt.get(l.id) ?? null,
           form: Boolean((l.attributed_origin as { form_id?: string } | null)?.form_id),
+          outside_window: (l as { outside_window?: boolean }).outside_window,
         };
       })
       : null;
@@ -147,7 +148,7 @@ export async function loadFunnel(db: SupabaseClient, ws: string, role: Role, p: 
   });
   const paid = ["google_ads", "instagram_ads", "meta_ads"];
   return {
-    can: report.can, rows,
+    can: report.can, rows, outsideWindow: report.outsideWindow,
     /** Leads pagos sem campanha reconhecida: o custo por lead das campanhas fica maior do que o real. */
     paidWithoutCampaign: report.leads.filter((l) => paid.includes(l.attributed_origin?.channel ?? "") && !l.attributed_origin?.campaign_id).length,
     unknownOrigin: report.leads.filter((l) => !l.attributed_origin?.channel || l.attributed_origin.channel === "unknown").length,

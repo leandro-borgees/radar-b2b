@@ -7,6 +7,7 @@ import { isOrder, saleFrom } from "@/modules/reports/metrics";
 import { loadOpportunities, loadSales, missingTable } from "@/modules/reports/sales";
 import { createOptionVersion } from "@/modules/sales/quoting";
 import { loadCatalog } from "./catalog";
+import { unitCost } from "./costs";
 import { ENGINE_VERSION, evaluateKit, type Evaluated, type KitRequest } from "./configure";
 import type { KitItem } from "./rules";
 
@@ -31,8 +32,10 @@ async function prepare(db: SupabaseClient, c: Choice) {
   const e = result.value;
   const evidence = e.items.map((i, n) => {
     const p = products.find((x) => x.id === i.product_id)!;
+    const cost = unitCost(p, e.option.items[n].quantity);
     return { product_id: p.id, code: p.code, name: p.name, per_kit: i.per_kit, unit_price_cents: e.option.items[n].unit_price_cents,
-      cost_cents: p.commercial!.cost_cents, reviewed_at: p.commercial!.reviewed_at };
+      cost_cents: cost.cents, reviewed_at: p.commercial!.reviewed_at,
+      ...(cost.source ? { supplier: cost.source.supplier, cost_version: cost.source.version } : {}) };
   });
   const { rules: _rules, ...brief } = c.request;
   void _rules;

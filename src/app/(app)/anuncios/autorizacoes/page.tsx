@@ -4,14 +4,14 @@ import { requireContext } from "@/lib/auth";
 import { flag } from "@/lib/env";
 import { brl, date } from "@/lib/format";
 import { ACTIONS, monthlyCapCents, type Action } from "@/modules/ads/executor";
-import { checkChange, createAuthorization, executeChange, requestChange, revokeAuthorization } from "./actions";
+import { checkChange, createAuthorization, executeChange, requestChange, revokeAuthorization, undoBudget } from "./actions";
 
 const APPROVAL: Record<string, string> = { pending: "Aguardando aprovação", approved: "Aprovado", rejected: "Recusado", used: "Usado", revoked: "Substituído", expired: "Expirado" };
 
 export default async function Page({ searchParams }: { searchParams: Promise<{ todas?: string; ok?: string; erro?: string }> }) {
   const sp = await searchParams;
   const { supabase, workspace, role } = await requireContext(["owner", "commercial_manager", "media"]);
-  const [auths, connections, campaigns, approvals, pending] = await Promise.all([
+  const [auths, connections, campaigns, approvals, pending, applied] = await Promise.all([
     supabase.from("ad_authorizations").select("id,connection_id,campaign_id,actions,max_daily_budget_cents,max_changes_per_day,expires_at,revoked_at")
       .eq("workspace_id", workspace.id).order("created_at", { ascending: false }).limit(100),
     supabase.from("connections").select("id,display_name").eq("workspace_id", workspace.id).in("provider", ["google_ads", "instagram_ads"]),
@@ -20,6 +20,9 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ t
       .eq("action_kind", "ads.change").order("created_at", { ascending: false }).limit(20),
     supabase.from("ad_budget_reservations").select("id,connection_id,campaign_id,action,status,new_daily_budget_cents,attempted_at")
       .eq("workspace_id", workspace.id).in("status", ["reserved", "uncertain"]).order("created_at").limit(50),
+    supabase.from("ad_budget_reservations").select("id,connection_id,campaign_id,new_daily_budget_cents,previous_daily_budget_cents,attempted_at")
+      .eq("workspace_id", workspace.id).eq("action", "set_budget").eq("status", "applied")
+      .order("attempted_at", { ascending: false }).limit(100),
   ]);
   if (auths.error) throw new Error(auths.error.message);
   const now = new Date().toISOString();
@@ -27,6 +30,10 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ t
   const shown = sp.todas ? auths.data : live;
   const account = (id: string) => connections.data?.find((c) => c.id === id)?.display_name ?? "conta removida";
   const published = campaigns.data?.filter((c) => c.external_id) ?? [];
+  // Só a última mudança de cada campanha, e só enquanto a verba continuar a que ela deixou.
+  const undoable = (applied.data ?? []).filter((r, i, all) => all.findIndex((x) => x.campaign_id === r.campaign_id) === i
+    && Number(r.previous_daily_budget_cents) > 0 && Number(r.previous_daily_budget_cents) !== Number(r.new_daily_budget_cents)
+    && Number(campaigns.data?.find((c) => c.id === r.campaign_id)?.daily_budget_cents) === Number(r.new_daily_budget_cents));
 
   return (
     <>
@@ -88,6 +95,33 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ t
                   )}
                 </li>
               ))}
+            </ul>
+          </Card>
+        )}
+        {(role === "owner" || role === "media") && !!undoable.length && (
+          <Card title="Desfazer mudança de verba">
+            <p className="mb-2 text-sm text-stone-600">Volta à verba anterior com a mesma aprovação e os mesmos limites; nada é enviado sem aprovar.</p>
+            <ul className="space-y-2 text-sm">
+              {undoable.map((r) => {
+                const usable = live.filter((a) => a.connection_id === r.connection_id && (!a.campaign_id || a.campaign_id === r.campaign_id)
+                  && (a.actions as string[]).includes("set_budget"));
+                return (
+                  <li key={r.id} className="flex flex-wrap items-center gap-2">
+                    <span>
+                      {campaigns.data?.find((c) => c.id === r.campaign_id)?.name ?? "campanha removida"}: de {brl(Number(r.new_daily_budget_cents))} de volta para {brl(Number(r.previous_daily_budget_cents))}
+                    </span>
+                    {usable.length ? (
+                      <form action={undoBudget} className="flex flex-wrap gap-2">
+                        <input type="hidden" name="reservation" value={r.id} />
+                        <select name="authorization" aria-label="Autorização" className={inputCls + " md:w-64"}>
+                          {usable.map((a) => <option key={a.id} value={a.id}>{account(a.connection_id)} · até {brl(a.max_daily_budget_cents)} por dia</option>)}
+                        </select>
+                        <button className={ghostCls}>Pedir para desfazer</button>
+                      </form>
+                    ) : <Badge>sem autorização vigente para verba</Badge>}
+                  </li>
+                );
+              })}
             </ul>
           </Card>
         )}

@@ -30,6 +30,8 @@ export const contentSchema = z.object({
   body: text(6000), category_id: text(40), cta: text(60), seo_title: text(70), seo_description: text(170),
   /** Produtos escolhidos um a um; quando há, valem no lugar da categoria. */
   product_ids: z.array(z.uuid()).max(24, "No máximo 24 produtos.").default([]),
+  /** Kit apresentado na página. Faz parte da versão: trocar exige nova aprovação. */
+  kit_id: z.union([z.literal(""), z.uuid()]).default(""),
   form: formSchema,
   /** Só os ids: o texto é lido na hora, então revogar o consentimento tira do ar. */
   testimonial_ids: z.array(z.uuid()).max(6, "No máximo 6 depoimentos.").default([]),
@@ -55,13 +57,14 @@ function must<T extends Result>(r: T) {
   return r;
 }
 
-const EMPTY = { title: "", body: "", category_id: "", cta: "", seo_title: "", seo_description: "", audience: "", keyword: "",
+const EMPTY = { title: "", body: "", category_id: "", cta: "", seo_title: "", seo_description: "", audience: "", keyword: "", kit_id: "",
   region: "", offer: "", event_date: "", photos: [], blocks: [], objective: "", product_ids: [], testimonial_ids: [] } as const;
 /** Versões antigas não têm os campos novos; o JSON pode ter sido gravado direto pela API. */
 export function normalize(c: Partial<Content> | null | undefined): Content {
   const merged = { ...EMPTY, ...c } as unknown as Content;
   const form = formSchema.safeParse(merged.form);
   return { ...merged, photos: Array.isArray(merged.photos) ? merged.photos : [], blocks: Array.isArray(merged.blocks) ? merged.blocks : [],
+    kit_id: z.uuid().safeParse(merged.kit_id).success ? merged.kit_id : "",
     product_ids: Array.isArray(merged.product_ids) ? merged.product_ids.filter((id) => z.uuid().safeParse(id).success) : [],
     testimonial_ids: Array.isArray(merged.testimonial_ids) ? merged.testimonial_ids.filter((id) => z.uuid().safeParse(id).success) : [],
     form: form.success ? form.data : formSchema.parse({}) };

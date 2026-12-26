@@ -45,7 +45,7 @@ export async function analyze(db: SupabaseClient, workspaceId: string, timeZone:
       label: outlook.label, blocked: outlook.blocked,
       losing: new Set(funnel.rows.filter((r) => r.diagnoses.some((d) => d.kind === "margin")).map((r) => r.campaign)),
     },
-    metrics, terms, leads, gaps, hasPiece: !!pieces.data?.length,
+    metrics, terms, leads, gaps, hasPiece: !!pieces.data?.length, today: today(timeZone, now),
     campaigns: campaigns.flatMap((c) => (c.external_id ? [{ ...c, external_id: c.external_id }] : [])),
   }));
   // Os diagnósticos do funil entram na mesma lista: o que fica de fora é removido ao salvar.
@@ -69,8 +69,8 @@ export async function analyze(db: SupabaseClient, workspaceId: string, timeZone:
  */
 export async function saveRecommendations(db: SupabaseClient, workspaceId: string, list: Recommendation[]) {
   const table = () => db.from("ad_recommendations");
-  const existing = await fetchAll<{ id: string; dedupe_key: string; status: string }>((a, b) =>
-    table().select("id,dedupe_key,status").eq("workspace_id", workspaceId).order("id").range(a, b));
+  const existing = await fetchAll<{ id: string; dedupe_key: string; status: string; kind: string }>((a, b) =>
+    table().select("id,dedupe_key,status,kind").eq("workspace_id", workspaceId).order("id").range(a, b));
   const campaigns = await fetchAll<{ id: string; external_id: string | null }>((a, b) =>
     db.from("campaigns").select("id,external_id").eq("workspace_id", workspaceId).order("id").range(a, b));
   const known = new Map(existing.map((e) => [e.dedupe_key, e]));
@@ -86,7 +86,8 @@ export async function saveRecommendations(db: SupabaseClient, workspaceId: strin
   }
   const current = new Set(list.map((r) => r.dedupe_key));
   for (const e of existing) {
-    if (e.status === "open" && !current.has(e.dedupe_key)) must(await table().delete().eq("workspace_id", workspaceId).eq("id", e.id));
+    // Público vem de outra consulta (audience.ts), que cuida dos próprios itens.
+    if (e.status === "open" && e.kind !== "audience" && !current.has(e.dedupe_key)) must(await table().delete().eq("workspace_id", workspaceId).eq("id", e.id));
   }
   return { created, total: list.length };
 }

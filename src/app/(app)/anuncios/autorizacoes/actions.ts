@@ -4,7 +4,7 @@ import { done, fail } from "@/lib/flash";
 import { toCents } from "@/lib/format";
 import { flag } from "@/lib/env";
 import { adminClient } from "@/lib/supabase/admin";
-import { ACTIONS, executeAdChange, monthCapEntry, reconcileAdChange, requestAdChange, type Action, type Change } from "@/modules/ads/executor";
+import { ACTIONS, executeAdChange, monthCapEntry, reconcileAdChange, requestAdChange, requestBudgetUndo, type Action, type Change } from "@/modules/ads/executor";
 import { zonedToIso } from "@/modules/crm/util";
 import { emergencyReason, guardedFetch } from "@/modules/maintenance/emergency";
 
@@ -66,6 +66,19 @@ export async function requestChange(f: FormData) {
   done(PAGE, "Pedido enviado para aprovação.");
 }
 
+export async function undoBudget(f: FormData) {
+  const { workspace } = await requireContext(["owner", "media"]);
+  let problem = "";
+  try {
+    const r = await requestBudgetUndo(adminClient(), workspace.id, field(f, "reservation"), field(f, "authorization"), workspace.timezone);
+    problem = r.blockers.join(" ");
+  } catch (e) {
+    problem = message(e);
+  }
+  if (problem) fail(PAGE, problem);
+  done(PAGE, "Pedido para voltar a verba anterior enviado para aprovação.");
+}
+
 export async function executeChange(f: FormData) {
   const { workspace } = await requireContext(["owner"]);
   const admin = adminClient();
@@ -82,6 +95,7 @@ export async function executeChange(f: FormData) {
   try {
     const r = await executeAdChange(admin, workspace.id, data!.id, {
       authorizationId: c.authorizationId, campaignId: c.campaignId, action: c.action, newDailyBudgetCents: c.newDailyBudgetCents,
+      ...(c.expectedRemoteBudgetCents === undefined ? {} : { expectedRemoteBudgetCents: c.expectedRemoteBudgetCents }),
     }, { timeZone: workspace.timezone, fetch: pausing ? undefined : guardedFetch(admin, workspace.id) });
     notice = r.notice ?? "";
     if (r.status === "blocked") problem = `Nada foi enviado à plataforma. ${r.blockers.join(" ")}`;

@@ -5,7 +5,7 @@ import { today } from "@/lib/format";
 import { zonedToIso } from "@/modules/crm/util";
 import { adminClient } from "@/lib/supabase/admin";
 import { saveBrand, type BrandInput } from "@/modules/marketing/brand";
-import { briefFromItem, cancelItem, createItem } from "@/modules/marketing/editorial";
+import { acceptSuggestion, briefFromItem, cancelItem, createItem, setOwner } from "@/modules/marketing/editorial";
 import { cancel, markPublished, schedule } from "@/modules/marketing/publications";
 import { contentReview } from "@/modules/quality/reviewer";
 
@@ -17,7 +17,7 @@ const CALENDAR = "/estudio/calendario";
 
 export async function saveBrandAction(form: FormData) {
   const { user, workspace } = await requireContext(MANAGERS);
-  const keys = ["logo_url", "rights_note", "colors", "voice", "audience", "differentials", "restrictions", "channel_tones"] as const;
+  const keys = ["logo_url", "rights_note", "colors", "voice", "audience", "differentials", "restrictions", "channel_tones", "visual_references"] as const;
   const res = await saveBrand(adminClient(), workspace.id, user.id, Object.fromEntries(keys.map((k) => [k, text(form, k)])) as BrandInput);
   if ("error" in res) fail("/estudio/marca", res.error!);
   done("/estudio/marca", "Perfil de marca salvo.");
@@ -28,10 +28,24 @@ export async function createItemAction(form: FormData) {
   const res = await createItem(adminClient(), workspace.id, user.id, {
     day: text(form, "day"), theme: text(form, "theme"), objective: text(form, "objective"), segment: text(form, "segment") || null,
     channel: text(form, "channel"), product_id: text(form, "product_id") || null,
-    calendar_event_id: text(form, "calendar_event_id") || null, owner_id: form.get("mine") === "on" ? user.id : null,
+    calendar_event_id: text(form, "calendar_event_id") || null, owner_id: text(form, "owner_id") || null,
   });
   if ("error" in res) fail(CALENDAR, res.error!);
   done(CALENDAR, "Item incluído no calendário.");
+}
+
+export async function ownerAction(form: FormData) {
+  const { workspace } = await requireContext(EDITORS);
+  const res = await setOwner(adminClient(), workspace.id, text(form, "id"), text(form, "owner_id") || null);
+  if ("error" in res) fail(CALENDAR, res.error!);
+  done(CALENDAR, "Responsável atualizado.");
+}
+
+export async function acceptAction(form: FormData) {
+  const { workspace } = await requireContext(EDITORS);
+  const res = await acceptSuggestion(adminClient(), workspace.id, text(form, "id"), text(form, "channel"), text(form, "owner_id") || null, text(form, "day"));
+  if ("error" in res) fail(CALENDAR, res.error!);
+  done(CALENDAR, "Sugestão aceita. Nada foi publicado.");
 }
 
 export async function cancelItemAction(form: FormData) {

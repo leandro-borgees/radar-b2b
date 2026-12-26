@@ -40,6 +40,7 @@ export default async function EditPage({ params, searchParams }: {
     listBlocks(supabase, workspace.id),
     supabase.from("landing_pages").select("id,title").eq("workspace_id", workspace.id).eq("published", true).neq("id", page.id).order("title"),
   ]);
+  const { data: kits } = await supabase.from("kits").select("id,name").eq("workspace_id", workspace.id).eq("active", true).order("name");
   const experiments = await experimentsOf(supabase, workspace.id, page.id);
   const latest = experiments[0] ?? null;
   const results = versions
@@ -80,6 +81,11 @@ export default async function EditPage({ params, searchParams }: {
                     {!offered.length && <p>Nenhum produto publicado no catálogo.</p>}
                   </div>
                 </fieldset>
+                <Field label="Kit apresentado na página (só aparece se todos os itens estiverem publicados e disponíveis)">
+                  <select className={inputCls} name="kit_id" defaultValue={draft.kit_id}>
+                    <option value="">Sem kit</option>{kits?.map((k) => <option key={k.id} value={k.id}>{k.name}</option>)}
+                  </select>
+                </Field>
                 {testimonials && (
                   <fieldset className="text-sm">
                     <legend className="font-medium">Depoimentos autorizados (até 6)</legend>

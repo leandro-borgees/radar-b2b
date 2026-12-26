@@ -8,9 +8,11 @@ import { adminClient } from "@/lib/supabase/admin";
 import { parseRequest } from "@/modules/kits/configure";
 import { convertRecommendation, saveRecommendation, type Choice } from "@/modules/kits/recommendations";
 import { loadCatalog } from "@/modules/kits/catalog";
-import { KINDS, kitViability, TIERS, type KitItem } from "@/modules/kits/rules";
+import { parseCostTiers } from "@/modules/kits/costs";
+import { conflicts, KINDS, kitViability, TIERS, type KitItem } from "@/modules/kits/rules";
 import { missingTable } from "@/modules/reports/sales";
 import { must, text } from "@/modules/sales/db";
+import { toCents } from "@/lib/format";
 
 export async function createKit(form: FormData) {
   const { supabase, workspace } = await requireContext(COMMERCIAL);
@@ -35,6 +37,9 @@ export async function createKit(form: FormData) {
       { quantity, today: "2000-01-01", rules: workspace.commercial_rules });
     if (check.problems.length) fail("/kits", check.problems.join(", "));
   }
+  // O conjunto também precisa combinar.
+  const clash = conflicts(items.map((i) => i.product_id), products);
+  if (clash.length) fail("/kits", clash.join("; "));
   await must(supabase.from("kits").insert({ workspace_id: workspace.id, name, occasion, tier, items }).select("id"), "/kits");
   done("/kits", "Kit criado.");
 }
@@ -108,11 +113,55 @@ export async function saveSupply(form: FormData) {
     .eq("workspace_id", workspace.id).eq("product_id", id).maybeSingle();
   const checkedOn = stock === null ? null
     : before.data?.stock_quantity === stock ? before.data.stock_checked_on : today(workspace.timezone);
+  const grade = text(form, "quality_grade");
+  if (grade && !/^[1-5]$/.test(grade)) fail(back, "A nota de qualidade vai de 1 a 5.");
   const { error } = await supabase.from("product_supply").upsert({
     product_id: id, workspace_id: workspace.id, kind, stock_quantity: stock,
     stock_checked_on: checkedOn,
     size_label: text(form, "size_label").slice(0, 120) || null, updated_at: new Date().toISOString(),
+    // O campo só existe na tela quando a coluna da 0059 existe.
+    ...(form.has("quality_grade") ? { quality_grade: grade ? Number(grade) : null } : {}),
   }, { onConflict: "workspace_id,product_id" });
   if (error) fail(back, missingTable(error) ? "Aplique a migração 0043 para registrar estoque e tamanho." : error.message);
   done(back, "Estoque e tamanho salvos.");
+}
+
+const NEEDS_0059 = "Aplique a migração 0059 para registrar custo por fornecedor e compatibilidade.";
+
+/** Cada envio é a versão seguinte do fornecedor; as anteriores ficam no histórico. */
+export async function saveSupplierCost(form: FormData) {
+  const { supabase, workspace } = await requireContext(["owner", "commercial_manager"]);
+  const id = text(form, "id"), back = `/catalogo/${id}`, supplier = text(form, "supplier").trim().slice(0, 120);
+  if (!supplier) fail(back, "Informe o fornecedor.");
+  let tiers: ReturnType<typeof parseCostTiers> = [];
+  try {
+    tiers = parseCostTiers(text(form, "tiers"), toCents);
+  } catch (e) {
+    fail(back, (e as Error).message);
+  }
+  const last = await supabase.from("product_supplier_costs").select("version")
+    .eq("workspace_id", workspace.id).eq("product_id", id).eq("supplier", supplier).order("version", { ascending: false }).limit(1);
+  if (last.error) fail(back, missingTable(last.error) ? NEEDS_0059 : last.error.message);
+  const version = (last.data?.[0]?.version ?? 0) + 1;
+  const { error } = await supabase.from("product_supplier_costs").insert(tiers.map((t) => ({
+    ...t, workspace_id: workspace.id, product_id: id, supplier, version, preferred: form.get("preferred") === "on",
+  })));
+  if (error) fail(back, error.code === "23505" ? "Outra versão foi gravada agora. Tente de novo." : error.message);
+  done(back, `Custo de ${supplier} gravado (versão ${version}).`);
+}
+
+export async function addIncompatibility(form: FormData) {
+  const { supabase, workspace } = await requireContext(["owner", "commercial_manager"]);
+  const id = text(form, "id"), other = text(form, "other"), back = `/catalogo/${id}`, reason = text(form, "reason").trim().slice(0, 160);
+  if (!other || other === id || reason.length < 3) fail(back, "Escolha o outro produto e diga o motivo.");
+  const { error } = await supabase.from("kit_compatibility").insert({ workspace_id: workspace.id, product_a: id, product_b: other, reason });
+  if (error) fail(back, missingTable(error) ? NEEDS_0059 : error.message);
+  done(back, "Regra gravada: os dois não entram no mesmo kit.");
+}
+
+export async function removeIncompatibility(form: FormData) {
+  const { supabase, workspace } = await requireContext(["owner", "commercial_manager"]);
+  const back = `/catalogo/${text(form, "id")}`;
+  await must(supabase.from("kit_compatibility").delete().eq("workspace_id", workspace.id).eq("id", text(form, "rule")).select("id"), back);
+  done(back, "Regra removida.");
 }

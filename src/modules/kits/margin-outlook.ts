@@ -7,6 +7,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { floorBps } from "@/modules/sales/briefing";
 import { maxDiscountCents } from "@/modules/sales/pricing";
 import { loadCatalog } from "./catalog";
+import { unitCost } from "./costs";
 import { kindOf, tiersOf } from "./rules";
 
 export type Outlook = {
@@ -37,9 +38,11 @@ export async function marginOutlook(db: SupabaseClient, ws: string, o: { categor
 
   let unknown = 0, belowFloor = 0, max: number | null = null;
   for (const p of items) {
-    const cost = p.commercial?.cost_cents ?? null, tiers = tiersOf(p.commercial?.price_tiers);
-    if (cost === null || !tiers.length) { unknown++; continue; }
-    const room = tiers.map((t) => {
+    const tiers = tiersOf(p.commercial?.price_tiers);
+    const costs = tiers.map((t) => unitCost(p, t.min_quantity).cents);
+    if (!tiers.length || costs.some((c) => c === null)) { unknown++; continue; }
+    const room = tiers.map((t, n) => {
+      const cost = costs[n]!;
       const subtotal = t.min_quantity * t.unit_price_cents;
       const discount = maxDiscountCents({
         subtotal, freightCents: 0, costCents: cost * t.min_quantity, feeBps: rules.fee_bps ?? 0,

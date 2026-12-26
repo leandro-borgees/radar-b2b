@@ -1,6 +1,8 @@
+import Link from "next/link";
 import { date } from "@/lib/format";
 import { catalogUrl, type Product } from "@/modules/site/data";
 import type { Testimonial } from "@/modules/reputation/service";
+import type { PublicKit } from "@/modules/site/kit";
 import type { Content } from "@/modules/site/landing";
 import { ProductGrid } from "./parts";
 import { QuoteForm } from "./quote-form";
@@ -8,7 +10,7 @@ import { QuoteForm } from "./quote-form";
 /** A mesma tela serve o público e a prévia (na prévia o formulário não envia). */
 export function LandingView(props: {
   content: Content; products: Product[]; base: string; slug: string; page: string; formKey: string;
-  variant?: string; versionId?: string; testimonials?: Testimonial[]; preview?: boolean; today?: string; privacyUrl?: string;
+  variant?: string; versionId?: string; testimonials?: Testimonial[]; preview?: boolean; kit?: PublicKit | null; today?: string; privacyUrl?: string;
 }) {
   const { content: c } = props;
   return (
@@ -42,11 +44,29 @@ export function LandingView(props: {
           ))}
         </section>
       )}
+      {props.kit && (
+        <section className="mt-8">
+          <h2 className="text-2xl font-black">{props.kit.name}</h2>
+          <p className="mt-1">{props.kit.occasion}. Composição por kit; preço e prazo são confirmados na cotação.</p>
+          <ul className="mt-3 grid grid-cols-2 gap-3 md:grid-cols-3">
+            {props.kit.items.map((i) => (
+              <li key={i.slug}>
+                <Link href={`${props.base}/produto/${i.slug}`} className="block">
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  {i.photo ? <img src={catalogUrl(i.photo)} alt={i.name} loading="lazy" className="aspect-square w-full border-2 border-stone-900 bg-white object-cover" />
+                    : <span className="flex aspect-square items-center justify-center border-2 border-dashed border-stone-400 text-sm text-stone-600">Sem foto</span>}
+                  <span className="mt-2 block font-semibold leading-tight">{i.per_kit} x {i.name}</span>
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
       {!!props.products.length && <div className="mt-10"><ProductGrid products={props.products} base={props.base} /></div>}
       <section id="cotar" className="mt-10">
         <h2 className="mb-4 text-2xl font-black">Conte o que você precisa</h2>
         <QuoteForm slug={props.slug} idempotencyKey={props.formKey} page={props.page} variant={props.variant}
-          versionId={props.versionId} config={c.form} preview={props.preview} privacyUrl={props.privacyUrl} />
+          versionId={props.versionId} config={c.form} kit={props.kit ?? undefined} preview={props.preview} privacyUrl={props.privacyUrl} />
       </section>
     </>
   );

@@ -11,6 +11,7 @@ import { EXT, MB, sniff, storagePath } from "@/modules/sales/files";
 import { reserveMedia } from "./media-quota";
 import { FORMATS, verify, describeFindings, type Facts, type Format } from "./rules";
 import { loadBrief, loadFacts } from "./service";
+import { brandColors, brandReferences, loadBrand } from "@/modules/marketing/brand";
 import { assertNotStopped, emergencyReason } from "@/modules/maintenance/emergency";
 
 type Env = Record<string, string | undefined>;
@@ -57,8 +58,11 @@ export async function requestImage(db: SupabaseClient, ws: string, briefId: stri
   if (!brief) return { error: "Briefing não encontrado." };
   const facts = await loadFacts(db, ws, brief.product_id);
   if (!facts) return { error: "Escolha um produto no briefing para gerar imagem." };
-  const prompt = imagePrompt(facts, brief.occasion);
-  const flags = verify(prompt, facts);
+  const { brand } = await loadBrand(db, ws);
+  const checked = [imagePrompt(facts, brief.occasion), brandReferences(brand)].filter(Boolean).join("\n");
+  // Cores entram depois da conferência: são códigos, não afirmações.
+  const prompt = [checked.slice(0, 3600), brandColors(brand)].filter(Boolean).join("\n");
+  const flags = verify(checked, facts);
   if (flags.length) return { error: `Pedido com afirmação sem base: ${describeFindings(flags)}.` };
   const content: ImageContent = { briefId, format, size, model: cfg.model, prompt };
   // Pedido pago anterior sem peça registrada (falha incerta ou em andamento): avisar quem aprova.
@@ -77,7 +81,14 @@ export async function requestImage(db: SupabaseClient, ws: string, briefId: stri
 
 /** Recusa definitiva do provedor: nada foi gerado nem cobrado. */
 export class ImageRefused extends Error {}
-export type Generated = { bytes: Uint8Array; usage: unknown };
+export type Generated = { bytes: Uint8Array; usage: unknown; costMicros?: number | null };
+
+/** Só o valor em dólar que o próprio provedor devolver; nada é estimado a partir de tokens. */
+const reportedCost = (body: { cost_usd?: unknown; usage?: unknown }) => {
+  const usage = body.usage as { cost_usd?: unknown; cost?: unknown } | null | undefined;
+  const usd = [usage?.cost_usd, usage?.cost, body.cost_usd].find((v): v is number => typeof v === "number" && v >= 0);
+  return usd === undefined ? null : Math.round(usd * 1_000_000);
+};
 export async function generateImage(apiKey: string, c: ImageContent, fetcher: typeof fetch = fetch): Promise<Generated> {
   const res = await fetcher("https://api.openai.com/v1/images/generations", {
     method: "POST",
@@ -93,7 +104,7 @@ export async function generateImage(apiKey: string, c: ImageContent, fetcher: ty
   const body = await res.json() as { data?: { b64_json?: string }[]; usage?: unknown };
   const b64 = body.data?.[0]?.b64_json;
   if (!b64) throw new Error("Provedor não devolveu imagem");
-  return { bytes: Uint8Array.from(Buffer.from(b64, "base64")), usage: body.usage ?? null };
+  return { bytes: Uint8Array.from(Buffer.from(b64, "base64")), usage: body.usage ?? null, costMicros: reportedCost(body) };
 }
 
 export type ImageDeps = {
@@ -156,7 +167,7 @@ export async function runImageJob(db: SupabaseClient, job: Job, deps: ImageDeps)
     if (upload.error) return await giveUp(`Imagem gerada, mas não armazenada (${EXT[mime]}): ${upload.error.message}`);
     const { error } = await db.from("creative_assets").insert({
       workspace_id: ws, brief_id: c.briefId, kind: "image", format: c.format, storage_path: path, source: "ai",
-      is_simulation: true, prompt: c.prompt, provider: "openai", model: c.model, cost_micros: null,
+      is_simulation: true, prompt: c.prompt, provider: "openai", model: c.model, cost_micros: image.costMicros ?? null,
       refs: { productId: brief.product_id, approvalId, size: c.size, usage: image.usage },
       license_note: "Ilustração gerada por IA (não é foto do produto). Sujeita aos termos do provedor; revisar direitos antes de publicar.",
     });

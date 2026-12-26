@@ -3,13 +3,15 @@ import { Badge, buttonCls, Card, Empty, Field, Flash, ghostCls, inputCls, PageHe
 import { requireContext } from "@/lib/auth";
 import { brl } from "@/lib/format";
 import { flag } from "@/lib/env";
+import { adminClient } from "@/lib/supabase/admin";
+import { listExternalCampaigns, type ExternalCampaign } from "@/modules/ads/external";
 import { createCampaign } from "./actions";
 import { CHANNEL, STATUS } from "./labels";
 
 const SIZE = 20;
 
 export default async function Page({ searchParams }: {
-  searchParams: Promise<{ q?: string; canal?: string; status?: string; p?: string; ok?: string; erro?: string }>;
+  searchParams: Promise<{ q?: string; canal?: string; status?: string; p?: string; externas?: string; ok?: string; erro?: string }>;
 }) {
   const sp = await searchParams;
   const { supabase, workspace, role } = await requireContext(["owner", "commercial_manager", "media"]);
@@ -21,6 +23,17 @@ export default async function Page({ searchParams }: {
   if (sp.status) query = query.eq("status", sp.status);
   const { data, error } = await query;
   if (error) throw new Error(error.message);
+  const accounts = (await supabase.from("connections").select("id,display_name").eq("workspace_id", workspace.id)
+    .in("provider", ["google_ads", "instagram_ads"]).eq("status", "connected")).data ?? [];
+  let external: ExternalCampaign[] | null = null;
+  let externalError = "";
+  if (sp.externas && accounts.some((a) => a.id === sp.externas)) {
+    try {
+      external = await listExternalCampaigns(adminClient(), workspace.id, sp.externas);
+    } catch (e) {
+      externalError = e instanceof Error ? e.message : String(e);
+    }
+  }
   const base = `/anuncios?${new URLSearchParams({ q: sp.q ?? "", canal: sp.canal ?? "", status: sp.status ?? "" })}`;
   return (
     <>
@@ -75,6 +88,27 @@ export default async function Page({ searchParams }: {
         </Table>
       ) : <Empty>Nenhuma campanha encontrada.</Empty>}
       <Pagination page={page} hasNext={data.length > SIZE} base={base} />
+      <div className="mt-6">
+        <Card title="Campanhas criadas fora do Radar">
+          <p className="mb-2 text-sm text-stone-600">Somente leitura, consultadas na hora (até 200 campanhas por conta). Não entram nos limites de verba nem podem ser alteradas por aqui.</p>
+          {accounts.length ? (
+            <form className="flex flex-wrap gap-2">
+              <select name="externas" defaultValue={sp.externas} aria-label="Conta" className={inputCls + " md:w-64"}>
+                {accounts.map((a) => <option key={a.id} value={a.id}>{a.display_name}</option>)}
+              </select>
+              <button className={ghostCls}>Consultar</button>
+            </form>
+          ) : <p className="text-sm">Nenhuma conta de anúncios conectada (não configurado).</p>}
+          {externalError && <p role="alert" className="mt-2 text-sm text-red-900">{externalError}</p>}
+          {external && (external.length ? (
+            <Table head={["Campanha", "ID", "Situação", "Verba diária"]}>
+              {external.map((c) => (
+                <tr key={c.id}><td>{c.name}</td><td>{c.id}</td><td>{c.status}</td><td>{c.dailyBudgetCents === null ? "não informada" : brl(c.dailyBudgetCents)}</td></tr>
+              ))}
+            </Table>
+          ) : <Empty>Nenhuma campanha fora do Radar nesta conta.</Empty>)}
+        </Card>
+      </div>
     </>
   );
 }

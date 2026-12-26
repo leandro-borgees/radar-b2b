@@ -14,14 +14,16 @@ export const TYPES = {
 export type MaterialType = keyof typeof TYPES;
 
 export type Section = { heading: string; text?: string; items: string[] };
-export type MaterialContent = { type: MaterialType; title: string; intro: string; sections: Section[]; notes: string[]; asOf: string };
+export type MaterialContent = { type: MaterialType; title: string; intro: string; sections: Section[]; notes: string[]; asOf: string;
+  /** Caminhos no catálogo, congelados na geração: logo e foto por texto do item. */
+  logo?: string; photos?: Record<string, string> };
 
 export type PublicProduct = {
   name: string; description: string | null; material: string | null; min_quantity: number; category: string | null;
-  engraving_types: string[]; tiers: { min_quantity: number; unit_price_cents: number }[];
+  engraving_types: string[]; tiers: { min_quantity: number; unit_price_cents: number }[]; photo?: string | null;
 };
 export type Source = {
-  brand: { name: string; whatsapp: string | null; site: string };
+  brand: { name: string; whatsapp: string | null; site: string; logo?: string | null };
   products: PublicProduct[];
   kits: { name: string; occasion: string; tier: string; items: { name: string; per_kit: number }[] }[];
   events: { name: string; year: number; month: number; starts_on: string | null; date_status: string; source_name?: string | null; source_url?: string | null }[];
@@ -128,8 +130,14 @@ const BUILDERS: Record<MaterialType, (s: Source) => { intro: string; sections: S
 
 export function buildMaterial(type: MaterialType, source: Source): MaterialContent {
   const { intro, sections, notes = [] } = BUILDERS[type](source);
-  const { name, whatsapp, site } = source.brand;
+  const { name, whatsapp, site, logo } = source.brand;
+  const photos: Record<string, string> = {};
+  for (const item of sections.flatMap((s) => s.items)) {
+    const product = source.products.find((p) => item === describe(p) || item.startsWith(`${p.name}: `) || item.endsWith(` x ${p.name}`));
+    if (product?.photo) photos[item] = product.photo;
+  }
   return {
+    ...(logo ? { logo } : {}), ...(Object.keys(photos).length ? { photos } : {}),
     type, title: `${TYPES[type]} · ${name}`, intro, sections, asOf: source.today,
     notes: [...notes,
       // Fonte de todo item citado: o próprio catálogo, na data de referência.

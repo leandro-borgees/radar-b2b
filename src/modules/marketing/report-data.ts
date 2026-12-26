@@ -11,7 +11,7 @@ import { buildReport, lastTouch, type AdSpend, type Lead, type Model, type Touch
 type Extra = { stage_id?: string; loss_reason?: string | null };
 
 export async function loadAttribution(db: SupabaseClient, workspaceId: string, role: Role, p: Period, tz: string,
-  model: Model = "first") {
+  model: Model = "first", windowDays: number | null = null) {
   const can = access(role);
   const table = (name: string, cols: string) => db.from(name).select(cols).eq("workspace_id", workspaceId);
   const gte = new Date(Date.parse(p.from) - 86_400_000).toISOString();
@@ -40,10 +40,18 @@ export async function loadAttribution(db: SupabaseClient, workspaceId: string, r
   const counted = filled.filter((l) => !excluded.has(l.id))
     .map((l) => ({ ...l, stage_kind: kinds.get((l as Extra).stage_id ?? "") }));
   const found = await loadSales(db, workspaceId, counted.filter(stillWon).map((l) => l.id));
-  const leads = counted.map((l) => (stillWon(l) && !found.get(l.id)?.cancelled ? l : { ...l, won_at: null }));
+  // Janela explícita: pedido fechado mais de N dias depois da entrada do lead não conta para a origem.
+  // Fica marcado à parte para não virar "perdido".
+  let outsideWindow = 0;
+  const leads = counted.map((l) => {
+    if (!stillWon(l) || found.get(l.id)?.cancelled) return { ...l, won_at: null, outside_window: false };
+    const late = windowDays !== null && Date.parse(l.won_at!) - Date.parse(l.created_at) > windowDays * 86_400_000;
+    if (late) outsideWindow++;
+    return late ? { ...l, won_at: null, outside_window: true } : { ...l, outside_window: false };
+  });
   const sales: Map<string, Sale> | null = can.finance ? found : null;
   const monthlyCosts = await fetchAll<{ channel: string; monthly_cost_cents: number }>((a, b) =>
     table("channel_configs", "channel,monthly_cost_cents").order("id").range(a, b));
   const days = Math.round((Date.parse(p.to) - Date.parse(p.from)) / 86_400_000) + 1;
-  return { can, untouched, leads, ...buildReport({ leads, sales, spend, monthlyCosts, days }) };
+  return { can, untouched, outsideWindow, leads, ...buildReport({ leads, sales, spend, monthlyCosts, days }) };
 }

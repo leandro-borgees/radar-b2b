@@ -1,11 +1,11 @@
 /**
  * Propostas de mudança, só a partir de métricas reais com amostra mínima. Puro. Cada uma traz antes,
- * depois, hipótese e limite; nenhuma é aplicada sozinha. Público não entra: não há métrica por público.
+ * depois, hipótese e limite; nenhuma é aplicada sozinha. Público fica em audience.ts, com dado lido na hora.
  */
 import { LIMITS, type MetricRow, type Recommendation, type TermRow } from "./recommend";
 import { googleSpecSchema, parseKeyword, type Channel } from "./spec";
 
-export const PROPOSAL = { budgetLeads: 5, budgetDays: 7, step: 0.2, ctrRatio: 1.5 };
+export const PROPOSAL = { budgetLeads: 5, budgetDays: 7, step: 0.2, ctrRatio: 1.5, pauseClicks: 3 * LIMITS.pageClicks, freshDays: 3 };
 export type CampaignInfo = { external_id: string; channel: Channel; daily_budget_cents: number; spec: unknown; name: string };
 
 const money = (c: number) => `R$ ${(c / 100).toLocaleString("pt-BR", { minimumFractionDigits: 2 })}`;
@@ -15,6 +15,8 @@ const norm = (s: string) => parseKeyword(s).text.toLowerCase().replace(/\s+/g, "
 export function propose(input: {
   metrics: (MetricRow & { day?: string })[]; terms: TermRow[]; leads: Map<string, number>; gaps?: Set<string>;
   campaigns: CampaignInfo[];
+  /** Dia de hoje (AAAA-MM-DD). Sem ele não se sugere pausa: não dá para saber se o dado é recente. */
+  today?: string;
   /** Há peça de texto aprovada no estúdio para usar como variante. */
   hasPiece: boolean;
   /** Margem do catálogo e campanhas cuja margem não cobre a mídia. Ausente = não informada. */
@@ -60,7 +62,16 @@ export function propose(input: {
     if (clicks >= LIMITS.pageClicks && daily > 0) {
       const base = { cliques: clicks, leads, gasto: money(cost) };
       // Sem lead só vale como desperdício onde o rastreamento já provou funcionar.
-      if (!leads && tracked.has(c.channel) && !input.gaps?.has(c.channel)) {
+      // Gasto recente, e não o status do Radar: a ativação é feita no gerenciador e aqui pode seguir "pausada".
+      const newest = rows.filter((r) => Number(r.cost_cents) > 0).map((r) => String(r.day ?? "").slice(0, 10)).sort().at(-1);
+      const fresh = !!input.today && !!newest && Date.parse(input.today) - Date.parse(newest) <= PROPOSAL.freshDays * 86_400_000;
+      if (!leads && fresh && clicks >= PROPOSAL.pauseClicks
+        && tracked.has(c.channel) && !input.gaps?.has(c.channel)) {
+        push("pause", "", "pausar a campanha, que gasta sem trazer lead", clicks, "high", {
+          ...base, antes: "campanha gastando", depois: "campanha pausada", dados_ate: newest,
+          hipotese: "o gasto não está gerando contato identificado", limite: "só com autorização vigente e aprovação; reativar pede nova aprovação",
+        });
+      } else if (!leads && tracked.has(c.channel) && !input.gaps?.has(c.channel)) {
         const next = Math.round(daily * (1 - PROPOSAL.step));
         push("budget", "down", "reduzir a verba diária enquanto não há lead", clicks, "medium", {
           ...base, antes: money(daily), depois: money(next), hipotese: "o gasto atual não está gerando contato identificado",

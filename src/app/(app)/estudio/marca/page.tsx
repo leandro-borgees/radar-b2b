@@ -32,7 +32,8 @@ export default async function BrandPage({ searchParams }: { searchParams: Promis
               {input("colors", "Cores (#RRGGBB, separadas por vírgula)", brand?.colors.join(", ") ?? "")}
               {input("voice", "Linguagem", brand?.voice ?? "")}
               {input("audience", "Audiência", brand?.audience ?? "")}
-              {input("differentials", "Diferenciais (anotação interna)", brand?.differentials ?? "", 3)}
+              {input("differentials", "Diferenciais (orientam a escrita; a afirmação precisa estar no catálogo)", brand?.differentials ?? "", 3)}
+              {input("visual_references", "Referências de estilo (descreva o visual e a estrutura; não copie terceiros)", brand?.visual_references ?? "", 3)}
               {input("restrictions", "Termos proibidos (um por linha)", brand?.restrictions.join("\n") ?? "", 3)}
               {input("channel_tones", "Tom por canal (uma linha cada, ex.: instagram: leve)", tones, 4)}
               {canEdit && <div><button className={buttonCls}>Salvar</button></div>}

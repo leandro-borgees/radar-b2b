@@ -5,6 +5,7 @@ import { ghostCls } from "@/components/ui";
 import { requireContext } from "@/lib/auth";
 import { today } from "@/lib/format";
 import { adminClient } from "@/lib/supabase/admin";
+import { publicKit } from "@/modules/site/kit";
 import { publicTestimonials } from "@/modules/reputation/service";
 import { privacyUrl, publishedProducts } from "@/modules/site/data";
 import { listVersions } from "@/modules/site/landing";
@@ -22,6 +23,7 @@ export default async function Preview({ params, searchParams }: { params: Promis
   const { product_ids, category_id } = version.content;
   const products = product_ids.length || category_id ? await publishedProducts(workspace.id, category_id, product_ids) : [];
   const testimonials = await publicTestimonials(adminClient(), workspace.id, version.content.testimonial_ids) ?? [];
+  const kit = await publicKit(adminClient(), workspace.id, version.content.kit_id);
   return (
     <>
       <p className="mb-3 flex flex-wrap items-center gap-3 rounded-md bg-amber-50 p-3 text-sm text-amber-900">
@@ -29,7 +31,7 @@ export default async function Preview({ params, searchParams }: { params: Promis
         <Link className={ghostCls} href={`/site/paginas/${id}`}>Voltar</Link>
       </p>
       <div style={{ "--brand": color } as React.CSSProperties} className="bg-[#f4f1ea] p-4 text-stone-900">
-        <LandingView testimonials={testimonials} today={today(workspace.timezone)} content={version.content} products={products} base={`/s/${workspace.slug}`} slug={workspace.slug}
+        <LandingView kit={kit} testimonials={testimonials} today={today(workspace.timezone)} content={version.content} products={products} base={`/s/${workspace.slug}`} slug={workspace.slug}
           page={page.slug} formKey={randomUUID()} preview privacyUrl={privacyUrl(workspace.brand.privacy_url)} />
       </div>
     </>

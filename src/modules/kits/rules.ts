@@ -1,4 +1,5 @@
 /** Regras puras de preço, prazo e viabilidade. Campo não informado nunca vira zero. */
+import type { SupplierCost } from "./costs";
 import { addDays } from "@/modules/sales/pricing";
 
 export type PriceTier = { min_quantity: number; unit_price_cents: number };
@@ -10,6 +11,8 @@ export type Commercial = {
 /** Migração 0043. Embalagem e serviço são itens do catálogo, com preço e custo próprios. */
 export type Supply = {
   kind: "product" | "packaging" | "service"; stock_quantity: number | null; stock_checked_on: string | null; size_label: string | null;
+  /** Migração 0059: nota dada por uma pessoa. Ausente = não informada. */
+  quality_grade?: number | null;
 };
 export const KINDS = { product: "Produto", packaging: "Embalagem", service: "Serviço ou montagem" } as const;
 export const kindOf = (p: { supply?: Supply | null }) => p.supply?.kind ?? "product";
@@ -19,7 +22,21 @@ export type CatalogProduct = {
   photos: string[]; variants: { name: string }[]; engraving_types: string[]; min_quantity: number; available: boolean;
   commercial: Commercial | null;
   supply?: Supply | null;
+  supplierCosts?: SupplierCost[];
+  /** Produtos que não vão no mesmo kit (0059). */
+  incompatible?: { id: string; reason: string }[];
 };
+
+/** Pares incompatíveis dentro do conjunto, uma vez cada. */
+export function conflicts(ids: string[], products: CatalogProduct[]): string[] {
+  return ids.flatMap((id, n) => {
+    const p = products.find((x) => x.id === id);
+    return ids.slice(n + 1).flatMap((other) => {
+      const rule = p?.incompatible?.find((r) => r.id === other);
+      return rule ? [`${p!.name} não combina com ${products.find((x) => x.id === other)?.name ?? "outro item"}: ${rule.reason}`] : [];
+    });
+  });
+}
 export type Rules = Record<string, number>;
 
 export const TIERS = { economy: "Econômico", intermediate: "Intermediário", premium: "Premium" } as const;
@@ -74,6 +91,7 @@ export function kitViability(items: KitItem[], products: CatalogProduct[], w: Wh
   const problems: string[] = [];
   let unitCents = 0, late = false, lead = 0, assembly = 0;
   if (!items.length) problems.push("kit sem itens");
+  problems.push(...conflicts(items.map((i) => i.product_id), products));
   for (const item of items) {
     const p = products.find((x) => x.id === item.product_id);
     if (!p) { problems.push("produto removido do catálogo"); continue; }

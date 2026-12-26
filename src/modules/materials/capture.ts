@@ -151,5 +151,5 @@ export async function deliver(db: SupabaseClient, token: string, now = new Date(
   if (!row.delivered_at) {
     must(await db.from("material_downloads").update({ delivered_at: now.toISOString() }).eq("workspace_id", ws.id).eq("id", row.id));
   }
-  return material;
+  return { ...material, workspaceId: ws.id };
 }

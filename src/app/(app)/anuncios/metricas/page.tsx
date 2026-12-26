@@ -4,9 +4,11 @@ import { requireContext } from "@/lib/auth";
 import { flag } from "@/lib/env";
 import { brl, date, today } from "@/lib/format";
 import { adminClient } from "@/lib/supabase/admin";
+import { loadFreshness } from "@/modules/ads/freshness";
 import { searchTerms, type Term } from "@/modules/ads/import";
 import { summarize } from "@/modules/ads/metrics";
 import { importApi, importCsv } from "../actions";
+import { Freshness } from "../freshness";
 import { CHANNEL } from "../labels";
 
 const SIZE = 20;
@@ -82,6 +84,7 @@ export default async function Page({ searchParams }: {
         <input name="q" defaultValue={sp.q} placeholder="Campanha" aria-label="Campanha" className={inputCls + " md:w-56"} />
         <button className={ghostCls}>Filtrar</button>
       </form>
+      <Freshness rows={await loadFreshness(supabase, workspace.id, today(workspace.timezone))} timeZone={workspace.timezone} />
       {rows.length >= MAX_ROWS && <p className="mb-2 text-sm text-amber-900">Totais incompletos: reduza o período.</p>}
       {totals.length ? (
         <Table head={["Campanha", "Canal", "Custo", "Impressões", "Cliques", "Fonte"]}>

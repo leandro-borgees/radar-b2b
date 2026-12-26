@@ -6,8 +6,10 @@ import { catalogUrl, PRODUCT_COLUMNS, type Product } from "@/modules/site/data";
 import { formatCustomFields } from "@/modules/site/form";
 import { COMMERCIAL_COLUMNS } from "@/modules/kits/catalog";
 import { formatTiers } from "@/modules/kits/enrich";
+import { currentCosts, type SupplierCost } from "@/modules/kits/costs";
 import { KINDS, tiersOf, type Commercial, type Supply } from "@/modules/kits/rules";
-import { saveSupply } from "../../kits/actions";
+import { brl } from "@/lib/format";
+import { addIncompatibility, removeIncompatibility, saveSupplierCost, saveSupply } from "../../kits/actions";
 import { addPhoto, removePhoto, saveCommercials, saveProduct } from "../actions";
 
 export default async function EditProduct({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ ok?: string; erro?: string }> }) {
@@ -21,9 +23,20 @@ export default async function EditProduct({ params, searchParams }: { params: Pr
   const { data: commercial } = await supabase.from("product_commercials").select(COMMERCIAL_COLUMNS)
     .eq("workspace_id", workspace.id).eq("product_id", id).maybeSingle();
   const c = commercial as unknown as Commercial | null;
-  const supply = await supabase.from("product_supply").select("kind,stock_quantity,stock_checked_on,size_label")
+  const supply = await supabase.from("product_supply").select("*")
     .eq("workspace_id", workspace.id).eq("product_id", id).maybeSingle();
   const s = supply.data as Supply | null;
+  // Erro = migração 0059 não aplicada: os dois quadros avisam em vez de sumir.
+  const [costs, rules, others] = await Promise.all([
+    supabase.from("product_supplier_costs").select("supplier,version,min_quantity,cost_cents,preferred,created_at")
+      .eq("workspace_id", workspace.id).eq("product_id", id).order("supplier").order("min_quantity").limit(1000),
+    supabase.from("kit_compatibility").select("id,product_a,product_b,reason").eq("workspace_id", workspace.id)
+      .or(`product_a.eq.${id},product_b.eq.${id}`),
+    supabase.from("products").select("id,name").eq("workspace_id", workspace.id).neq("id", id).order("name").limit(1000),
+  ]);
+  const nameOf = (x: string) => others.data?.find((o) => o.id === x)?.name ?? "produto removido";
+  // A nota só aparece quando a coluna existe.
+  const graded = !costs.error;
   const amount = (v: number | null | undefined) => (v == null ? "" : (v / 100).toFixed(2).replace(".", ","));
   const p = data as unknown as Product & { published: boolean; available: boolean };
   return (
@@ -96,9 +109,49 @@ export default async function EditProduct({ params, searchParams }: { params: Pr
                 {Object.entries(KINDS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></Field>
               <Field label="Estoque disponível (unidades)"><input className={inputCls} name="stock_quantity" type="number" min={0} defaultValue={s?.stock_quantity ?? ""} placeholder="não informado" /></Field>
               <Field label="Tamanho ou dimensões"><input className={inputCls} name="size_label" maxLength={120} defaultValue={s?.size_label ?? ""} placeholder="não informado" /></Field>
+              {graded && <Field label="Nota de qualidade (1 a 5, dada pela equipe)"><select className={inputCls} name="quality_grade" defaultValue={s?.quality_grade ?? ""}>
+                <option value="">Não informada</option>{[1, 2, 3, 4, 5].map((n) => <option key={n} value={n}>{n}</option>)}</select></Field>}
               {s?.stock_checked_on && <p className="text-sm text-stone-600 md:col-span-3">Estoque informado em {s.stock_checked_on.split("-").reverse().join("/")}.</p>}
               <button className={buttonCls}>Salvar estoque e tamanho</button>
             </form>
+          )}
+        </Card>
+      </div>
+      <div className="mt-4">
+        <Card title="Custo por fornecedor, faixa e versão (interno)">
+          {costs.error ? <p className="text-sm">Depende da migração 0059. Vale o custo unitário acima.</p> : (
+            <>
+              <p className="mb-2 text-sm text-stone-600">Havendo linhas aqui, elas substituem o custo unitário: vale o fornecedor preferencial ou, sem ele, o maior custo da quantidade. Quantidade sem faixa fica sem custo.</p>
+              <ul className="mb-3 text-sm">{currentCosts((costs.data ?? []) as SupplierCost[]).map((r) => (
+                <li key={`${r.supplier}-${r.min_quantity}`}>{r.supplier} (versão {r.version}{r.preferred && ", preferencial"}): a partir de {r.min_quantity} un., {brl(Number(r.cost_cents))}</li>
+              ))}</ul>
+              <form action={saveSupplierCost} className="grid gap-3 md:grid-cols-3">
+                <input type="hidden" name="id" value={p.id} />
+                <Field label="Fornecedor"><input className={inputCls} name="supplier" required maxLength={120} /></Field>
+                <Field label="Faixas (quantidade:custo; ...)"><input className={inputCls} name="tiers" required placeholder="1:5,00; 100:4,50" /></Field>
+                <label className="self-end text-sm"><input type="checkbox" name="preferred" /> Fornecedor preferencial</label>
+                <button className={buttonCls}>Gravar nova versão</button>
+              </form>
+            </>
+          )}
+        </Card>
+      </div>
+      <div className="mt-4">
+        <Card title="Não entra no mesmo kit com">
+          {rules.error ? <p className="text-sm">Depende da migração 0059.</p> : (
+            <>
+              <ul className="mb-3 text-sm">{(rules.data ?? []).map((r) => (
+                <li key={r.id} className="flex gap-2"><span>{nameOf(r.product_a === id ? r.product_b : r.product_a)}: {r.reason}</span>
+                  <form action={removeIncompatibility}><input type="hidden" name="id" value={p.id} /><input type="hidden" name="rule" value={r.id} /><button className="underline">Remover</button></form></li>
+              ))}</ul>
+              <form action={addIncompatibility} className="flex flex-wrap gap-2">
+                <input type="hidden" name="id" value={p.id} />
+                <select className={`${inputCls} max-w-xs`} name="other" required aria-label="Outro produto">
+                  <option value="">Produto</option>{others.data?.map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}</select>
+                <input className={`${inputCls} max-w-xs`} name="reason" required minLength={3} maxLength={160} placeholder="Motivo" aria-label="Motivo" />
+                <button className={ghostCls}>Adicionar regra</button>
+              </form>
+            </>
           )}
         </Card>
       </div>

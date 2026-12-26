@@ -45,16 +45,35 @@ export async function createOptionVersion(db: SupabaseClient, o: {
     quote_version_id: versionId, workspace_id: ws, ...o.option.costs, margin_bps: o.option.marginBps,
     min_margin_bps: o.option.minMarginBps, needed_by: o.neededBy, lead_days: o.option.leadDays,
     pending_costs: o.option.pending, fee_cents: o.option.feeCents, floor_bps: o.option.minMarginBps,
+    ...(o.option.costSources.length ? { cost_sources: o.option.costSources } : {}),
   });
   // Sem custos o rascunho não publica; o erro fica visível para o operador salvar de novo.
   if (costs.error) return { error: `Rascunho criado sem os custos: ${costs.error.message}`, quoteId };
   return { quoteId, versionId };
 }
 
+type Supplied = { supply_cents: unknown; packaging_cents: unknown; other_direct_cents: unknown; fee_cents?: unknown };
+
+/** Mesmos produtos, quantidades e custos vindos do catálogo (a taxa, somada em outros diretos, não conta). */
+export function sameSupply(before: unknown, after: Item[], stored: Supplied, costs: Supplied, fee: number) {
+  const lines = (l: unknown) => JSON.stringify((Array.isArray(l) ? (l as Item[]) : []).map((i) => [i.product_id ?? i.description, i.quantity]).sort());
+  return lines(before) === lines(after) && Number(stored.supply_cents) === Number(costs.supply_cents)
+    && Number(stored.packaging_cents) === Number(costs.packaging_cents)
+    && Number(stored.other_direct_cents) - Number(stored.fee_cents ?? 0) === Number(costs.other_direct_cents) - fee;
+}
+
 /** Grava os custos; sem as colunas da migração 0031, grava como antes (menos quando há taxa a registrar). */
 export async function writeCosts(db: SupabaseClient, row: Record<string, unknown>, mode: "insert" | "upsert" = "insert") {
-  const first = await db.from("quote_version_costs")[mode](row);
-  if (!first.error || !["42703", "PGRST204"].includes(first.error.code ?? "")) return first;
+  const unknownColumn = (code?: string) => ["42703", "PGRST204"].includes(code ?? "");
+  let first = await db.from("quote_version_costs")[mode](row);
+  // Sem a 0059 sai só a origem do custo: pendência, taxa e piso continuam gravados.
+  if (unknownColumn(first.error?.code) && "cost_sources" in row) {
+    const { cost_sources: _sources, ...older } = row;
+    void _sources;
+    row = older;
+    first = await db.from("quote_version_costs")[mode](row);
+  }
+  if (!first.error || !unknownColumn(first.error.code)) return first;
   const rest = { ...row };
   const fee_cents = rest.fee_cents;
   for (const key of ["pending_costs", "fee_cents", "floor_bps"]) delete rest[key];

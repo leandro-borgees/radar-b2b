@@ -3,6 +3,7 @@
  * conferidos em docs.dev.runwayml.com em 26/12/2026). Não há callback: o job consulta até terminar.
  * Desligado sem VIDEO_PROVIDER=runway, chave e ALLOW_LIVE_MEDIA; chamada paga só com aprovação consumida.
  */
+import { brandColors, loadBrand } from "@/modules/marketing/brand";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { z } from "zod";
 import { enqueue, type Job } from "@/lib/jobs";
@@ -98,6 +99,9 @@ export async function requestVideo(db: SupabaseClient, ws: string, briefId: stri
   if (!parsed.success) return { error: "Formato ou duração inválidos." };
   const flags = verify(parsed.data.prompt.replace(/Câmera lenta[\s\S]*$/, ""), facts);
   if (flags.length) return { error: `Pedido com afirmação sem base: ${describeFindings(flags)}.` };
+  // Cores entram depois da conferência: são códigos, não afirmações.
+  const colors = brandColors((await loadBrand(db, ws)).brand);
+  if (colors) parsed.data.prompt = `${parsed.data.prompt.slice(0, 999 - colors.length)}\n${colors}`;
   const previous = await db.from("creative_assets").select("format,created_at,refs").eq("workspace_id", ws)
     .eq("brief_id", briefId).eq("kind", "video");
   if (previous.error) throw new Error(previous.error.message);

@@ -392,6 +392,7 @@ export async function createQuoteDraft(db: SupabaseClient, ws: string, o: {
       quote_version_id: version.data.id, workspace_id: ws, ...option.costs, margin_bps: option.marginBps,
       min_margin_bps: option.minMarginBps, needed_by: fields.needed_by?.value ?? null, lead_days: option.leadDays,
       pending_costs: option.pending, fee_cents: option.feeCents, floor_bps: option.minMarginBps,
+      ...(option.costSources.length ? { cost_sources: option.costSources } : {}),
     }));
   }
   // O rascunho sai com o preço de faixa, mas a falta de estoque informado fica registrada e devolvida.

@@ -2,6 +2,9 @@
 import { requireContext } from "@/lib/auth";
 import { done, fail } from "@/lib/flash";
 import { adminClient } from "@/lib/supabase/admin";
+import { analyzeAgeAudience } from "@/modules/ads/audience";
+import { LIMITS } from "@/modules/ads/recommend";
+import { today } from "@/lib/format";
 import { storeTerms, parseTermsCsv } from "@/modules/ads/terms";
 import { createTask } from "@/modules/agents/runtime";
 import { agents } from "@/modules/marketing/agent";
@@ -20,6 +23,20 @@ export async function runAnalysis() {
   }
   if (problem) fail(PAGE, problem);
   done(PAGE, "Análise na fila. O resultado aparece aqui quando o processador executar a tarefa.");
+}
+
+export async function analyzeAudience(f: FormData) {
+  const { workspace } = await requireContext(["owner", "media"]);
+  const since = today(workspace.timezone, new Date(Date.now() - (LIMITS.windowDays - 1) * 86_400_000));
+  let summary = "", problem = "";
+  try {
+    const r = await analyzeAgeAudience(adminClient(), workspace.id, String(f.get("connection")), since, today(workspace.timezone));
+    summary = r.total ? `${r.total} sugestão(ões) de público para revisar.` : "Sem diferença com amostra suficiente entre as faixas de idade.";
+  } catch (e) {
+    problem = message(e);
+  }
+  if (problem) fail(PAGE, problem);
+  done(PAGE, summary);
 }
 
 export async function setStatus(f: FormData) {

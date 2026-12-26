@@ -28,10 +28,10 @@ export const COLUMNS = "id,type,slug,version,title,content,as_of,expires_on,inte
 /** Somente campos públicos: custo, margem, fornecedor e condições nunca são lidos para material. */
 export async function loadSource(db: SupabaseClient, ws: string, siteBase: string, now = new Date()): Promise<Source> {
   const space = must(await db.from("workspaces").select("name,slug,brand,timezone").eq("id", ws).single()) as
-    { name: string; slug: string; brand: { name?: string; whatsapp?: string } | null; timezone: string };
-  const products = must(await db.from("products").select("id,name,description,material,min_quantity,category_id,engraving_types")
+    { name: string; slug: string; brand: { name?: string; whatsapp?: string; logo_path?: string } | null; timezone: string };
+  const products = must(await db.from("products").select("id,name,description,material,min_quantity,category_id,engraving_types,photos")
     .eq("workspace_id", ws).eq("published", true).eq("available", true).order("name").limit(500)) as
-    { id: string; name: string; description: string | null; material: string | null; min_quantity: number; category_id: string | null; engraving_types: string[] | null }[];
+    { id: string; name: string; description: string | null; material: string | null; min_quantity: number; category_id: string | null; engraving_types: string[] | null; photos: string[] | null }[];
   const categories = new Map((must(await db.from("categories").select("id,name").eq("workspace_id", ws).limit(200)) as { id: string; name: string }[])
     .map((c) => [c.id, c.name]));
   const tiers = new Map((must(await db.from("product_commercials").select("product_id,price_tiers").eq("workspace_id", ws).limit(1000)) as
@@ -43,10 +43,10 @@ export async function loadSource(db: SupabaseClient, ws: string, siteBase: strin
   const names = new Map(products.map((p) => [p.id, p.name]));
   return {
     today: today(space.timezone, now), events,
-    brand: { name: space.brand?.name || space.name, whatsapp: space.brand?.whatsapp || null, site: `${siteBase.replace(/\/$/, "")}/s/${space.slug}` },
+    brand: { name: space.brand?.name || space.name, whatsapp: space.brand?.whatsapp || null, logo: space.brand?.logo_path || null, site: `${siteBase.replace(/\/$/, "")}/s/${space.slug}` },
     products: products.map((p) => ({
       name: p.name, description: p.description, material: p.material, min_quantity: p.min_quantity,
-      category: p.category_id ? categories.get(p.category_id) ?? null : null, engraving_types: p.engraving_types ?? [], tiers: tiers.get(p.id) ?? [],
+      category: p.category_id ? categories.get(p.category_id) ?? null : null, engraving_types: p.engraving_types ?? [], tiers: tiers.get(p.id) ?? [], photo: p.photos?.[0] ?? null,
     })),
     // Kit com item fora do site fica de fora inteiro.
     kits: kits.filter((k) => k.items.length && k.items.every((i) => names.has(i.product_id)))

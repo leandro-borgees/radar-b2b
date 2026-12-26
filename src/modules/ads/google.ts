@@ -87,7 +87,7 @@ export async function search<T>(f: Fetch, auth: GoogleAuth, customerId: string, 
   for (let page = 0; page < 100; page++) {
     const r: { results?: T[]; nextPageToken?: string } = await json(f,
       `https://googleads.googleapis.com/${GOOGLE_API_VERSION}/customers/${digits(customerId)}/googleAds:search`,
-      { method: "POST", headers: headers(auth), body: JSON.stringify({ query, ...(pageToken ? { pageToken } : {}) }) });
+      { method: "POST", headers: headers(auth), body: JSON.stringify({ query, ...(pageToken ? { pageToken } : {}) }) }, { read: true });
     out.push(...(r.results ?? []));
     pageToken = r.nextPageToken;
     if (!pageToken) return out;

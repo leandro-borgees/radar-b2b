@@ -11,6 +11,7 @@ import { loadCentral } from "@/app/(app)/hoje/data";
 import { goalStatus } from "@/modules/reports/goal";
 import { chunks, fetchAll } from "@/modules/reports/fetch";
 import { missingTable } from "@/modules/reports/sales";
+import { suggestEditorial } from "@/modules/marketing/editorial";
 import { parseBriefing } from "./config";
 import { scoreOpportunity, total, type Candidate } from "./score";
 import type { MonthlyClose, Review } from "./review";
@@ -422,6 +423,9 @@ export async function generateBriefing(db: SupabaseClient, ws: string, now = new
   const previous = await loadBriefing(db, ws, "daily", content.day);
   content.baseline = previous?.content.baseline ?? content.goal;
   if (!await saveBriefing(db, ws, "daily", content.day, content)) return null;
+  // Sugestão de conteúdo é complemento: falhar não derruba o plano do dia.
+  await suggestEditorial(db, ws, content.day, { goalAtRisk: !!content.goal?.atRisk })
+    .catch((e) => console.error(JSON.stringify({ level: "error", briefing: "Calendário editorial", message: e instanceof Error ? e.message : String(e) })));
   const keys = new Set(plan.map((c) => c.key));
   const old = must(await db.from("director_items").select("id,key,status,note,next_action,dependency").eq("workspace_id", ws).eq("day", content.day).limit(1000)) as
     { id: string; key: string; status: string; note: string | null; next_action: string; dependency: string | null }[];

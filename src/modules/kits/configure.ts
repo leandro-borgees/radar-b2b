@@ -7,9 +7,9 @@ import { brl, date } from "@/lib/format";
 import { isOption, kitOption, productOption, type Briefing, type Extras, type Kit, type Option } from "@/modules/sales/briefing";
 import { money } from "@/modules/sales/pricing";
 import { optionalCents } from "./enrich";
-import { kindOf, kitItems, unknowns, type CatalogProduct, type KitItem, type Rules } from "./rules";
+import { conflicts, kindOf, kitItems, unknowns, type CatalogProduct, type KitItem, type Rules } from "./rules";
 
-export const ENGINE_VERSION = "kits-2";
+export const ENGINE_VERSION = "kits-3";
 export const MAX_ITEMS = 6;
 
 export type KitRequest = {
@@ -18,6 +18,8 @@ export type KitRequest = {
   engraving: string; variant: string; size: number; extras: Extras;
   /** Embalagem e serviço pedidos para todas as opções (ids do catálogo). */
   addOns?: string[];
+  /** Cidade ou região de entrega. Informativo: não muda preço, frete nem prazo. */
+  deliveryPlace?: string;
 };
 
 /** Campos da tela -> pedido. Vazio = não informado; ilegível = erro. */
@@ -26,8 +28,10 @@ export function parseRequest(get: (name: string) => string, today: string, rules
   if (!Number.isInteger(quantity) || quantity < 1 || quantity > 100000) throw new Error("Informe a quantidade de kits.");
   const size = Number(get("size") || 3);
   const addOns = [get("packaging_item"), get("service_item")].filter(Boolean);
+  const deliveryPlace = get("delivery_place").trim().slice(0, 120);
   return {
     ...(addOns.length ? { addOns } : {}),
+    ...(deliveryPlace ? { deliveryPlace } : {}),
     quantity, today, rules, neededBy: get("needed_by") || null, purpose: get("purpose").slice(0, 120), audience: get("audience").slice(0, 120),
     budgetTotalCents: optionalCents(get("budget_total"), "orçamento total"),
     budgetUnitCents: optionalCents(get("budget_unit"), "orçamento por kit"),
@@ -46,6 +50,10 @@ export type Evaluated = {
   items: KitItem[]; option: Option; perKitCents: number; overBudgetCents: number; notes: string[];
   /** O que não pode ser prometido ao cliente por falta de cadastro. */
   unknowns: string[];
+  /** Critérios da classificação, com o que está cadastrado. Dado ausente não pontua. */
+  criteria: string[];
+  fit: number;
+  quality: number | null;
 };
 export type Evaluation = { ok: true; value: Evaluated } | { ok: false; title: string; problems: string[] };
 
@@ -53,7 +61,8 @@ const briefingOf = (r: KitRequest): Briefing =>
   ({ quantity: r.quantity, today: r.today, neededBy: r.neededBy, rules: r.rules, extras: r.extras });
 
 /** Uma configuração (itens por kit). Orçamento estourado não esconde a opção: informa quanto passa. */
-export function evaluateKit(items: KitItem[], products: CatalogProduct[], r: KitRequest, title = "Sua configuração"): Evaluation {
+export function evaluateKit(items: KitItem[], products: CatalogProduct[], r: KitRequest, title = "Sua configuração",
+  occasion = ""): Evaluation {
   const no = (problems: string[]) => ({ ok: false as const, title, problems });
   if (!items.length || items.length > MAX_ITEMS) return no([`escolha de 1 a ${MAX_ITEMS} produtos`]);
   if (new Set(items.map((i) => i.product_id)).size !== items.length) return no(["o mesmo produto aparece duas vezes"]);
@@ -82,8 +91,40 @@ export function evaluateKit(items: KitItem[], products: CatalogProduct[], r: Kit
     r.budgetTotalCents === null ? 0 : option.totalCents - r.budgetTotalCents,
     r.budgetUnitCents === null ? 0 : option.totalCents - r.budgetUnitCents * r.quantity);
   const missing = unknowns(items, products, r.extras.packagingCostCents !== null);
-  return { ok: true, value: { items, option, perKitCents, overBudgetCents: over, notes, unknowns: missing } };
+  return { ok: true, value: { items, option, perKitCents, overBudgetCents: over, notes, unknowns: missing,
+    ...classify(chosen as CatalogProduct[], r, occasion, option.marginBps) } };
 }
+
+const same = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
+
+/** Adequação ao pedido, qualidade e margem. Só dado cadastrado; prazo e compatibilidade já eliminaram antes. */
+function classify(chosen: CatalogProduct[], r: KitRequest, occasion: string, marginBps: number) {
+  const goods = chosen.filter((p) => kindOf(p) === "product");
+  const criteria: string[] = [];
+  let fit = 0;
+  const share = (label: string, n: number) => {
+    criteria.push(`${label}: ${n} de ${goods.length} item(ns)`);
+    fit += goods.length ? n / goods.length : 0;
+  };
+  if (occasion && r.purpose && same(occasion, r.purpose)) {
+    criteria.push(`ocasião cadastrada no kit: ${occasion}`);
+    fit += 1;
+  }
+  if (r.engraving) share(`aceitam "${r.engraving}"`, goods.filter((p) => p.engraving_types.includes(r.engraving)).length);
+  if (r.variant) share(`têm a variante "${r.variant}"`, goods.filter((p) => p.variants.some((v) => v.name === r.variant)).length);
+  const grades = goods.flatMap((p) => p.supply?.quality_grade ?? []);
+  const quality = goods.length && grades.length === goods.length ? grades.reduce((s, n) => s + n, 0) / grades.length : null;
+  criteria.push(quality === null ? "qualidade: não informada" : `qualidade cadastrada: ${quality.toFixed(1).replace(".", ",")} de 5`);
+  criteria.push(`margem: ${(marginBps / 100).toFixed(1).replace(".", ",")}%`);
+  return { criteria, fit, quality };
+}
+
+/** Negativo = `a` vem antes. A qualidade só desempata quando todas as comparadas têm nota: falta de nota não penaliza. */
+const rankingFor = (list: Evaluated[]) => {
+  const graded = list.every((e) => e.quality !== null);
+  return (a: Evaluated, b: Evaluated) =>
+    b.fit - a.fit || (graded ? b.quality! - a.quality! : 0) || b.option.marginBps - a.option.marginBps;
+};
 
 /** Soma a embalagem e o serviço pedidos à parte, sem repetir o que já está nos itens. */
 export const withAddOns = (items: KitItem[], addOns: string[] = []): KitItem[] => items.length
@@ -121,6 +162,16 @@ export function buildOptions(products: CatalogProduct[], kits: Kit[], r: KitRequ
     const picks = r.categoryId
       ? viable.slice(Math.round(at * Math.max(0, viable.length - size)), Math.round(at * Math.max(0, viable.length - size)) + size)
       : slots.slice(0, size).map((s) => s[Math.round(at * (s.length - 1))]);
+    // Item que não combina com os já escolhidos dá lugar ao mais próximo (em preço) do mesmo lugar.
+    for (let n = 1; n < picks.length; n++) {
+      const before = picks.slice(0, n).map((v) => v.p.id);
+      const ok = (v: (typeof viable)[number]) => !before.includes(v.p.id) && !conflicts([...before, v.p.id], products).length;
+      if (ok(picks[n])) continue;
+      const list = r.categoryId ? viable : slots[n];
+      const from = list.indexOf(picks[n]);
+      const next = list.filter(ok).sort((a, b) => Math.abs(list.indexOf(a) - from) - Math.abs(list.indexOf(b) - from))[0];
+      if (next) picks[n] = next;
+    }
     const accepts = (v: (typeof viable)[number]) => v.p.engraving_types.includes(r.engraving);
     // Com gravação pedida, ao menos um item precisa aceitá-la: troca o lugar da mesma categoria.
     if (r.engraving && picks.length && !picks.some(accepts)) {
@@ -135,15 +186,16 @@ export function buildOptions(products: CatalogProduct[], kits: Kit[], r: KitRequ
   });
 
   const seen = new Set<string>(), excluded = [...dropped];
-  const run = (list: { title: string; items: KitItem[] }[]) => list.flatMap(({ title, items }) => {
+  const run = (list: { title: string; items: KitItem[]; occasion?: string }[]) => list.flatMap(({ title, items, occasion }) => {
     if (!items.length || seen.has(signature(items))) return [];
     seen.add(signature(items));
-    const e = evaluateKit(items, products, r, title);
+    const e = evaluateKit(items, products, r, title, occasion);
     if (e.ok) return [{ ...e.value, option: { ...e.value.option, title } }];
     excluded.push({ title: e.title, problems: e.problems });
     return [];
   });
-  const saved = kits.filter((k) => k.active).map((k) => ({ title: k.name, items: withAddOns(kitItems(k.items), r.addOns) }))
+  const saved = kits.filter((k) => k.active)
+    .map((k) => ({ title: k.name, occasion: k.occasion, items: withAddOns(kitItems(k.items), r.addOns) }))
     .filter((k) => !r.categoryId || k.items.some((i) => products.find((p) => p.id === i.product_id)?.category_id === r.categoryId));
   let all = run([...saved, ...compose(r.size).map((items) => ({ title: "Composição do catálogo", items }))]);
   const notes: string[] = [];
@@ -158,8 +210,9 @@ export function buildOptions(products: CatalogProduct[], kits: Kit[], r: KitRequ
   fits.sort((a, b) => a.option.totalCents - b.option.totalCents || b.option.marginBps - a.option.marginBps);
   const n = fits.length;
   const picks: [number, string][] = n === 0 ? [] : n === 1 ? [[0, "Única elegível"]] : n === 2 ? [[0, "Econômica"], [1, "Premium"]]
-    : [[0, "Econômica"], [Math.floor((n - 1) / 2), "Intermediária"], [n - 1, "Premium"]];
-  const options = picks.map(([i, label]) => ({ ...fits[i], label }));
+    : [[0, "Econômica"], [middle(fits), "Intermediária"], [n - 1, "Premium"]];
+  const options = picks.map(([i, label]) => ({ ...fits[i], label, recommended: false }));
+  if (options.length > 1) [...options].sort(rankingFor(options))[0].recommended = true;
   options.forEach((o, i) => {
     if (i) o.notes.unshift(`${brl(o.perKitCents - options[0].perKitCents)} a mais por kit que a econômica`);
   });
@@ -171,4 +224,12 @@ export function buildOptions(products: CatalogProduct[], kits: Kit[], r: KitRequ
       : "Nenhum produto do catálogo atende quantidade, prazo e dados comerciais. Veja os motivos e as pendências do catálogo.");
   } else if (n < 3) notes.push("Os dados do catálogo não sustentam três faixas diferentes.");
   return { options, alternatives, notes, excluded };
+}
+
+/** A intermediária é a melhor classificada entre as que não são a mais barata nem a mais cara; no empate, a do meio. */
+function middle(fits: Evaluated[]) {
+  const center = Math.floor((fits.length - 1) / 2);
+  const ranking = rankingFor(fits);
+  return fits.map((_, i) => i).slice(1, -1)
+    .sort((a, b) => ranking(fits[a], fits[b]) || Math.abs(a - center) - Math.abs(b - center))[0];
 }

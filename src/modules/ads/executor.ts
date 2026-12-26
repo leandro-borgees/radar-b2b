@@ -24,7 +24,11 @@ export const ACTIONS = { set_budget: "Alterar verba diária", pause: "Pausar cam
 export type Action = keyof typeof ACTIONS;
 export const ACTION_KIND = "ads.change";
 
-export type Change = { authorizationId: string; campaignId: string; action: Action; newDailyBudgetCents: number | null };
+export type Change = {
+  authorizationId: string; campaignId: string; action: Action; newDailyBudgetCents: number | null;
+  /** Só no desfazer: a verba que a plataforma precisa mostrar para a mudança ser enviada. */
+  expectedRemoteBudgetCents?: number;
+};
 export type Authorization = {
   id: string; connection_id: string; campaign_id: string | null; actions: string[]; max_daily_budget_cents: number;
   max_changes_per_day: number; expires_at: string; revoked_at: string | null; created_by: string | null;
@@ -218,6 +222,36 @@ export async function requestAdChange(admin: SupabaseClient, ws: string, change:
   return { approvalId, blockers };
 }
 
+/**
+ * Desfazer é um novo pedido de verba com o valor anterior: passa pelos mesmos limites, teto mensal,
+ * frequência diária e aprovação. Só vale para a última mudança aplicada da campanha, se nada mudou depois.
+ */
+export async function requestBudgetUndo(admin: SupabaseClient, ws: string, reservationId: string, authorizationId: string,
+  timeZone: string, now = new Date()) {
+  const no = (reason: string) => ({ approvalId: null, blockers: [reason] });
+  const found = must(await admin.from(RESERVATIONS)
+    .select("id,campaign_id,action,status,new_daily_budget_cents,previous_daily_budget_cents")
+    .eq("workspace_id", ws).eq("id", reservationId).maybeSingle()) as BudgetRow | null;
+  if (!found || found.action !== "set_budget" || found.status !== "applied") return no("Mudança de verba aplicada não encontrada.");
+  const before = Number(found.previous_daily_budget_cents ?? 0), after = Number(found.new_daily_budget_cents);
+  if (!(before > 0) || before === after) return no("Não há verba anterior registrada para voltar.");
+  const last = must(await admin.from(RESERVATIONS).select("id").eq("workspace_id", ws).eq("campaign_id", found.campaign_id)
+    .eq("action", "set_budget").eq("status", "applied").order("attempted_at", { ascending: false }).limit(1)) as { id: string }[];
+  const campaign = must(await admin.from("campaigns").select("daily_budget_cents").eq("workspace_id", ws)
+    .eq("id", found.campaign_id).maybeSingle()) as { daily_budget_cents: number } | null;
+  if (last[0]?.id !== found.id || Number(campaign?.daily_budget_cents) !== after) {
+    return no("A verba mudou depois desta alteração: não há o que desfazer com segurança.");
+  }
+  return requestAdChange(admin, ws, {
+    authorizationId, campaignId: found.campaign_id, action: "set_budget",
+    newDailyBudgetCents: before, expectedRemoteBudgetCents: after,
+  }, timeZone, now);
+}
+type BudgetRow = {
+  id: string; campaign_id: string; action: string; status: string;
+  new_daily_budget_cents: number | null; previous_daily_budget_cents: number | null;
+};
+
 export type ExecuteResult = { status: "applied" | "blocked" | "failed" | "uncertain"; blockers: string[]; notice?: string };
 
 const errorText = (e: unknown) => (e instanceof Error ? e.message : String(e)).slice(0, 500);
@@ -283,6 +317,10 @@ export async function executeAdChange(admin: SupabaseClient, ws: string, approva
       try {
         remote = await adapter.read(content, content);
         blockers.push(...remote.blockers);
+        if (content.expectedRemoteBudgetCents !== undefined && remote.budgetCents !== content.expectedRemoteBudgetCents
+          && !reached(remote, content)) {
+          blockers.push("A verba na plataforma mudou depois da mudança que seria desfeita. Confira no gerenciador.");
+        }
         if (content.action === "resume") {
           if (remote.budgetCents === null) blockers.push("Não foi possível determinar a verba em vigor na plataforma.");
           else blockers.push(...withBudget!(remote.budgetCents));

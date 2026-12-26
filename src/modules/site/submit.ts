@@ -9,6 +9,7 @@ import { inspectUpload, isUploadPath } from "@/modules/sales/direct-upload";
 import { MB, readUpload, safeName, storagePath, type Mime, type Upload } from "@/modules/sales/files";
 import { publishedProduct } from "./data";
 import { checkAgainstPublished, quoteSchema, type QuoteInput } from "./form";
+import { kitLine, publicKit } from "./kit";
 import { FORM_FIELDS, movedSlug, recordLandingEvent, resolveArm } from "./landing";
 import { parseOrigin } from "./origin";
 
@@ -105,7 +106,12 @@ export async function submitQuote(db: SupabaseClient, fields: Record<string, str
     if (arm?.versionId) origin.landing_version = arm.versionId;
     if (arm?.experimentId) origin.landing_variant = arm.variant;
   }
-  const description = [input.description, ...extra, ...pageValues, input.page ? `Página: ${input.page}` : ""].filter(Boolean).join("\n") || null;
+  // Só vale o kit que o visitante marcou e que ainda é o da versão publicada: trocado no meio do caminho, não se registra.
+  const kit = arm?.content.kit_id && fields.kit_interest === arm.content.kit_id
+    ? await publicKit(db, ws.id, arm.content.kit_id).catch((e) => (console.error("kit da página", e instanceof Error ? e.message : e), null))
+    : null;
+  if (kit) origin.landing_kit = kit.id;
+  const description = [input.description, kit ? kitLine(kit) : "", ...extra, ...pageValues, input.page ? `Página: ${input.page}` : ""].filter(Boolean).join("\n") || null;
   let row: { id: string; protocol: string; public_ref: string } | null = null;
   for (let attempt = 0; !row && attempt < 5; attempt++) {
     const { data, error } = await db.from("quote_requests").insert({

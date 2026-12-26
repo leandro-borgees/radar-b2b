@@ -8,7 +8,7 @@ export const metaUrl = (path: string) => `https://graph.facebook.com/${META_API_
 export const actId = (id: string) => `act_${id.replace(/\D/g, "")}`;
 
 export const metaGet = <T = Record<string, unknown>>(f: Fetch, token: string, path: string, params: Record<string, string> = {}) =>
-  json<T>(f, `${metaUrl(path)}?${new URLSearchParams(params)}`, { headers: { authorization: `Bearer ${token}` } });
+  json<T>(f, `${metaUrl(path)}?${new URLSearchParams(params)}`, { headers: { authorization: `Bearer ${token}` } }, { read: true });
 
 export function metaPost(f: Fetch, token: string, path: string, params: Record<string, unknown>) {
   const body = new URLSearchParams();

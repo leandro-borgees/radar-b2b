@@ -5,6 +5,7 @@ import { notFound, permanentRedirect, redirect } from "next/navigation";
 import { appUrl } from "@/lib/env";
 import { publicTestimonials } from "@/modules/reputation/service";
 import { catalogUrl, getSite, privacyUrl, publishedProducts } from "@/modules/site/data";
+import { publicKit } from "@/modules/site/kit";
 import { liveLanding, redirectFor } from "@/modules/site/landing";
 import { TRACKING_KEYS } from "@/modules/site/origin";
 import { today } from "@/lib/format";
@@ -52,9 +53,10 @@ export default async function CampaignPage(props: Props) {
   const { product_ids, category_id } = live.content;
   const products = product_ids.length || category_id ? await publishedProducts(ws.id, category_id, product_ids) : [];
   const testimonials = await publicTestimonials(db, ws.id, live.content.testimonial_ids) ?? [];
+  const kit = await publicKit(db, ws.id, live.content.kit_id);
   return (
     <>
-      <LandingView testimonials={testimonials} today={today(ws.timezone)} content={live.content} products={products} base={base} slug={slug} page={live.page.slug} formKey={randomUUID()}
+      <LandingView kit={kit} testimonials={testimonials} today={today(ws.timezone)} content={live.content} products={products} base={base} slug={slug} page={live.page.slug} formKey={randomUUID()}
         variant={live.experiment ? live.variant : undefined} versionId={live.versionId || undefined} privacyUrl={privacyUrl(brand.privacy_url)} />
       <ViewBeacon slug={slug} page={live.page.slug} />
     </>

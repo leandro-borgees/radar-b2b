@@ -16,6 +16,8 @@ export function QuoteForm(props: {
   privacyUrl?: string;
   slug: string; idempotencyKey: string; product?: string; page?: string; variants?: Variant[]; fields?: CustomField[]; minQuantity?: number;
   variant?: string; versionId?: string; preview?: boolean;
+  /** Kit apresentado na página. */
+  kit?: { id: string; name: string };
   /** Configuração da página de campanha; sem ela o formulário é o padrão. */
   config?: FormConfig;
 }) {
@@ -137,6 +139,10 @@ export function QuoteForm(props: {
         </L>
       ))}
       {show("description") && <div className="sm:col-span-2"><L label="O que você precisa?"><textarea className={input} name="description" rows={4} maxLength={2000} required={needs("description")} /></L></div>}
+      {props.kit && <label className="flex gap-2 text-sm font-semibold sm:col-span-2">
+        <input type="checkbox" name="kit_interest" value={props.kit.id} />
+        Quero orçamento do kit {props.kit.name}
+      </label>}
       <label className="flex gap-2 text-sm sm:col-span-2">
         <input type="checkbox" name="whatsapp_consent" />
         Aceito receber pelo WhatsApp mensagens sobre este pedido. Posso cancelar respondendo SAIR.

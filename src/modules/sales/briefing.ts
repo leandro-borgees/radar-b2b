@@ -1,4 +1,5 @@
 /** Briefing -> opções. Tudo calculado no servidor a partir do catálogo; nenhum preço é criado por markup. */
+import { unitCost, type CostSource } from "@/modules/kits/costs";
 import { kindOf, kitItems, kitViability, tiersOf, viability, type CatalogProduct, type Rules, type Tier } from "@/modules/kits/rules";
 import { addDays, COST_FIELDS, priceQuote, withFee, type Costs, type Item } from "./pricing";
 
@@ -32,6 +33,8 @@ export type Option = {
   key: string; label: string; title: string; kind: "product" | "kit"; refId: string; quantity: number;
   items: Item[]; costs: Costs; minMarginBps: number; leadDays: number; deliveryEstimate: string;
   totalCents: number; costCents: number; marginBps: number; reasons: string[]; missingCosts: string[]; pending: (keyof Costs)[]; feeCents: number;
+  /** Fornecedor e versão de cada custo que veio do cadastro por fornecedor. */
+  costSources: CostSource[];
 };
 export type Excluded = { title: string; problems: string[] };
 
@@ -47,7 +50,7 @@ function assemble(base: Pick<Option, "key" | "label" | "title" | "kind" | "refId
   }));
   // Cada custo entra num só lugar: embalagem e serviço do catálogo não contam como insumo.
   const costOf = (kind: ReturnType<typeof kindOf>) => lines.filter((l) => kindOf(l.product) === kind)
-    .reduce((s, l) => s + l.product.commercial!.cost_cents! * l.quantity, 0);
+    .reduce((s, l) => s + unitCost(l.product, l.quantity).cents! * l.quantity, 0);
   const packagingIsItem = lines.some((l) => kindOf(l.product) === "packaging");
   const packaging = x.packagingCostCents ?? (packagingIsItem ? 0 : null);
   const base_costs: Costs = {
@@ -67,6 +70,7 @@ function assemble(base: Pick<Option, "key" | "label" | "title" | "kind" | "refId
   return {
     ...base, items, costs, minMarginBps, leadDays: lead, deliveryEstimate, missingCosts, pending, feeCents: fee,
     totalCents: priced.total, costCents: priced.cost, marginBps: priced.marginBps,
+    costSources: lines.flatMap((l) => unitCost(l.product, l.quantity).source ?? []),
     reasons: approvalReasons({ priced, minMarginBps, deliveryEstimate, neededBy: b.neededBy, leadDays: lead, today: b.today }),
   };
 }
@@ -85,7 +89,7 @@ export type Choice = { engraving?: string; variant?: string };
 export function productOption(p: CatalogProduct, b: Briefing, label: string, choice: Choice = {}, quantity = b.quantity): Option | Excluded {
   const v = viability(p, { quantity, today: b.today, neededBy: b.neededBy, rules: b.rules });
   const problems = [...v.problems];
-  if (p.commercial?.cost_cents == null) problems.push("custo não informado");
+  if (unitCost(p, quantity).cents === null) problems.push("custo não informado");
   if (problems.length) return { title: p.name, problems };
   return attempt(p.name, () => assemble({ key: `p:${p.id}:${quantity}`, label, title: p.name, kind: "product", refId: p.id, quantity },
     [{ product: p, quantity, unitPriceCents: v.unitPriceCents! }], v.lead!, b, choice.engraving, choice.variant));
@@ -98,7 +102,7 @@ export function kitOption(kit: Kit, products: CatalogProduct[], b: Briefing, lab
     const product = products.find((p) => p.id === i.product_id);
     return product ? [{ product, perKit: i.per_kit }] : [];
   });
-  const problems = [...v.problems, ...lines.filter((l) => l.product.commercial?.cost_cents == null).map((l) => `${l.product.name}: custo não informado`)];
+  const problems = [...v.problems, ...lines.filter((l) => unitCost(l.product, l.perKit * b.quantity).cents === null).map((l) => `${l.product.name}: custo não informado`)];
   if (problems.length) return { title: kit.name, problems };
   return attempt(kit.name, () => assemble({ key: `k:${kit.id}:${b.quantity}`, label, title: kit.name, kind: "kit", refId: kit.id, quantity: b.quantity },
     lines.map((l) => {

@@ -7,7 +7,7 @@ import { requireContext } from "@/lib/auth";
 import { brl, date, today } from "@/lib/format";
 import { COMMERCIAL } from "@/lib/roles";
 import { memoryForOpportunities } from "@/modules/companies/memory-context";
-import { ENTRY_LABEL } from "@/modules/production/finance";
+import { ENTRY_LABEL, realizedMargin } from "@/modules/production/finance";
 import { artReleases } from "@/modules/sales/art";
 import { aiDeps } from "@/modules/ai/service";
 import { activeSkill } from "@/modules/skills/active";
@@ -44,6 +44,16 @@ export default async function Quote({ params, searchParams }: { params: Promise<
     supabase.from("production_orders").select("id,status").eq("workspace_id", workspace.id).in("quote_version_id", ids),
   ]);
   const manager = role === "owner" || role === "commercial_manager";
+  const sold = versions!.find((v) => v.status === "approved");
+  const { data: soldCosts } = sold
+    ? await supabase.from("quote_version_costs").select("*").eq("workspace_id", workspace.id).eq("quote_version_id", sold.id).maybeSingle()
+    : { data: null };
+  const real = sold ? realizedMargin(Number(sold.total_cents), entries ?? [],
+    soldCosts ? COST_FIELDS.reduce((s, [k]) => s + Number(soldCosts[k]), 0) : 0) : null;
+  // Local pedido no configurador de kits: lido da recomendação, que a anonimização limpa.
+  const { data: kitBrief } = await supabase.from("kit_recommendations").select("brief").eq("workspace_id", workspace.id)
+    .eq("quote_id", id).limit(1);
+  const deliveryPlace = (kitBrief?.[0]?.brief as { deliveryPlace?: string } | undefined)?.deliveryPlace;
   const sales = role !== "finance";
   const memory = sales ? (await memoryForOpportunities(supabase, workspace.id, [quote.opportunity_id], "proposal", today(workspace.timezone)))
     .get(quote.opportunity_id) : undefined;
@@ -216,9 +226,13 @@ export default async function Quote({ params, searchParams }: { params: Promise<
 
         {(manager || role === "finance") && (
           <Card title="Financeiro">
+            {deliveryPlace && <p className="mb-2 text-sm">Local de entrega informado no kit: {deliveryPlace}</p>}
             <Table head={["Data", "Tipo", "Valor", "Observação"]}>
               {entries?.map((e) => <tr key={e.id}><td>{date(e.occurred_on)}</td><td>{ENTRY_LABEL[e.kind as keyof typeof ENTRY_LABEL]}</td><td>{brl(e.amount_cents)}</td><td>{e.note}{e.due_on && ` (vence em ${date(e.due_on)})`}</td></tr>)}
             </Table>
+            <p className="mt-2 text-sm">Margem realizada: {!real ? "não informada (exige versão aprovada e custo realizado lançado)"
+              : real.partial ? `parcial: custo lançado (${brl(real.costCents)}) abaixo do previsto`
+              : <><strong>{(real.marginBps / 100).toFixed(1).replace(".", ",")}%</strong> ({brl(real.marginCents)} sobre {brl(real.netCents)} líquidos, custo realizado {brl(real.costCents)})</>}</p>
             {(role === "owner" || role === "finance") && (
               <form action={addEntry} className="mt-3 flex flex-wrap gap-2">
                 <input type="hidden" name="quote_id" value={id} />

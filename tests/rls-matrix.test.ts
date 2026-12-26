@@ -24,7 +24,7 @@ const CM: Role[] = [...C, "media"];
 const NONE: Role[] = [];
 
 type Ctx = Record<"ws" | "company" | "contact" | "stage" | "opportunity" | "connection" | "campaign" | "product"
-  | "competitor" | "cadence" | "enrollment" | "task" | "run" | "source" | "partnership" | "experiment" | "authorization" | "skill" | "skillVersion" | "process" | "processVersion" | "plan" | "material" | "landingPage" | "landingVersion" | "landingVersionB" | "landingExperiment" | "asset" | "feedback" | "resource" | "quote" | "user", string>;
+  | "competitor" | "cadence" | "enrollment" | "task" | "run" | "source" | "partnership" | "experiment" | "authorization" | "skill" | "skillVersion" | "process" | "processVersion" | "plan" | "material" | "landingPage" | "landingVersion" | "landingVersionB" | "landingExperiment" | "asset" | "feedback" | "resource" | "quote" | "user" | "productB", string>;
 type Spec = {
   read: Role[]; insert: Role[]; update: Role[]; delete: Role[];
   /** Linha válida; `n` diferencia as colunas únicas. */
@@ -79,6 +79,8 @@ const TABLES: Record<string, Spec & { as?: keyof Ctx; rows?: number }> = {
   creative_assets: { ...spec(CM, CM, (c) => ({ workspace_id: c.ws, kind: "ad_text", body: "texto", source: "rules" })), as: "asset" },
   product_commercials: spec([...C, "finance"], M, (c) => ({ workspace_id: c.ws, product_id: c.product, cost_cents: 100 })),
   product_supply: spec([...C, "finance"], M, (c) => ({ workspace_id: c.ws, product_id: c.product, kind: "product" })),
+  product_supplier_costs: spec([...C, "finance"], M, (c, n) => ({ workspace_id: c.ws, product_id: c.product, supplier: n, version: 1, min_quantity: 1, cost_cents: 100 }), { update: NONE, delete: NONE }),
+  kit_compatibility: spec([...C, "finance"], M, (c) => ({ workspace_id: c.ws, product_a: c.product, product_b: c.productB, reason: "não combina" })),
   kits: spec(CM, C, (c, n) => ({ workspace_id: c.ws, name: `Kit ${n}`, occasion: "natal", tier: "economy" })),
   partnerships: { ...spec(C, C, (c, n) => ({ workspace_id: c.ws, company_id: c.company, name: `Parceiro ${n}`, kind: "events", dedupe_key: n }), { delete: NONE }), as: "partnership" },
   partnership_referrals: spec(C, C, (c) => ({ workspace_id: c.ws, partnership_id: c.partnership, opportunity_id: c.opportunity })),
@@ -201,6 +203,7 @@ async function seed(ws: string, slug: string, user: string): Promise<Ctx> {
     "insert into campaigns (workspace_id, connection_id, channel, name, daily_budget_cents) values ($1,$2,'google_search','Campanha',100) returning id",
     [ws, c.connection]);
   c.product = await one("insert into products (workspace_id, slug, name) values ($1,'caneca','Caneca') returning id", [ws]);
+  c.productB = await one("insert into products (workspace_id, slug, name) values ($1,'garrafa','Garrafa') returning id", [ws]);
   c.quote = await one("insert into quotes (workspace_id, opportunity_id, billed_by) values ($1,$2,'b') returning id", [ws, c.opportunity]);
   c.landingPage = await one("insert into landing_pages (workspace_id, slug, title) values ($1,'pagina','Página') returning id", [ws]);
   c.landingVersionB = await one("insert into landing_page_versions (workspace_id, page_id, number, content) values ($1,$2,99,'{}') returning id", [ws, c.landingPage]);

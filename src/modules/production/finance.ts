@@ -24,6 +24,18 @@ export function summarize(versions: Version[], orders: Order[], entries: Entry[]
   };
 }
 
+/**
+ * Margem realizada de um orçamento: valor líquido menos os custos realizados lançados.
+ * Sem custo realizado não há margem realizada (o previsto não serve de substituto).
+ */
+export function realizedMargin(totalCents: number, entries: { kind: string; amount_cents: number }[], budgetedCents = 0) {
+  const of = (...kinds: string[]) => entries.filter((e) => kinds.includes(e.kind)).reduce((s, e) => s + Number(e.amount_cents), 0);
+  const costCents = of("realized_cost"), netCents = totalCents - of("cancellation", "discount");
+  if (!costCents || netCents <= 0) return null;
+  // Realizado abaixo do previsto = lançamento ainda incompleto, não margem final.
+  return { netCents, costCents, partial: costCents < budgetedCents, marginCents: netCents - costCents, marginBps: Math.floor(((netCents - costCents) * 10000) / netCents) };
+}
+
 type Due = Entry & { due_on?: string | Date | null };
 const isoDay = (d: string | Date) => (d instanceof Date ? d.toISOString() : d).slice(0, 10);
 

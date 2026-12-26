@@ -18,7 +18,7 @@ import { aiDeps } from "@/modules/ai/service";
 import { requestProposalText } from "@/modules/sales/proposal-skill";
 import { approvalReasons, isOption, kitOption, productOption, type Briefing, type Kit } from "@/modules/sales/briefing";
 import { breaches, policiesFor } from "@/modules/sales/margin-policy";
-import { createOptionVersion, marginFloor, writeCosts } from "@/modules/sales/quoting";
+import { createOptionVersion, marginFloor, sameSupply, writeCosts } from "@/modules/sales/quoting";
 import { followProposal, issueLink } from "@/modules/sales/proposal-link";
 import { copyExternalLogo } from "@/modules/sales/proposal-logo";
 import { must, text } from "@/modules/sales/db";
@@ -128,7 +128,7 @@ export async function saveDraft(form: FormData) {
   const quoteId = text(form, "quote_id");
   const versionId = text(form, "version_id");
   const back = `/cotacoes/${quoteId}`;
-  const { data: version } = await supabase.from("quote_versions").select("status,margin_approved_by,created_at")
+  const { data: version } = await supabase.from("quote_versions").select("status,margin_approved_by,created_at,items")
     .eq("workspace_id", workspace.id).eq("id", versionId).eq("quote_id", quoteId).single();
   if (version?.status !== "draft") fail(back, "Só rascunhos podem ser editados. Crie uma nova versão.");
   // Alterar números invalida a aprovação de margem; só a gestão consegue removê-la.
@@ -167,6 +167,8 @@ export async function saveDraft(form: FormData) {
   const { error } = await writeCosts(supabase, {
     quote_version_id: versionId, workspace_id: workspace.id, ...costs, margin_bps: priced.marginBps,
     pending_costs: pending, fee_cents: fee, floor_bps: minMarginBps,
+    // Itens ou custos do catálogo mudados à mão: a origem por fornecedor deixa de valer.
+    ...(stored?.cost_sources && !sameSupply(version!.items, items, stored, costs, fee) ? { cost_sources: null } : {}),
   }, "upsert");
   if (error) fail(back, error.message);
   done(back, "Rascunho salvo.");
