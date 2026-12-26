@@ -8,7 +8,8 @@ import { adminClient } from "@/lib/supabase/admin";
 import { parseRequest } from "@/modules/kits/configure";
 import { convertRecommendation, saveRecommendation, type Choice } from "@/modules/kits/recommendations";
 import { loadCatalog } from "@/modules/kits/catalog";
-import { kitViability, TIERS, type KitItem } from "@/modules/kits/rules";
+import { KINDS, kitViability, TIERS, type KitItem } from "@/modules/kits/rules";
+import { missingTable } from "@/modules/reports/sales";
 import { must, text } from "@/modules/sales/db";
 
 export async function createKit(form: FormData) {
@@ -88,5 +89,30 @@ export async function quoteKit(form: FormData) {
   } catch (e) {
     console.error("avanço do funil Cotação", (e as Error).message);
   }
-  done(`/cotacoes/${result.quoteId}`, "Rascunho gerado a partir do kit. Confira insumo, prazo e custos antes de publicar.");
+  const missing = result.evaluated?.unknowns.length ? ` Não prometa ao cliente sem confirmar: ${result.evaluated.unknowns.join("; ")}.` : "";
+  done(`/cotacoes/${result.quoteId}`, `Rascunho gerado a partir do kit. Confira insumo, prazo e custos antes de publicar.${missing}`);
+}
+
+/** Tipo, estoque e tamanho de um item do catálogo (migração 0043). Vazio = não informado. */
+export async function saveSupply(form: FormData) {
+  const { supabase, workspace } = await requireContext(["owner", "commercial_manager"]);
+  const id = text(form, "id"), back = `/catalogo/${id}`;
+  const kind = text(form, "kind"), raw = text(form, "stock_quantity");
+  const stock = raw ? Number(raw) : null;
+  if (!Object.hasOwn(KINDS, kind)) fail(back, "Tipo inválido.");
+  if (stock !== null && (!Number.isInteger(stock) || stock < 0)) fail(back, "Estoque inválido.");
+  const { data: product } = await supabase.from("products").select("id").eq("workspace_id", workspace.id).eq("id", id).maybeSingle();
+  if (!product) fail("/catalogo", "Produto não encontrado.");
+  // A data é a da conferência do estoque: mudar só o tamanho não a renova.
+  const before = await supabase.from("product_supply").select("stock_quantity,stock_checked_on")
+    .eq("workspace_id", workspace.id).eq("product_id", id).maybeSingle();
+  const checkedOn = stock === null ? null
+    : before.data?.stock_quantity === stock ? before.data.stock_checked_on : today(workspace.timezone);
+  const { error } = await supabase.from("product_supply").upsert({
+    product_id: id, workspace_id: workspace.id, kind, stock_quantity: stock,
+    stock_checked_on: checkedOn,
+    size_label: text(form, "size_label").slice(0, 120) || null, updated_at: new Date().toISOString(),
+  }, { onConflict: "workspace_id,product_id" });
+  if (error) fail(back, missingTable(error) ? "Aplique a migração 0043 para registrar estoque e tamanho." : error.message);
+  done(back, "Estoque e tamanho salvos.");
 }

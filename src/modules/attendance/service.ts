@@ -13,7 +13,8 @@ import { addDays, forecastDays } from "@/modules/sales/pricing";
 import { loadEmailSettings } from "@/modules/cadence/settings";
 import { inboundSince, slaState, type SlaState } from "@/modules/scoring/sla";
 import { backfillResponse } from "./response";
-import { fieldLabel, qualify, type Ai, type CatalogProduct, type AiOutput, type Fields, type Key, type Kit, type Knowledge, type Qualification, type QualifyInput, type Recommendations } from "./rules";
+import { activeSkill, traced } from "@/modules/skills/active";
+import { askedBefore, fieldLabel, qualify, type Ai, type CatalogProduct, type AiOutput, type Fields, type Key, type Kit, type Knowledge, type Qualification, type QualifyInput, type Recommendations } from "./rules";
 
 const must = <T>(r: { data: T; error: { message: string } | null }) => {
   if (r.error) throw new Error(r.error.message);
@@ -27,6 +28,8 @@ export type Opp = {
   company_id: string | null; contact_id: string | null; inbound_at: string | null; first_response_at: string | null;
   first_origin: { channel?: string } | null; desired_delivery: string | null; quantity: number | null; occasion: string | null; created_at: string;
 };
+/** Situações em que o cliente de fato recebeu (ou, em simulação, receberia) a mensagem. */
+export const SENT = ["accepted", "sent", "delivered", "read", "received", "recorded"];
 const OPP_COLS = "id,title,signal,signal_reason,dedupe_key,stage_id,company_id,contact_id,inbound_at,first_response_at,first_origin,desired_delivery,quantity,occasion,created_at";
 
 export type Conversation = {
@@ -36,7 +39,7 @@ export type Conversation = {
 const CONV_COLS = "id,contact_id,opportunity_id,phone,status,last_inbound_at,referral";
 
 export type Saved = {
-  data: { ai?: AiOutput | null; intent?: string | null; fields?: Fields; operator?: Partial<Record<Key, string>>; recommendations?: Recommendations; nextAction?: string; source?: string; knowledgeIds?: string[] };
+  data: { ai?: AiOutput | null; skill?: Qualification["skill"]; intent?: string | null; fields?: Fields; operator?: Partial<Record<Key, string>>; recommendations?: Recommendations; nextAction?: string; source?: string; knowledgeIds?: string[] };
   missing: string[]; summary: string | null; suggested_reply: string | null; needs_human: boolean;
   handoff_reason: string | null; updated_at: string;
 };
@@ -66,8 +69,15 @@ export async function loadLead(db: SupabaseClient, ws: string, opportunityId: st
   const company = opp.company_id
     ? (must(await db.from("companies").select("name").eq("workspace_id", ws).eq("id", opp.company_id).maybeSingle()) as { name: string } | null)
     : null;
+  const sent = conversations.length
+    ? (must(await db.from("messages").select("body").eq("workspace_id", ws).in("conversation_id", conversations.map((c) => c.id))
+        .eq("direction", "out").in("status", SENT).order("created_at", { ascending: false }).limit(20)) as { body: string | null }[])
+    : [];
+  const files = must(await db.from("attachments").select("id").eq("workspace_id", ws).eq("opportunity_id", opp.id).limit(1)) as { id: string }[];
+  // Só imagem ou documento contam; o campo `media` também guarda metadados de e-mail.
+  const hasFile = files.length > 0 || messages.some((m) => ["image", "document"].includes((m.media as { kind?: string } | null)?.kind ?? ""));
   const texts = [request?.description, ...forms.map((f) => f.body), ...messages.map((m) => m.body)].filter((t): t is string => !!t);
-  return { opp, conversations, messages, request, texts, contact, company };
+  return { opp, conversations, messages, request, texts, contact, company, hasFile, asked: askedBefore(sent.map((m) => m.body)) };
 }
 export type Lead = NonNullable<Awaited<ReturnType<typeof loadLead>>>;
 
@@ -101,7 +111,7 @@ export function buildInput(lead: Lead, catalog: CatalogProduct[], kits: Kit[], k
   timezone: string): QualifyInput {
   const r = lead.request;
   return {
-    today: today(timezone), texts: lead.texts, operator, catalog, kits, knowledge, name: r?.name ?? null,
+    today: today(timezone), texts: lead.texts, operator, catalog, kits, knowledge, name: r?.name ?? null, asked: lead.asked, hasFile: lead.hasFile,
     form: r ? {
       responsible: r.name, company: r.company_name, quantity: r.quantity ? String(r.quantity) : null, destination: r.city,
       needed_by: day(r.needed_by), product: catalog.find((p) => p.id === r.product_id)?.name ?? null,
@@ -117,7 +127,7 @@ export async function saveQualification(db: SupabaseClient, ws: string, lead: Le
   operator: Partial<Record<Key, string>>, crm = true) {
   must(await db.from("lead_qualifications").upsert({
     workspace_id: ws, opportunity_id: lead.opp.id,
-    data: { ai: q.ai, intent: q.intent, fields: q.fields, operator, recommendations: q.recommendations, nextAction: q.nextAction, source: q.source, knowledgeIds: q.knowledgeIds },
+    data: { ai: q.ai, skill: q.skill ?? null, intent: q.intent, fields: q.fields, operator, recommendations: q.recommendations, nextAction: q.nextAction, source: q.source, knowledgeIds: q.knowledgeIds },
     missing: q.missing, summary: q.summary, suggested_reply: q.suggestedReply, needs_human: q.needsHuman,
     handoff_reason: q.handoffReason, simulated: false, updated_at: new Date().toISOString(),
   }, { onConflict: "workspace_id,opportunity_id" }));
@@ -135,6 +145,8 @@ export async function qualifyLead(db: SupabaseClient, ws: string, opportunityId:
   step?: <T>(tool: string, fn: () => Promise<T>) => Promise<T>;
   /** false = só salva a qualificação, sem tocar na oportunidade. */
   crm?: boolean;
+  /** Cliente de servidor para registrar o uso de Skill (as telas passam o service_role). */
+  audit?: SupabaseClient;
 }): Promise<Qualification | null> {
   const step = o.step ?? (<T>(_: string, fn: () => Promise<T>) => fn());
   const lead = await step("crm.read", () => loadLead(db, ws, opportunityId));
@@ -144,8 +156,13 @@ export async function qualifyLead(db: SupabaseClient, ws: string, opportunityId:
   // Correções do operador sobrevivem a novas execuções; campo apagado por ele volta a ser automático.
   const saved = await step("crm.read", () => loadSaved(db, ws, opportunityId));
   const operator = o.operator ?? saved?.data.operator ?? {};
+  const skill = o.ai ? await activeSkill(db, ws, "qualificar-inbound") : null;
+  const run = traced(o.audit ?? db, ws, skill, "attendance", o.ai);
   const q = await qualify({ ...buildInput(lead, catalog, kits, knowledge, operator, o.timezone), previousAi: saved?.data.ai,
-    guidance: await promptGuidance(db, ws, "attendance") }, o.ai);
+    guidance: await promptGuidance(db, ws, "attendance") + (skill?.guidance ?? "") }, run.fn);
+  q.skillFresh = !!run.used();
+  // Sem resposta nova da IA, a saída guardada continua ligada à versão que a produziu.
+  q.skill = run.used() ?? (q.ai ? saved?.data.skill ?? null : null);
   await step("qualification.save", () => saveQualification(db, ws, lead, q, operator, o.crm ?? true));
   return q;
 }

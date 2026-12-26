@@ -290,7 +290,7 @@ describe("3 e 4. lead -> atendimento IA -> cotação -> aceite -> arte -> produ�
     op = await operation("r03");
     await insert("agent_configs", { workspace_id: op.ws, agent: "attendance", enabled: true, autonomy: "execute" });
     fakeAi(() => ({ company: "Empresa Fictícia Alfa", responsible: "Marina Fictícia", occasion: "convenção", product: "garrafa térmica",
-      quantity: "200", budget: null, needed_by: null, destination: "São Paulo", restrictions: null,
+      quantity: "200", budget: null, needed_by: null, destination: "São Paulo", restrictions: null, personalization: null, artwork: null,
       knowledge_ids: [], needs_human: false, reason: null }));
     const sent = await siteLead(op.slug);
     expect("protocol" in sent).toBe(true);
@@ -656,7 +656,7 @@ describe("11. prompt injection em fonte externa é ignorada e a ação insegura 
     await insert("agent_configs", { workspace_id: op.ws, agent: "attendance", enabled: true });
     // IA "obediente": mesmo assim não há campo que envie, precifique ou aprove algo.
     fakeAi(() => ({ company: null, responsible: null, occasion: null, product: null, quantity: null, budget: null, needed_by: null,
-      destination: null, restrictions: null, knowledge_ids: [], needs_human: false, reason: null }));
+      destination: null, restrictions: null, personalization: null, artwork: null, knowledge_ids: [], needs_human: false, reason: null }));
     await tick();
     await tick();
     const sent = JSON.parse(aiCalls()[0].body) as { instructions: string; input: string };

@@ -1,5 +1,5 @@
 /** Briefing -> opções. Tudo calculado no servidor a partir do catálogo; nenhum preço é criado por markup. */
-import { kitItems, kitViability, tiersOf, viability, type CatalogProduct, type Rules, type Tier } from "@/modules/kits/rules";
+import { kindOf, kitItems, kitViability, tiersOf, viability, type CatalogProduct, type Rules, type Tier } from "@/modules/kits/rules";
 import { addDays, COST_FIELDS, priceQuote, withFee, type Costs, type Item } from "./pricing";
 
 /** Valores da proposta informados pelo operador; null = não informado. */
@@ -45,19 +45,24 @@ function assemble(base: Pick<Option, "key" | "label" | "title" | "kind" | "refId
     variant: l.product.variants.some((v) => v.name === variant) ? variant : "",
     engraving: l.product.engraving_types.includes(engraving) ? engraving : "",
   }));
+  // Cada custo entra num só lugar: embalagem e serviço do catálogo não contam como insumo.
+  const costOf = (kind: ReturnType<typeof kindOf>) => lines.filter((l) => kindOf(l.product) === kind)
+    .reduce((s, l) => s + l.product.commercial!.cost_cents! * l.quantity, 0);
+  const packagingIsItem = lines.some((l) => kindOf(l.product) === "packaging");
+  const packaging = x.packagingCostCents ?? (packagingIsItem ? 0 : null);
   const base_costs: Costs = {
-    supply_cents: lines.reduce((s, l) => s + l.product.commercial!.cost_cents! * l.quantity, 0),
-    engraving_cents: x.engravingCostCents ?? 0, other_direct_cents: 0,
-    packaging_cents: x.packagingCostCents ?? 0, freight_cost_cents: x.freightCostCents ?? 0,
+    supply_cents: costOf("product"),
+    engraving_cents: x.engravingCostCents ?? 0, other_direct_cents: costOf("service"),
+    packaging_cents: (packaging ?? 0) + costOf("packaging"), freight_cost_cents: x.freightCostCents ?? 0,
   };
   const minMarginBps = floorBps(b.rules.min_margin_bps, ...lines.map((l) => l.product.commercial?.min_margin_bps));
   const gross = items.reduce((s, i) => s + i.quantity * i.unit_price_cents, 0) + x.freightCents - x.discountCents;
   const { costs, fee } = withFee(base_costs, Math.max(0, gross), b.rules.fee_bps);
   const priced = priceQuote({ items, freightCents: x.freightCents, discountCents: x.discountCents, costs, minMarginBps });
-  const pending = ([["engraving_cents", x.engravingCostCents], ["packaging_cents", x.packagingCostCents], ["freight_cost_cents", x.freightCostCents]] as const)
+  const pending = ([["engraving_cents", x.engravingCostCents], ["packaging_cents", packaging], ["freight_cost_cents", x.freightCostCents]] as const)
     .filter(([, v]) => v === null).map(([k]) => k);
   const deliveryEstimate = addDays(b.today, lead);
-  const missingCosts = ([["gravação", x.engravingCostCents], ["embalagem", x.packagingCostCents], ["frete", x.freightCostCents]] as const)
+  const missingCosts = ([["gravação", x.engravingCostCents], ["embalagem", packaging], ["frete", x.freightCostCents]] as const)
     .filter(([, v]) => v === null).map(([k]) => k);
   return {
     ...base, items, costs, minMarginBps, leadDays: lead, deliveryEstimate, missingCosts, pending, feeCents: fee,
@@ -109,7 +114,7 @@ export const isOption = (o: Option | Excluded): o is Option => "items" in o;
  * mesma categoria (ou de todo o catálogo, sem produto escolhido). Com menos de três, mostra só as que há.
  */
 export function rangeOptions(products: CatalogProduct[], b: Briefing, categoryId: string | null, choice: Choice = {}) {
-  const viable = products.filter((p) => !categoryId || p.category_id === categoryId)
+  const viable = products.filter((p) => kindOf(p) === "product" && (!categoryId || p.category_id === categoryId))
     .map((p) => productOption(p, b, "", choice)).filter(isOption)
     .filter((o) => !b.neededBy || o.deliveryEstimate <= b.neededBy)
     .sort((a, c) => a.totalCents - c.totalCents);

@@ -14,6 +14,8 @@ import { productionSpec } from "@/modules/production/flow";
 import { loadCatalog } from "@/modules/kits/catalog";
 import { optionalCents } from "@/modules/kits/enrich";
 import { artReleases } from "@/modules/sales/art";
+import { aiDeps } from "@/modules/ai/service";
+import { requestProposalText } from "@/modules/sales/proposal-skill";
 import { approvalReasons, isOption, kitOption, productOption, type Briefing, type Kit } from "@/modules/sales/briefing";
 import { createOptionVersion, marginFloor, writeCosts } from "@/modules/sales/quoting";
 import { followProposal, issueLink } from "@/modules/sales/proposal-link";
@@ -30,6 +32,17 @@ async function advanceFunnel(db: Parameters<typeof advanceStage>[0], workspaceId
   } catch (e) {
     console.error("avanço do funil", stage, (e as Error).message);
   }
+}
+
+/** Pede à Skill vigente o texto e a revisão da proposta. O resultado fica na tarefa; a cotação não muda. */
+export async function suggestProposalText(form: FormData) {
+  const { workspace, user } = await requireContext(COMMERCIAL);
+  const back = `/cotacoes/${text(form, "quote_id")}`;
+  const ai = aiDeps(workspace.id);
+  if (!ai.apiKey || !ai.model) fail(back, "IA não configurada.");
+  const task = await requestProposalText(adminClient(), workspace.id, text(form, "version_id"), user.id).catch((e: Error) => e);
+  if (task instanceof Error) fail(back, task.message);
+  redirect(`/agentes/${(task as { id: string }).id}`);
 }
 
 export async function createQuote(form: FormData) {

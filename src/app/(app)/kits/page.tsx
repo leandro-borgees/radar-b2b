@@ -4,7 +4,7 @@ import { requireContext } from "@/lib/auth";
 import { brl, date, today } from "@/lib/format";
 import { COMMERCIAL } from "@/lib/roles";
 import { loadCatalog } from "@/modules/kits/catalog";
-import { kitItems, kitViability, TIERS, tiersOf, type Tier } from "@/modules/kits/rules";
+import { kitItems, kitViability, TIERS, tiersOf, unknowns, type Tier } from "@/modules/kits/rules";
 import { PAGE_SIZE, pageOf } from "@/modules/sales/db";
 import { createKit, toggleKit } from "./actions";
 
@@ -78,9 +78,12 @@ export default async function Kits({ searchParams }: { searchParams: Promise<Par
               <Card key={k.id} title={k.name}>
                 <p className="mb-2 text-sm">{k.occasion} · {TIERS[k.tier as Tier]} {!k.active && <Badge tone="warn">Inativo</Badge>}</p>
                 <ul className="text-sm">{items.map((i) => <li key={i.product_id}>{i.per_kit} × {products.find((p) => p.id === i.product_id)?.name ?? "produto removido"}</li>)}</ul>
+                {v?.viable && !!unknowns(items, products).length && (
+                  <p className="mt-1 text-sm"><Badge tone="warn">Não prometer</Badge> {unknowns(items, products).join("; ")}</p>
+                )}
                 {commercial && !quantity && <p className="mt-2 text-sm text-stone-600">Informe o número de kits para ver preço e viabilidade.</p>}
                 {v && (v.viable ? (
-                  <p className="mt-2 text-sm"><Badge tone="good">Viável</Badge> {brl(v.unitCents!)} por kit, {brl(v.unitCents! * quantity)} no total, {v.lead} dias</p>
+                  <p className="mt-2 text-sm">{unknowns(items, products).length ? <Badge tone="warn">Viável, com dados a confirmar</Badge> : <Badge tone="good">Viável</Badge>} {brl(v.unitCents!)} por kit, {brl(v.unitCents! * quantity)} no total, {v.lead} dias</p>
                 ) : (
                   <p className="mt-2 text-sm"><Badge tone="warn">Não viável</Badge> {[...v.problems, ...(v.late ? [`não chega até ${date(sp.data)}`] : [])].join(", ")}</p>
                 ))}

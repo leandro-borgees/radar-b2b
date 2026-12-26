@@ -44,7 +44,7 @@ export async function createPiece(form: FormData) {
     const res = await askJson(deps, "studio_copy", system, asData(data), copySchema);
     return "error" in res ? res : { ...copySchema.parse(JSON.parse(res.json)), model: deps.model! };
   };
-  const made = await draftText(supabase, workspace.id, briefId, kind, { format: format(form), write, provider: deps.provider ?? null })
+  const made = await draftText(supabase, workspace.id, briefId, kind, { format: format(form), write, provider: deps.provider ?? null, audit: adminClient() })
     .catch(() => null);
   if (!made) fail(back, "Não foi possível criar o rascunho.");
   done(`/estudio/${made!.id}`, made!.source === "ai" ? "Rascunho criado com IA." : `${made!.notice}: rascunho por regras, só com dados do catálogo.`);

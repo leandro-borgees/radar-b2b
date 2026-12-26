@@ -4,6 +4,7 @@ import { requireContext } from "@/lib/auth";
 import { COMMERCIAL } from "@/lib/roles";
 import { agentDef } from "@/modules/agents/registry";
 import { AUTONOMY, STATUS } from "@/modules/skills/contract";
+import { CATALOG } from "@/modules/skills/catalog";
 import { listSkills } from "@/modules/skills/service";
 import { install } from "./actions";
 
@@ -42,7 +43,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<Par
         </select></Field>
         <button className={ghostCls}>Filtrar</button>
       </form>
-      {manage && all.length < 18 && (
+      {manage && CATALOG.some((c) => !all.some((s) => s.slug === c.slug)) && (
         <form action={install} className="mb-4"><button className={buttonCls}>Instalar Skills iniciais</button></form>
       )}
       {!shown.length ? <Empty>{all.length ? "Nenhuma Skill com esses filtros." : "Nenhuma Skill instalada."}</Empty> : (

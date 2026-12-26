@@ -6,7 +6,9 @@ import { date } from "@/lib/format";
 import { COMMERCIAL } from "@/lib/roles";
 import { AGENTS, agentDef } from "@/modules/agents/registry";
 import { diffText } from "@/modules/learning/diff";
-import { AUTONOMY, SKILL_TOOLS, STATUS } from "@/modules/skills/contract";
+import { listProcesses } from "@/modules/processes/service";
+import { activeSkill, CONSUMERS, slaStatus } from "@/modules/skills/active";
+import { AUTONOMY, EXAMPLE_KIND, SKILL_TOOLS, STATUS } from "@/modules/skills/contract";
 import { fieldsText, LISTS, specText } from "@/modules/skills/form";
 import { getSkill, listSkills } from "@/modules/skills/service";
 import { clone, execute, publish, resume, rollback, save, submit, suspend, test } from "../actions";
@@ -26,11 +28,30 @@ export default async function Page({ params, searchParams }: { params: Promise<{
       .eq("workspace_id", workspace.id).eq("skill_id", id).order("created_at", { ascending: false }).limit(20),
   ]);
   if (runs.error) throw new Error(runs.error.message);
+  // Sem as tabelas de processos, a lista só não inclui processos.
+  const processes = await listProcesses(supabase, workspace.id).catch(() => []);
+  const taskIds = runs.data.flatMap((r) => (r.task_id ? [r.task_id as string] : []));
+  const tasks = taskIds.length
+    ? await supabase.from("agent_tasks").select("id,status,created_at,finished_at").eq("workspace_id", workspace.id).in("id", taskIds)
+    : { data: [], error: null };
+  if (tasks.error) throw new Error(tasks.error.message);
+  /** SLA só cobra quem ainda espera uma pessoa; o prazo é o da versão executada. */
+  const overdue = (taskId: string | null, versionId: string) => {
+    const task = tasks.data?.find((t) => t.id === taskId), minutes = versions.find((v) => v.id === versionId)?.content.slaMinutes;
+    if (!task || !minutes) return null;
+    const sla = slaStatus(task as { status: string; created_at: string; finished_at: string | null }, minutes);
+    return sla.open && sla.late ? `SLA estourado: ${sla.elapsed} de ${sla.minutes} min` : null;
+  };
+  const inUse = await activeSkill(supabase, workspace.id, skill.slug);
   const latest = versions[0], live = versions.find((v) => v.status === "published");
   const shown = versions.find((v) => v.id === query.v) ?? latest, spec = shown.content;
   const owner = role === "owner", manage = owner || role === "commercial_manager";
   const editable = latest.status === "draft" || latest.status === "testing";
-  const consumers = all.filter((s) => (s.live ?? s.latest).content.dependencies.includes(skill.slug));
+  const consumers = [
+    ...(CONSUMERS[skill.slug] ? [CONSUMERS[skill.slug]] : []),
+    ...processes.filter((x) => x.live?.content.steps.some((s) => s.type === "skill" && s.action === skill.slug)).map((x) => `Processo: ${x.live!.content.name}`),
+    ...all.filter((s) => (s.live ?? s.latest).content.dependencies.includes(skill.slug)).map((s) => `Skill: ${s.latest.content.name} (dependência)`),
+  ];
   const number = (versionId: string) => versions.find((v) => v.id === versionId)?.number;
   const button = (fn: (f: FormData) => Promise<void>, label: string, version?: string, primary = false) => (
     <form action={fn}>
@@ -55,7 +76,7 @@ export default async function Page({ params, searchParams }: { params: Promise<{
             {skill.suspended_at ? <Badge tone="bad">Suspensa</Badge> : <Badge tone={live ? "good" : "warn"}>{live ? `Vigente: v${live.number}` : "Sem versão publicada"}</Badge>}
             {" "}Agente: {agentDef(spec.agent)?.label}. Autonomia: {AUTONOMY[spec.autonomy]}. Custo máximo: {spec.maxTokens} tokens. SLA: {spec.slaMinutes} min.
           </p>
-          <p className="mb-3 text-sm text-stone-600">Usada por: {consumers.map((c) => c.latest.content.name).join(", ") || "nenhuma outra Skill"}.</p>
+          <p className="mb-3 text-sm text-stone-600">Usada por: {consumers.join("; ") || "nenhum fluxo automático; só execução manual nesta tela"}{consumers.length && !inUse ? " (Skill sem uso agora: sem versão vigente, suspensa, OFF ou com dependência fora do ar)" : ""}.</p>
           <div className="flex flex-wrap gap-2">
             {manage && (latest.status === "draft" || latest.status === "testing") && button(test, `Testar exemplos da v${latest.number}`, latest.id)}
             {manage && latest.status === "testing" && latest.test_result?.passed && button(submit, "Enviar para aprovação", latest.id, true)}
@@ -67,7 +88,7 @@ export default async function Page({ params, searchParams }: { params: Promise<{
           {latest.test_result && (
             <ul className="mt-3 text-sm">
               {latest.test_result.cases.map((c) => (
-                <li key={c.name}><Badge tone={c.ok ? "good" : "bad"}>{c.ok ? "passou" : "falhou"}</Badge> {c.name} ({c.kind === "positive" ? "exemplo" : "contraexemplo"}: {c.detail})</li>
+                <li key={c.name}><Badge tone={c.ok ? "good" : "bad"}>{c.ok ? "passou" : "falhou"}</Badge> {c.name} ({EXAMPLE_KIND[c.kind as keyof typeof EXAMPLE_KIND]}: {c.detail})</li>
               ))}
             </ul>
           )}
@@ -165,7 +186,7 @@ export default async function Page({ params, searchParams }: { params: Promise<{
               {runs.data.map((r) => (
                 <tr key={r.id}>
                   <td>{date(r.created_at)}</td><td>v{number(r.version_id)}</td><td>{r.dry_run ? "teste" : "real"}</td>
-                  <td>{STATE_RUN[r.status]}{r.error && <p className="text-xs text-stone-600">{r.error}</p>}</td><td>{r.model ?? "nenhum"}</td>
+                  <td>{STATE_RUN[r.status]}{overdue(r.task_id, r.version_id) && <p><Badge tone="bad">{overdue(r.task_id, r.version_id)}</Badge></p>}{r.error && <p className="text-xs text-stone-600">{r.error}</p>}</td><td>{r.model ?? "nenhum"}</td>
                   <td>{r.task_id && <Link className="underline" href={`/agentes/${r.task_id}`}>ver</Link>}</td>
                 </tr>
               ))}

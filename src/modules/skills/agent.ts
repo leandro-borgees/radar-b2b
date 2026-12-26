@@ -6,7 +6,8 @@ import { AGENTS } from "@/modules/agents/registry";
 import { mask } from "@/modules/ai/mask";
 import type { AgentContext, AgentHandler, AgentResult } from "@/modules/agents/types";
 import { emergencyState } from "@/modules/maintenance/emergency";
-import { AUTONOMY, checkOutput, inputSchema, outputSchema, parseSpec, type Spec } from "./contract";
+import { stable } from "@/modules/agents/approvals";
+import { AUTONOMY, checkOutput, forbiddenHit, inputSchema, outputSchema, parseSpec, type Spec } from "./contract";
 import { getSkill, getVersion, listSkills, type VersionRow } from "./service";
 import { readTool } from "./tools";
 
@@ -85,7 +86,10 @@ async function run(ctx: AgentContext, task: Record<string, unknown>): Promise<Ag
     // Suspensa enquanto a IA respondia: o resultado não é entregue.
     await assertRunnable(ctx, versionId, dryRun);
     produced = answer.data;
-    const problem = checkOutput(spec, answer.data, input.data as Record<string, unknown>, context);
+    // No teste, entrada igual a um caso ambíguo ou de injeção também cobra o que ele proíbe.
+    const trap = dryRun ? spec.examples.find((e) => e.forbidden?.length && stable(e.input) === stable(task.input)) : undefined;
+    const problem = checkOutput(spec, answer.data, input.data as Record<string, unknown>, context)
+      ?? (trap ? forbiddenHit(trap, answer.data) : null);
     if (problem) { status = "rejected"; throw new Error(`Resposta recusada: ${problem}.`); }
     await record("ok", answer.data, null);
     const proof = (answer.data as { evidencias?: { campo: string; trecho: string }[] }).evidencias ?? [];
@@ -93,7 +97,7 @@ async function run(ctx: AgentContext, task: Record<string, unknown>): Promise<Ag
       summary: `${dryRun ? "Teste sem efeito" : "Sugestão pronta"} (${spec.name} v${v.number}, ${AUTONOMY[spec.autonomy]}). Nada foi enviado nem alterado.`,
       output: answer.data as Record<string, unknown>,
       evidence: proof.map((e) => ({ label: e.campo, detail: e.trecho })),
-      needsHuman: !dryRun && spec.autonomy === "approval" ? "revisar e autorizar antes de usar." : undefined,
+      needsHuman: !dryRun && spec.autonomy === "approval" ? `revisar e autorizar antes de usar (SLA: ${spec.slaMinutes} min).` : undefined,
     };
   } catch (e) {
     await record(status, produced, e instanceof Error ? e.message : String(e));

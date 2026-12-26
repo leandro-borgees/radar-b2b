@@ -78,6 +78,7 @@ const TABLES: Record<string, Spec & { as?: keyof Ctx; rows?: number }> = {
   creative_briefs: spec(CM, CM, (c, n) => ({ workspace_id: c.ws, name: `Briefing ${n}`, objective: "o", audience: "a", channel: "email", product_id: c.product, campaign_id: c.campaign })),
   creative_assets: { ...spec(CM, CM, (c) => ({ workspace_id: c.ws, kind: "ad_text", body: "texto", source: "rules" })), as: "asset" },
   product_commercials: spec([...C, "finance"], M, (c) => ({ workspace_id: c.ws, product_id: c.product, cost_cents: 100 })),
+  product_supply: spec([...C, "finance"], M, (c) => ({ workspace_id: c.ws, product_id: c.product, kind: "product" })),
   kits: spec(CM, C, (c, n) => ({ workspace_id: c.ws, name: `Kit ${n}`, occasion: "natal", tier: "economy" })),
   partnerships: { ...spec(C, C, (c, n) => ({ workspace_id: c.ws, company_id: c.company, name: `Parceiro ${n}`, kind: "events", dedupe_key: n }), { delete: NONE }), as: "partnership" },
   partnership_referrals: spec(C, C, (c) => ({ workspace_id: c.ws, partnership_id: c.partnership, opportunity_id: c.opportunity })),

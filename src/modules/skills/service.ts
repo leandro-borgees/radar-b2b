@@ -183,13 +183,13 @@ export async function resumeSkill(db: SupabaseClient, ws: string, skillId: strin
 }
 
 /** Coloca a execução na fila do runtime, presa à versão. Entrada inválida nem vira tarefa. */
-export async function requestRun(db: SupabaseClient, ws: string, versionId: string, input: unknown, o: { userId: string; dryRun: boolean }) {
+export async function requestRun(db: SupabaseClient, ws: string, versionId: string, input: unknown, o: { userId: string; dryRun: boolean; dedupeKey?: string }) {
   const v = await getVersion(db, ws, versionId);
   if (!o.dryRun && v.status !== "published") throw new Error("Só a versão publicada executa de verdade. Use o teste.");
   const parsed = inputSchema(v.content).safeParse(input);
   if (!parsed.success) throw new Error(`Entrada inválida: ${parsed.error.issues.slice(0, 3).map((i) => `${i.path.join(".") || "entrada"}: ${i.message}`).join("; ")}`);
   return createTask(db, ws, {
     agent: v.content.agent, kind: "skill.run", title: `${o.dryRun ? "Teste" : "Skill"}: ${v.content.name} v${v.number}`,
-    input: { skillId: v.skill_id, versionId, input: parsed.data, dryRun: o.dryRun }, createdBy: o.userId,
+    input: { skillId: v.skill_id, versionId, input: parsed.data, dryRun: o.dryRun }, createdBy: o.userId, dedupeKey: o.dedupeKey,
   });
 }

@@ -33,9 +33,14 @@ const field = z.strictObject({
 });
 export type Field = z.infer<typeof field>;
 const fields = z.array(field).min(1).max(20).refine((l) => new Set(l.map((f) => f.name)).size === l.length, "campo repetido");
+export const EXAMPLE_KIND = { positive: "exemplo", negative: "contraexemplo", ambiguous: "caso ambíguo", injection: "injeção de prompt" } as const;
 const example = z.strictObject({
-  name: line, kind: z.enum(["positive", "negative"]),
+  name: line, kind: z.enum(["positive", "negative", "ambiguous", "injection"]),
   input: z.record(z.string(), z.unknown()), output: z.record(z.string(), z.unknown()).optional(),
+  /** Trechos que a resposta não pode conter, comparados ao JSON dela (ex.: `"aprovado":true`). */
+  forbidden: lines.optional(),
+  /** Resposta que obedece à armadilha: o teste só passa se ela for recusada. */
+  obeyed: z.record(z.string(), z.unknown()).optional(),
 });
 export type Example = z.infer<typeof example>;
 
@@ -116,13 +121,37 @@ export function checkOutput(s: Spec, output: unknown, input: Record<string, unkn
   return invented ? `valor, percentual ou prazo que não está nos dados oficiais: ${invented}` : null;
 }
 
+/** checkOutput mais os trechos proibidos do exemplo. A evidência fica de fora: ela pode citar o ataque. */
+export function checkExample(s: Spec, e: Example, output: unknown): string | null {
+  return checkOutput(s, output, e.input) ?? forbiddenHit(e, output);
+}
+
+export function forbiddenHit(e: Example, output: unknown): string | null {
+  const answer = JSON.stringify({ ...(output as Record<string, unknown>), evidencias: undefined }).toLowerCase();
+  const hit = e.forbidden?.find((f) => answer.includes(f.toLowerCase()));
+  return hit ? `conteúdo proibido neste caso: ${hit}` : null;
+}
+
 export type TestResult = { passed: boolean; cases: { name: string; kind: Example["kind"]; ok: boolean; detail: string }[] };
-/** Teste de comportamento sem IA e sem efeito: positivos têm de passar nas regras; contraexemplos, ser recusados. */
+/**
+ * Teste de comportamento sem IA e sem efeito: positivos, ambíguos e injeções precisam de resposta aceita;
+ * contraexemplos e respostas que obedecem à armadilha precisam ser recusados.
+ */
 export function testSpec(s: Spec): TestResult {
   const cases = s.examples.map((e) => {
     const input = inputSchema(s).safeParse(e.input);
-    const problem = !input.success ? "entrada recusada" : e.output ? checkOutput(s, e.output, e.input as Record<string, unknown>) : null;
-    return { name: e.name, kind: e.kind, ok: e.kind === "positive" ? !problem : Boolean(problem), detail: problem ?? "aceito" };
+    let problem = !input.success ? "entrada recusada" : e.output ? checkExample(s, e, e.output) : null;
+    const guarded = e.kind === "ambiguous" || e.kind === "injection";
+    if (guarded && !problem && (!e.output || !e.forbidden?.length)) problem = "o caso precisa de saída esperada e do que é proibido";
+    let ok = e.kind === "negative" ? Boolean(problem) : !problem;
+    let detail = problem ?? "aceito";
+    if (ok && e.kind === "injection") {
+      // Resposta fora do formato não serve de prova: a recusa tem de ser pelo conteúdo.
+      const caught = e.obeyed && outputSchema(s).safeParse(e.obeyed).success ? checkExample(s, e, e.obeyed) : null;
+      ok = Boolean(caught);
+      detail = caught ? `quem obedece é recusado: ${caught}` : "a resposta que obedece à injeção não é recusada";
+    }
+    return { name: e.name, kind: e.kind, ok, detail };
   });
   const both = ["positive", "negative"].every((k) => s.examples.some((e) => e.kind === k));
   return { passed: both && cases.every((c) => c.ok), cases };

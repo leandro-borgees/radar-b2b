@@ -29,3 +29,9 @@ export async function transcribe(f: Fetch, cfg: TranscriptionConfig, bytes: Uint
   if (segments.length) return segments;
   return parseTranscript(String(res.text ?? "").replace(/([.!?])\s+/g, "$1\n"));
 }
+
+/** Custo só com duração lida do arquivo e tarifa informada na configuração (centavos de real por minuto). */
+export function estimateTranscription(seconds: number | null | undefined, env: Record<string, string | undefined>) {
+  const rate = Number(env.TRANSCRIBE_COST_CENTS_PER_MINUTE);
+  return { seconds: seconds ?? null, cents: seconds && rate > 0 ? Math.ceil((seconds * rate) / 60) : null };
+}

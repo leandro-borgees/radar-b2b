@@ -5,6 +5,7 @@ import { brl, date, today } from "@/lib/format";
 import { COMMERCIAL } from "@/lib/roles";
 import { loadCatalog } from "@/modules/kits/catalog";
 import { optionalCents } from "@/modules/kits/enrich";
+import { confirmedParams, loadConfirmed } from "@/modules/meetings/confirmed";
 import { TIERS } from "@/modules/kits/rules";
 import {
   isOption, kitOption, quantityOptions, rangeOptions, type Briefing, type Excluded, type Kit, type Option,
@@ -13,7 +14,7 @@ import { maxDiscountCents, money } from "@/modules/sales/pricing";
 import { generateQuote } from "../actions";
 
 const FIELDS = ["product", "quantity", "needed_by", "occasion", "engraving", "variant", "freight", "discount", "engraving_cost", "packaging_cost", "freight_cost"] as const;
-type Params = Partial<Record<(typeof FIELDS)[number] | "kit" | "ok" | "erro", string>>;
+type Params = Partial<Record<(typeof FIELDS)[number] | "kit" | "opportunity" | "ok" | "erro", string>>;
 
 /** Só há desconto máximo quando todos os custos são conhecidos. */
 function maxLabel(o: Option, b: Briefing) {
@@ -27,12 +28,19 @@ function maxLabel(o: Option, b: Briefing) {
 
 export default async function Generate({ searchParams }: { searchParams: Promise<Params> }) {
   const { supabase, workspace } = await requireContext(COMMERCIAL);
-  const sp = await searchParams;
+  const raw = await searchParams;
+  // Aberto pela oportunidade ou pela reunião: começa com o que foi confirmado, sem redigitar.
+  const confirmed = raw.opportunity ? await loadConfirmed(supabase, workspace.id, raw.opportunity) : null;
+  const sp: Params = confirmed && raw.quantity === undefined ? { ...confirmedParams(confirmed, "quote"), ...raw } : raw;
   const [products, { data: kits }, { data: opportunities }] = await Promise.all([
     loadCatalog(supabase, workspace.id),
     supabase.from("kits").select("id,name,occasion,tier,items,active").eq("workspace_id", workspace.id).eq("active", true).order("name"),
     supabase.from("opportunities").select("id,title").eq("workspace_id", workspace.id).order("created_at", { ascending: false }).limit(100),
   ]);
+  // A oportunidade de origem pode ser mais antiga que as 100 da lista.
+  const origin = raw.opportunity && !opportunities?.some((x) => x.id === raw.opportunity)
+    ? (await supabase.from("opportunities").select("id,title").eq("workspace_id", workspace.id).eq("id", raw.opportunity).maybeSingle()).data : null;
+  const choices = [...(origin ? [origin] : []), ...(opportunities ?? [])];
   const occasions = [...new Set((kits ?? []).map((k) => k.occasion as string))].sort();
   const product = products.find((p) => p.id === sp.product);
   const quantity = Number(sp.quantity);
@@ -85,6 +93,9 @@ export default async function Generate({ searchParams }: { searchParams: Promise
       {briefing && product && (
         (!!sp.engraving && !product.engraving_types.includes(sp.engraving)) || (!!sp.variant && !product.variants.some((v) => v.name === sp.variant))
       ) && <p role="alert" className="mb-4 rounded-md bg-amber-50 p-3 text-sm">Gravação ou variante não cadastrada em {product.name}: não será gravada no rascunho.</p>}
+      {confirmed && (
+        <p className="mb-3 text-sm">Orçamento total confirmado pelo cliente: {confirmed.budgetCents ? brl(confirmed.budgetCents) : "não informado"}. Ele serve de comparação e não altera preços.</p>
+      )}
       <Card title="Briefing">
         {sp.kit && (
           <p className="mb-3 text-sm">Cotando o kit {kits?.find((k) => k.id === sp.kit)?.name ?? "não encontrado ou inativo"}.{" "}
@@ -113,6 +124,7 @@ export default async function Generate({ searchParams }: { searchParams: Promise
           <Field label="Custo de gravação (total)"><input className={inputCls} name="engraving_cost" inputMode="decimal" defaultValue={sp.engraving_cost} /></Field>
           <Field label="Custo de embalagem (total)"><input className={inputCls} name="packaging_cost" inputMode="decimal" defaultValue={sp.packaging_cost} /></Field>
           <Field label="Custo de frete (total)"><input className={inputCls} name="freight_cost" inputMode="decimal" defaultValue={sp.freight_cost} /></Field>
+          {sp.opportunity && <input type="hidden" name="opportunity" value={sp.opportunity} />}
           <div className="self-end"><button className={buttonCls}>Calcular opções</button></div>
         </form>
       </Card>
@@ -129,6 +141,9 @@ export default async function Generate({ searchParams }: { searchParams: Promise
                 ))}
               </ul>
               <p className="mt-2 text-sm">Total <strong>{brl(o.totalCents)}</strong> · custo interno {brl(o.costCents)} · margem {(o.marginBps / 100).toFixed(1)}% (mínimo {(o.minMarginBps / 100).toFixed(1)}%)</p>
+              {!!confirmed?.budgetCents && o.totalCents > confirmed.budgetCents && (
+                <p className="text-sm"><Badge tone="bad">Acima do orçamento confirmado</Badge> {brl(o.totalCents - confirmed.budgetCents)} no total</p>
+              )}
               <p className="text-sm">Contribuição {brl(o.totalCents - o.costCents)} · desconto máximo {maxLabel(o, briefing!)}</p>
               <p className="text-sm">Entrega estimada em {date(o.deliveryEstimate)} ({o.leadDays} dias)</p>
               {!!o.missingCosts.length && <p className="text-sm text-amber-900">Margem parcial: custo de {o.missingCosts.join(", ")} não informado. Informe (0 se não houver) antes de publicar.</p>}
@@ -138,8 +153,8 @@ export default async function Generate({ searchParams }: { searchParams: Promise
                 <input type="hidden" name="kind" value={o.kind} /><input type="hidden" name="ref_id" value={o.refId} />
                 <input type="hidden" name="quantity" value={o.quantity} />
                 {FIELDS.filter((f) => f !== "quantity" && f !== "product").map((f) => <input key={f} type="hidden" name={f} value={sp[f] ?? ""} />)}
-                <select className={`${inputCls} max-w-xs`} name="opportunity_id" required aria-label="Oportunidade">
-                  <option value="">Oportunidade</option>{opportunities?.map((x) => <option key={x.id} value={x.id}>{x.title}</option>)}
+                <select className={`${inputCls} max-w-xs`} name="opportunity_id" required aria-label="Oportunidade" defaultValue={sp.opportunity ?? ""}>
+                  <option value="">Oportunidade</option>{choices.map((x) => <option key={x.id} value={x.id}>{x.title}</option>)}
                 </select>
                 <input className={`${inputCls} max-w-48`} name="billed_by" required defaultValue={workspace.name} aria-label="Quem fatura" />
                 <button className={buttonCls}>Criar rascunho</button>

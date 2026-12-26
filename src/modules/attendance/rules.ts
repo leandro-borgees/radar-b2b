@@ -8,7 +8,8 @@ import { z } from "zod";
 export const FIELDS = [
   ["company", "Empresa"], ["responsible", "Responsável"], ["occasion", "Ocasião"], ["product", "Produto"],
   ["quantity", "Quantidade"], ["budget", "Orçamento (R$)"], ["needed_by", "Data necessária"],
-  ["destination", "Destino"], ["restrictions", "Restrições de personalização"],
+  ["destination", "Destino"], ["personalization", "Tipo de personalização"], ["artwork", "Arquivo/logo"],
+  ["restrictions", "Restrições de personalização"],
 ] as const;
 export type Key = (typeof FIELDS)[number][0];
 export type Source = "operador" | "formulário" | "IA" | "mensagem" | "cadastro";
@@ -63,6 +64,46 @@ export function parseBudget(text: string): string | null {
   return Number.isFinite(n) && n > 0 ? String(n) : null;
 }
 
+const TECHNIQUES: [RegExp, string][] = [
+  [/silk|serigrafi/, "Silk (serigrafia)"], [/\blaser\b/, "Gravação a laser"], [/bordad|bordar/, "Bordado"], [/sublima/, "Sublimação"],
+  [/\btransfer\b/, "Transfer"], [/tampografi/, "Tampografia"], [/impressao (uv|digital)|\buv\b/, "Impressão UV/digital"],
+  [/\badesivo/, "Adesivo"],
+];
+export const NO_PERSONALIZATION = "Sem personalização";
+/** Frases curtas, na ordem: a última que decide vale mais que a antiga. */
+const clauses = (low: string) => low.split(/[.!?\n;,]+|\bmas\b/);
+function personalization(low: string): string | null {
+  let none = false, generic = false;
+  const chosen = new Set<string>();
+  for (const c of clauses(low)) {
+    if (/sem (personaliza|gravacao|estampa)|nao (precisa|precisamos|quero|queremos) (de )?(personaliza|gravacao|estampa)/.test(c)) {
+      none = true; generic = false; chosen.clear();
+      continue;
+    }
+    const found = TECHNIQUES.filter(([re]) => re.test(c)).map(([, name]) => name);
+    const vague = /\bgravacao\b|\bgravad[oa]s?\b/.test(c);
+    if (found.length || vague) none = false;
+    found.forEach((name) => chosen.add(name));
+    generic ||= vague;
+  }
+  if (none) return NO_PERSONALIZATION;
+  return [...chosen].join(", ") || (generic ? "Gravação (técnica a definir)" : null);
+}
+/** "Logo" também é advérbio: "segue logo abaixo" não é arquivo. */
+const FILE = String.raw`\b(logo(?! (abaixo|mais|em seguida|depois|que|cedo))|logomarca|logotipo|arte|arquivo|vetor)\b`;
+const NO_FILE = new RegExp(String.raw`\b(nao|nem) (tenho|temos|possuo|possuimos)\b.{0,20}${FILE}|sem (arte|arquivo|logo pronto)`);
+const HAS_FILE = new RegExp(String.raw`\b(tenho|temos|possuimos|segue|seguem|envio|enviei|enviamos|mandei|mandamos|anexei|vou (enviar|mandar))\b.{0,20}${FILE}|${FILE}.{0,12}\b(em anexo|anexad[oa])`);
+/** A negativa é testada antes: "não tenho o logo" também contém "tenho o logo". "Com logo" não prova que há arquivo. */
+function artwork(low: string): string | null {
+  if (personalization(low) === NO_PERSONALIZATION) return "Não se aplica";
+  let out: string | null = null;
+  for (const c of clauses(low)) {
+    if (NO_FILE.test(c)) out = "Cliente ainda não tem o arquivo";
+    else if (HAS_FILE.test(c)) out = "Cliente informou que tem o arquivo";
+  }
+  return out;
+}
+
 /** Extração por regras do texto escrito pelo cliente. O que não estiver claro fica em branco. */
 export function extractFields(text: string, todayIso: string): Values {
   const low = plain(text);
@@ -78,6 +119,8 @@ export function extractFields(text: string, todayIso: string): Values {
     budget: parseBudget(text),
     needed_by: parseDate(text, todayIso),
     destination: grab(/(?:entreg(?:a|ar|ue)\s+(?:em|no|na|para)|enviar\s+para)\s+([^,.;!?\n\d]{3,60})/i),
+    personalization: personalization(low),
+    artwork: artwork(low),
     restrictions: restrictions.join("; ") || null,
   };
 }
@@ -212,10 +255,16 @@ export function recommend(catalog: CatalogProduct[], kits: Kit[], f: Fields, tex
 const QUESTION: Partial<Record<Key, string>> = {
   product: "Qual produto ou tipo de brinde você procura?", quantity: "Quantas unidades precisa?",
   needed_by: "Para quando precisa receber?", destination: "Em qual cidade será a entrega?",
+  personalization: "Que tipo de personalização deseja (silk, laser, bordado, outra ou nenhuma)?",
+  artwork: "Vocês já têm o arquivo do logo ou da arte?",
   occasion: "Qual é a ocasião?", company: "Qual é o nome da empresa?",
   restrictions: "Há alguma restrição de personalização (material, cor, marca)?",
   budget: "Há um orçamento previsto?", responsible: "Quem é a pessoa responsável pelo pedido?",
 };
+
+/** Perguntas novas que o cliente pode ter respondido só com "sim" ou "não": uma vez feitas, não se repetem. */
+export const askedBefore = (sent: (string | null)[]): Key[] =>
+  (["personalization", "artwork"] as const).filter((k) => sent.some((t) => t?.includes(QUESTION[k]!)));
 
 /** Perguntas que o cliente fez e que a base de conhecimento não cobre. */
 export function unanswered(text: string, matched: Knowledge[]): boolean {
@@ -224,7 +273,7 @@ export function unanswered(text: string, matched: Knowledge[]): boolean {
     && !/voces (tem|fazem|vendem|trabalham)|pode(m)? (fazer|mandar|enviar) (um )?or[cç]amento/.test(plain(s)));
 }
 
-export function composeReply(o: { name: string | null; handoffs: Handoff[]; knowledge: Knowledge[]; rec: Recommendations; missing: Key[] }): string {
+export function composeReply(o: { name: string | null; handoffs: Handoff[]; knowledge: Knowledge[]; rec: Recommendations; missing: Key[]; asked?: Key[] }): string {
   const first = o.name?.trim().split(/\s+/)[0] ?? "";
   const hello = /^\p{L}{2,30}$/u.test(first) ? `Olá, ${first}!` : "Olá!";
   const sensitive = o.handoffs.some((h) => h.kind !== "unanswered");
@@ -238,8 +287,8 @@ export function composeReply(o: { name: string | null; handoffs: Handoff[]; know
   const kits = o.rec.tiers.flatMap((t) => (t.from === "kit" && t.name && !hasInternalTerms(t.name) ? [`${t.name} (${t.label.toLowerCase()})`] : []));
   if (kits.length) parts.push(`Também montamos kits: ${kits.join(", ")}.`);
   if (o.handoffs.length) parts.push("Vou confirmar a sua dúvida com a equipe e retorno por aqui.");
-  const order: Key[] = ["product", "quantity", "needed_by", "destination", "occasion", "company", "restrictions"];
-  const ask = order.filter((k) => o.missing.includes(k)).slice(0, 3).map((k) => `- ${QUESTION[k]}`);
+  const order: Key[] = ["product", "quantity", "needed_by", "destination", "personalization", "artwork", "occasion", "company", "restrictions"];
+  const ask = order.filter((k) => o.missing.includes(k) && !o.asked?.includes(k)).slice(0, 3).map((k) => `- ${QUESTION[k]}`);
   if (ask.length) parts.push(`Para preparar o orçamento, pode me informar:\n${ask.join("\n")}`);
   return parts.join("\n\n");
 }
@@ -248,11 +297,13 @@ export const aiSchema = z.object({
   company: z.string().nullable(), responsible: z.string().nullable(), occasion: z.string().nullable(),
   product: z.string().nullable(), quantity: z.string().nullable(), budget: z.string().nullable(),
   needed_by: z.string().nullable(), destination: z.string().nullable(), restrictions: z.string().nullable(),
+  personalization: z.string().nullable(), artwork: z.string().nullable(),
   knowledge_ids: z.array(z.string()), needs_human: z.boolean(), reason: z.string().nullable(),
 });
 export type AiOutput = z.infer<typeof aiSchema>;
 export const AI_SYSTEM = [
   "Você qualifica pedidos de brindes corporativos. Extraia somente o que o cliente escreveu; use null quando não estiver escrito.",
+  "personalization: tipo de personalização pedido (ou \"Sem personalização\"). artwork: o que o cliente disse sobre ter o arquivo ou logo.",
   "quantity: só dígitos. budget: valor total em reais, só dígitos. needed_by: AAAA-MM-DD.",
   "knowledge_ids: ids da lista de base de conhecimento que respondem dúvidas do cliente; lista vazia se nenhum.",
   "needs_human: true para reclamação, desconto, dúvida de produção, pedido complexo ou pergunta sem resposta na base; explique em reason.",
@@ -265,6 +316,8 @@ export type Qualification = {
   /** Última saída válida da IA, guardada para não se perder numa nova execução sem ela. */
   ai: AiOutput | null;
   suggestedReply: string; source: "rules" | "ai"; notice: string | null;
+  /** Skill que orientou a última saída da IA; `skillFresh` diz se foi nesta execução. */
+  skill?: { slug: string; versionId: string; number: number } | null; skillFresh?: boolean;
 };
 export type QualifyInput = {
   today: string; texts: string[]; form: Values; record: Values; operator: Values;
@@ -272,6 +325,10 @@ export type QualifyInput = {
   name: string | null; catalog: CatalogProduct[]; kits: Kit[]; knowledge: Knowledge[]; previousAi?: AiOutput | null;
   /** Orientação versionada do time, anexada depois das regras fixas. */
   guidance?: string;
+  /** Perguntas já enviadas ao cliente nesta conversa: não se repetem. */
+  asked?: Key[];
+  /** Há imagem ou documento recebido: vale mais que o texto e a IA, menos que o operador e o formulário. */
+  hasFile?: boolean;
 };
 export type Ai = (system: string, data: string, schema: typeof aiSchema) => Promise<{ data: AiOutput } | { error: string }>;
 
@@ -300,7 +357,7 @@ export async function qualify(i: QualifyInput, ai?: Ai): Promise<Qualification> 
   const fromText = extractFields(text, i.today);
   const mentioned = i.catalog.find((p) => plain(text).includes(plain(p.name)));
   if (mentioned) fromText.product = mentioned.name;
-  const fields = mergeFields(["operador", i.operator], ["formulário", i.form], ["IA", fromAi], ["mensagem", fromText], ["cadastro", i.record]);
+  const fields = mergeFields(["operador", i.operator], ["formulário", i.form], ["cadastro", { artwork: i.hasFile ? "Arquivo recebido, conferir" : null }], ["IA", fromAi], ["mensagem", fromText], ["cadastro", i.record]);
 
   const byId = new Set(out?.knowledge_ids ?? []);
   const matched = [...i.knowledge.filter((k) => byId.has(k.id)), ...matchKnowledge(text, i.knowledge).filter((k) => !byId.has(k.id))].slice(0, 3);
@@ -322,7 +379,7 @@ export async function qualify(i: QualifyInput, ai?: Ai): Promise<Qualification> 
   return {
     intent: classifyIntent(text), fields, missing, recommendations: rec, knowledgeIds: matched.map((k) => k.id), needsHuman: reasons.length > 0,
     handoffReason: reasons.join("; ") || null, summary, nextAction,
-    suggestedReply: composeReply({ name: i.name, handoffs: replyHandoffs, knowledge: matched, rec, missing }),
+    suggestedReply: composeReply({ name: i.name, handoffs: replyHandoffs, knowledge: matched, rec, missing, asked: i.asked }),
     ai: out, source: out ? "ai" : "rules", notice: answer && "error" in answer ? answer.error : null,
   };
 }

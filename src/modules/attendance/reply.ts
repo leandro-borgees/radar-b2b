@@ -12,6 +12,7 @@ import { dispatch, queueMessage } from "@/modules/whatsapp/send";
 import { handOff } from "./handoff";
 import { parsePolicy } from "./policy";
 import type { Ai } from "./rules";
+import { holdReason } from "@/modules/skills/active";
 import { createQuoteDraft, openFromConversation, qualifyLead } from "./service";
 
 /** Teto contra conversa em laço com outro robô. */
@@ -68,6 +69,8 @@ export async function autoReply(db: SupabaseClient, ws: string, o: {
   const q = await qualifyLead(db, ws, opportunityId, { timezone: o.timezone, rules: o.rules, ai: o.ai, step: o.step });
   if (!q) return stop("Lead não encontrado.");
   if (q.needsHuman) return handoff(q.handoffReason ?? "Encaminhado para uma pessoa.", { opportunityId });
+  const held = q.skillFresh ? await holdReason(db, ws, q.skill) : null;
+  if (held) return handoff(held, { opportunityId });
 
   let quoteId: string | undefined;
   if (policy.billedBy && q.fields.product && q.fields.quantity) {

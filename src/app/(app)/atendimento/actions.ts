@@ -9,6 +9,7 @@ import { adminClient } from "@/lib/supabase/admin";
 import { askJson } from "@/modules/ai/client";
 import { asData } from "@/modules/ai/mask";
 import { aiDeps } from "@/modules/ai/service";
+import { activeSkill } from "@/modules/skills/active";
 import { FIELDS, hasInternalTerms, qualify, type Ai, type Key } from "@/modules/attendance/rules";
 import { createQuoteDraft, loadCatalog, loadKnowledge, loadSaved, openFromConversation, openFromRequest, qualifyLead } from "@/modules/attendance/service";
 import { advanceStage } from "@/modules/crm/service";
@@ -47,7 +48,7 @@ export async function qualifyNow(f: FormData) {
   const path = `/atendimento/${id}`;
   let notice: string | null = null;
   try {
-    const q = await qualifyLead(supabase, workspace.id, id, { timezone: workspace.timezone, rules: workspace.commercial_rules, ai: aiFor(workspace.id) });
+    const q = await qualifyLead(supabase, workspace.id, id, { timezone: workspace.timezone, rules: workspace.commercial_rules, ai: aiFor(workspace.id), audit: adminClient() });
     if (!q) throw new Error("Lead não encontrado.");
     notice = q.source === "ai" ? "Qualificação feita com IA." : `Qualificação feita por regras (${q.notice ?? "sem texto para a IA"}).`;
   } catch (e) {
@@ -143,7 +144,7 @@ export async function simulate(_: Simulation, f: FormData): Promise<Simulation> 
   try {
     const [{ catalog, kits }, knowledge] = await Promise.all([loadCatalog(supabase, workspace.id), loadKnowledge(supabase, workspace.id)]);
     const q = await qualify({ today: today(workspace.timezone), texts: [body], form: {}, record: {}, operator: {}, name: null, catalog, kits, knowledge,
-      guidance: await promptGuidance(supabase, workspace.id, "attendance") },
+      guidance: await promptGuidance(supabase, workspace.id, "attendance") + ((await activeSkill(supabase, workspace.id, "qualificar-inbound"))?.guidance ?? "") },
       aiFor(workspace.id));
     return { reply: q.suggestedReply, summary: q.summary, missing: q.missing, handoff: q.handoffReason, source: q.source };
   } catch (e) {

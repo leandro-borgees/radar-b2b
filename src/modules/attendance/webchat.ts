@@ -18,9 +18,10 @@ import { emergencyReason } from "@/modules/maintenance/emergency";
 import { preflight } from "@/modules/quality/preflight";
 import { must } from "@/modules/whatsapp/context";
 import { parsePolicy } from "./policy";
-import { qualify, type Ai } from "./rules";
+import { activeSkill, holdReason, traced } from "@/modules/skills/active";
+import { askedBefore, qualify, type Ai } from "./rules";
 import { handOff } from "./handoff";
-import { createQuoteDraft, loadCatalog, loadKnowledge, qualifyLead } from "./service";
+import { createQuoteDraft, loadCatalog, loadKnowledge, qualifyLead, SENT } from "./service";
 
 export const SESSION_HOURS = 24;
 export const MAX_MESSAGES = 40;
@@ -169,10 +170,21 @@ async function answer(db: SupabaseClient, ws: Workspace, conv: Conv, key: string
     loadCatalog(db, ws.id, ws.commercial_rules), loadKnowledge(db, ws.id), sessionTexts(db, ws.id, conv.id),
   ]);
   const meta = conv.referral;
+  const skill = ai ? await activeSkill(db, ws.id, "qualificar-inbound") : null;
+  const run = traced(db, ws.id, skill, "attendance", ai);
+  const sent = must(await db.from("messages").select("body").eq("workspace_id", ws.id).eq("conversation_id", conv.id)
+    .eq("direction", "out").in("status", SENT).limit(MAX_MESSAGES)) as { body: string | null }[];
   const q = await qualify({
     today: today(ws.timezone), texts, form: { responsible: meta.name, company: meta.company }, record: {}, operator: {},
-    name: meta.name ?? null, catalog, kits, knowledge, guidance: await promptGuidance(db, ws.id, "attendance"),
-  }, ai);
+    name: meta.name ?? null, catalog, kits, knowledge, guidance: await promptGuidance(db, ws.id, "attendance") + (skill?.guidance ?? ""),
+    asked: askedBefore(sent.map((m) => m.body)),
+  }, run.fn);
+  // Skill em SUGESTÃO ou APROVAÇÃO: a resposta espera uma pessoa.
+  const held = await holdReason(db, ws.id, run.used());
+  if (held) {
+    await handOff(db, ws.id, { conversationId: conv.id, opportunityId: conv.opportunity_id, reason: [q.needsHuman ? q.handoffReason : null, held].filter(Boolean).join("; "), now });
+    return;
+  }
   let body = q.suggestedReply;
   if (!conv.contact_id && (q.needsHuman || (q.fields.product && q.fields.quantity))) {
     body += "\n\nPara recebermos o seu pedido, deixe seu nome e um contato no formulário abaixo.";

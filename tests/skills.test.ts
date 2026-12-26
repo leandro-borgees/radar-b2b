@@ -70,8 +70,8 @@ describe("catálogo e contrato", () => {
     expect(testSpec(parsed).passed).toBe(true);
   });
 
-  it("são 18, sem identificador repetido nem dependência circular", () => {
-    expect(new Set(CATALOG.map((c) => c.slug)).size).toBe(18);
+  it("são 19, sem identificador repetido nem dependência circular", () => {
+    expect(new Set(CATALOG.map((c) => c.slug)).size).toBe(19);
     expect(findCycle(new Map(CATALOG.map((c) => [c.slug, c.spec.dependencies])))).toBeNull();
   });
 
@@ -84,12 +84,12 @@ describe("catálogo e contrato", () => {
 });
 
 describe.each([["primeira operação", () => A], ["segunda operação", () => B]])("instalação na %s", (_, tenant) => {
-  it("instala as 18 como rascunho, uma vez só", async () => {
+  it("instala as 19 como rascunho, uma vez só", async () => {
     const t = tenant();
-    expect(await installCatalog(db, t.ws, t.user)).toBe(18);
+    expect(await installCatalog(db, t.ws, t.user)).toBe(19);
     expect(await installCatalog(db, t.ws, t.user)).toBe(0);
     const all = await listSkills(db, t.ws);
-    expect(all).toHaveLength(18);
+    expect(all).toHaveLength(19);
     expect(all.every((s) => s.latest.status === "draft" && !s.live)).toBe(true);
   });
 });

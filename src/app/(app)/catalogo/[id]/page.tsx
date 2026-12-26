@@ -6,7 +6,8 @@ import { catalogUrl, PRODUCT_COLUMNS, type Product } from "@/modules/site/data";
 import { formatCustomFields } from "@/modules/site/form";
 import { COMMERCIAL_COLUMNS } from "@/modules/kits/catalog";
 import { formatTiers } from "@/modules/kits/enrich";
-import { tiersOf, type Commercial } from "@/modules/kits/rules";
+import { KINDS, tiersOf, type Commercial, type Supply } from "@/modules/kits/rules";
+import { saveSupply } from "../../kits/actions";
 import { addPhoto, removePhoto, saveCommercials, saveProduct } from "../actions";
 
 export default async function EditProduct({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ ok?: string; erro?: string }> }) {
@@ -20,6 +21,9 @@ export default async function EditProduct({ params, searchParams }: { params: Pr
   const { data: commercial } = await supabase.from("product_commercials").select(COMMERCIAL_COLUMNS)
     .eq("workspace_id", workspace.id).eq("product_id", id).maybeSingle();
   const c = commercial as unknown as Commercial | null;
+  const supply = await supabase.from("product_supply").select("kind,stock_quantity,stock_checked_on,size_label")
+    .eq("workspace_id", workspace.id).eq("product_id", id).maybeSingle();
+  const s = supply.data as Supply | null;
   const amount = (v: number | null | undefined) => (v == null ? "" : (v / 100).toFixed(2).replace(".", ","));
   const p = data as unknown as Product & { published: boolean; available: boolean };
   return (
@@ -81,6 +85,21 @@ export default async function EditProduct({ params, searchParams }: { params: Pr
             <label className="text-sm md:col-span-3"><input type="checkbox" name="min_confirmed" /> Confirmo a quantidade mínima ({p.min_quantity}){c?.reviewed_at && " (já confirmada antes)"}</label>
             <button className={buttonCls}>Salvar dados comerciais</button>
           </form>
+        </Card>
+      </div>
+      <div className="mt-4">
+        <Card title="Estoque, tamanho e tipo (usados nos kits)">
+          {supply.error ? <p className="text-sm">Estoque e tamanho: não informados. O cadastro depende da migração 0043.</p> : (
+            <form action={saveSupply} className="grid gap-3 md:grid-cols-3">
+              <input type="hidden" name="id" value={p.id} />
+              <Field label="Tipo do item"><select className={inputCls} name="kind" defaultValue={s?.kind ?? "product"}>
+                {Object.entries(KINDS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></Field>
+              <Field label="Estoque disponível (unidades)"><input className={inputCls} name="stock_quantity" type="number" min={0} defaultValue={s?.stock_quantity ?? ""} placeholder="não informado" /></Field>
+              <Field label="Tamanho ou dimensões"><input className={inputCls} name="size_label" maxLength={120} defaultValue={s?.size_label ?? ""} placeholder="não informado" /></Field>
+              {s?.stock_checked_on && <p className="text-sm text-stone-600 md:col-span-3">Estoque informado em {s.stock_checked_on.split("-").reverse().join("/")}.</p>}
+              <button className={buttonCls}>Salvar estoque e tamanho</button>
+            </form>
+          )}
         </Card>
       </div>
     </>

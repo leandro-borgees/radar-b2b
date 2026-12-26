@@ -1,10 +1,11 @@
 "use server";
 import { requireContext } from "@/lib/auth";
 import { done, fail } from "@/lib/flash";
-import { today } from "@/lib/format";
+import { brl, today } from "@/lib/format";
 import { enqueue } from "@/lib/jobs";
 import { adminClient } from "@/lib/supabase/admin";
 import { COMMERCIAL } from "@/lib/roles";
+import { optionalCents } from "@/modules/kits/enrich";
 import { aiDeps } from "@/modules/ai/service";
 import {
   applyReview, attachAudio, correctTranscript, createMeeting, extractFacts, getMeeting, prepareAudio, quoteDraft,
@@ -101,6 +102,11 @@ export async function apply(form: FormData) {
     }));
     const r = await applyReview(adminClient(), workspace.id, text(form, "id"), {
       decisions, deliveryFact: text(form, "delivery_fact") || null, nextActionFact: text(form, "next_fact") || null,
+      confirmed: {
+        quantity: text(form, "confirmed_quantity") ? Number(text(form, "confirmed_quantity")) : null,
+        budgetCents: optionalCents(text(form, "confirmed_budget"), "orçamento"),
+        productId: text(form, "confirmed_product") || null,
+      },
     });
     return [`Revisão aplicada. ${r.tasks} tarefa(s). ${r.notes.join(" ")}`.trim()];
   });
@@ -113,7 +119,8 @@ export async function draftQuote(form: FormData) {
       neededBy: text(form, "needed_by") || null, today: today(workspace.timezone),
       quoteDays: workspace.commercial_rules.quote_days ?? 2, rules: workspace.commercial_rules,
     });
-    return ["Rascunho de proposta pronto. Confira antes de publicar.", `/cotacoes/${r.quoteId}`];
+    const over = r.overBudgetCents ? ` Atenção: passa ${brl(r.overBudgetCents)} do orçamento confirmado do cliente.` : "";
+    return [`Rascunho de proposta pronto. Confira antes de publicar.${over}`, `/cotacoes/${r.quoteId}`];
   });
 }
 

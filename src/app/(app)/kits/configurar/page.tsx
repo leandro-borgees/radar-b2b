@@ -4,9 +4,10 @@ import { requireContext } from "@/lib/auth";
 import { brl, date, today } from "@/lib/format";
 import { COMMERCIAL } from "@/lib/roles";
 import { loadCatalog } from "@/modules/kits/catalog";
-import { buildOptions, evaluateKit, MAX_ITEMS, parseRequest, type Evaluated, type KitRequest } from "@/modules/kits/configure";
+import { buildOptions, evaluateKit, MAX_ITEMS, parseRequest, withAddOns, type Evaluated, type KitRequest } from "@/modules/kits/configure";
 import { loadKitMetrics } from "@/modules/kits/recommendations";
-import type { KitItem } from "@/modules/kits/rules";
+import { KINDS, kindOf, type KitItem } from "@/modules/kits/rules";
+import { confirmedParams, loadConfirmed } from "@/modules/meetings/confirmed";
 import type { Kit } from "@/modules/sales/briefing";
 import { createKit, quoteKit, saveKitRecommendation } from "../actions";
 
@@ -15,7 +16,10 @@ const pct = (bps: number) => `${(bps / 100).toFixed(1)}%`;
 
 export default async function Configure({ searchParams }: { searchParams: Promise<Params> }) {
   const { supabase, workspace } = await requireContext(COMMERCIAL);
-  const sp = await searchParams;
+  const raw = await searchParams;
+  // Aberto pela oportunidade: começa com o que foi confirmado na reunião.
+  const confirmed = raw.opportunity ? await loadConfirmed(supabase, workspace.id, raw.opportunity) : null;
+  const sp: Params = confirmed && raw.quantity === undefined ? { ...confirmedParams(confirmed, "kit"), ...raw } : raw;
   const [products, { data: kits }, { data: categories }, { data: opportunities }, metrics] = await Promise.all([
     loadCatalog(supabase, workspace.id),
     supabase.from("kits").select("id,name,occasion,tier,items,active").eq("workspace_id", workspace.id).eq("active", true).order("name"),
@@ -37,7 +41,11 @@ export default async function Configure({ searchParams }: { searchParams: Promis
     }
   }
   const built = request ? buildOptions(products, (kits ?? []) as Kit[], request) : null;
-  const mine = request && custom.length ? evaluateKit(custom, products, request) : null;
+  const mine = request && custom.length ? evaluateKit(withAddOns(custom, request.addOns), products, request) : null;
+  // A oportunidade de origem pode ser mais antiga que as 100 da lista.
+  const origin = sp.opportunity && !opportunities?.some((x) => x.id === sp.opportunity)
+    ? (await supabase.from("opportunities").select("id,title").eq("workspace_id", workspace.id).eq("id", sp.opportunity).maybeSingle()).data : null;
+  const choices = [...(origin ? [origin] : []), ...(opportunities ?? [])];
   const nameOf = (id: string) => products.find((p) => p.id === id)?.name ?? "produto removido";
 
   const adjust = (items: KitItem[]) => {
@@ -52,22 +60,27 @@ export default async function Configure({ searchParams }: { searchParams: Promis
   const card = (label: string, e: Evaluated, key: string) => (
     <Card key={key} title={`${label}: ${e.option.title}`}>
       <ul className="text-sm">
-        {e.option.items.map((i, n) => (
-          <li key={i.description}>{e.items[n].per_kit} × {i.description} a {brl(i.unit_price_cents)}
-            {(i.variant || i.engraving) && ` (${[i.variant, i.engraving].filter(Boolean).join(", ")})`}</li>
-        ))}
+        {e.option.items.map((i, n) => {
+          const p = products.find((x) => x.id === e.items[n].product_id)!;
+          return (
+            <li key={i.description}>{e.items[n].per_kit} × {i.description} a {brl(i.unit_price_cents)}
+              {(i.variant || i.engraving) && ` (${[i.variant, i.engraving].filter(Boolean).join(", ")})`}
+              {kindOf(p) !== "service" && ` · estoque: ${p.supply?.stock_quantity ?? "não informado"} · tamanho: ${p.supply?.size_label ?? "não informado"}`}</li>
+          );
+        })}
       </ul>
       <p className="mt-2 text-sm"><strong>{brl(e.perKitCents)}</strong> por kit · total <strong>{brl(e.option.totalCents)}</strong></p>
       <p className="text-sm">Custo interno {brl(e.option.costCents)} · margem {pct(e.option.marginBps)} (mínimo {pct(e.option.minMarginBps)})</p>
-      <p className="text-sm">Entrega estimada em {date(e.option.deliveryEstimate)} ({e.option.leadDays} dias)</p>
+      <p className="text-sm">Previsão pelo prazo cadastrado: {date(e.option.deliveryEstimate)} ({e.option.leadDays} dias)</p>
+      {!!e.unknowns.length && <p className="my-1 text-sm"><Badge tone="warn">Não prometer ao cliente</Badge> {e.unknowns.join("; ")}</p>}
       {!!e.overBudgetCents && <p className="text-sm"><Badge tone="bad">Acima do orçamento</Badge> {brl(e.overBudgetCents)} no total</p>}
       {!!e.option.reasons.length && <p className="my-1 text-sm"><Badge tone="warn">Exige aprovação da gestão</Badge> {e.option.reasons.join("; ")}</p>}
       {!!e.notes.length && <ul className="mt-1 list-disc pl-5 text-sm text-stone-600">{e.notes.map((n) => <li key={n}>{n}</li>)}</ul>}
       <p className="mt-2 text-sm"><Link className="underline" href={adjust(e.items)}>Ajustar itens</Link></p>
       <form className="mt-2 flex flex-wrap gap-2">
         <input type="hidden" name="query" value={query} />{hidden(e.items)}
-        <select className={`${inputCls} max-w-xs`} name="opportunity_id" required aria-label="Oportunidade">
-          <option value="">Oportunidade</option>{opportunities?.map((x) => <option key={x.id} value={x.id}>{x.title}</option>)}
+        <select className={`${inputCls} max-w-xs`} name="opportunity_id" required aria-label="Oportunidade" defaultValue={sp.opportunity ?? ""}>
+          <option value="">Oportunidade</option>{choices.map((x) => <option key={x.id} value={x.id}>{x.title}</option>)}
         </select>
         <input className={`${inputCls} max-w-48`} name="billed_by" required defaultValue={workspace.name} aria-label="Quem fatura" />
         <button className={ghostCls} formAction={saveKitRecommendation}>Salvar no CRM</button>
@@ -95,6 +108,7 @@ export default async function Configure({ searchParams }: { searchParams: Promis
       </PageHeader>
       <Flash params={{ ok: sp.ok, erro: problem || sp.erro }} />
       <form className="space-y-4">
+        {sp.opportunity && <input type="hidden" name="opportunity" value={sp.opportunity} />}
         <Card title="Pedido">
           <div className="grid gap-3 sm:grid-cols-3">
             {text("purpose", "Evento ou finalidade")}
@@ -108,6 +122,11 @@ export default async function Configure({ searchParams }: { searchParams: Promis
             <Field label="Itens por kit"><input className={inputCls} name="size" type="number" min={1} max={MAX_ITEMS} defaultValue={sp.size ?? "3"} /></Field>
             {text("engraving", "Personalização (gravação)")}
             {text("variant", "Preferência de variante")}
+            {([["packaging_item", "packaging", "Embalagem (item do catálogo)"], ["service_item", "service", "Serviço ou montagem"]] as const).map(([name, kind, label]) => (
+              <Field key={name} label={label}><select className={inputCls} name={name} defaultValue={sp[name] ?? ""}>
+                <option value="">Não informado</option>{products.filter((p) => p.available && kindOf(p) === kind).map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+              </select></Field>
+            ))}
             {text("freight", "Frete cobrado", "decimal")}
             {text("engraving_cost", "Custo de gravação (total)", "decimal")}
             {text("packaging_cost", "Custo de embalagem (total)", "decimal")}
@@ -119,7 +138,7 @@ export default async function Configure({ searchParams }: { searchParams: Promis
             {Array.from({ length: MAX_ITEMS }, (_, i) => (
               <div key={`${i}-${sp[`item_${i}`] ?? ""}`} className="flex gap-2">
                 <select className={inputCls} name={`item_${i}`} defaultValue={sp[`item_${i}`] ?? ""} aria-label={`Produto ${i + 1}`}>
-                  <option value="">Sem item</option>{products.filter((p) => p.available).map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+                  <option value="">Sem item</option>{products.filter((p) => p.available).map((p) => <option key={p.id} value={p.id}>{p.name}{kindOf(p) !== "product" && ` (${KINDS[kindOf(p)]})`}</option>)}
                 </select>
                 <input className={`${inputCls} max-w-28`} name={`qty_${i}`} type="number" min={1} defaultValue={sp[`qty_${i}`] ?? "1"} aria-label={`Unidades do produto ${i + 1} por kit`} />
               </div>
@@ -151,7 +170,8 @@ export default async function Configure({ searchParams }: { searchParams: Promis
             <p className="text-sm">{metrics.recommended} recomendação(ões) salvas, {metrics.quoted} viraram orçamento, {metrics.sold} venda(s) aceita(s).</p>
             {!!metrics.sold && (
               <p className="text-sm">Aceitação {pct(metrics.acceptanceBps ?? 0)} · ticket {brl(metrics.ticketCents ?? 0)} · {metrics.itemsPerOrder?.toFixed(1)} itens por pedido
-                · margem {metrics.marginBps === null ? "sem custo" : pct(metrics.marginBps)} · {metrics.repeatCustomers} cliente(s) com recompra</p>
+                · margem {metrics.marginBps === null ? "sem custo" : pct(metrics.marginBps)} · {metrics.repeatCustomers} cliente(s) com recompra de kit
+                {metrics.repurchaseBps !== null && ` (${pct(metrics.repurchaseBps)} das empresas compradoras)`}</p>
             )}
             {!!metrics.combos.length && <ul className="list-disc pl-5 text-sm">{metrics.combos.map(([name, n]) => <li key={name}>{name}: {n} venda(s)</li>)}</ul>}
           </Card>

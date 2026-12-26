@@ -1,21 +1,23 @@
 /**
  * Consultor de kits. Só escolhe combinações; preço, custo, margem e prazo saem de `kitOption`,
  * o mesmo cálculo das cotações. Nada de desconto automático nem de produto inventado.
- * Não há no catálogo: saldo de estoque, tamanho, montagem, embalagem e serviços como itens.
+ * Estoque, tamanho, embalagem e serviço vêm da migração 0043; o que não está cadastrado é "não informado".
  */
 import { brl, date } from "@/lib/format";
 import { isOption, kitOption, productOption, type Briefing, type Extras, type Kit, type Option } from "@/modules/sales/briefing";
 import { money } from "@/modules/sales/pricing";
 import { optionalCents } from "./enrich";
-import { kitItems, type CatalogProduct, type KitItem, type Rules } from "./rules";
+import { kindOf, kitItems, unknowns, type CatalogProduct, type KitItem, type Rules } from "./rules";
 
-export const ENGINE_VERSION = "kits-1";
+export const ENGINE_VERSION = "kits-2";
 export const MAX_ITEMS = 6;
 
 export type KitRequest = {
   quantity: number; today: string; neededBy: string | null; rules: Rules; purpose: string; audience: string;
   budgetTotalCents: number | null; budgetUnitCents: number | null; categoryId: string | null;
   engraving: string; variant: string; size: number; extras: Extras;
+  /** Embalagem e serviço pedidos para todas as opções (ids do catálogo). */
+  addOns?: string[];
 };
 
 /** Campos da tela -> pedido. Vazio = não informado; ilegível = erro. */
@@ -23,7 +25,9 @@ export function parseRequest(get: (name: string) => string, today: string, rules
   const quantity = Number(get("quantity"));
   if (!Number.isInteger(quantity) || quantity < 1 || quantity > 100000) throw new Error("Informe a quantidade de kits.");
   const size = Number(get("size") || 3);
+  const addOns = [get("packaging_item"), get("service_item")].filter(Boolean);
   return {
+    ...(addOns.length ? { addOns } : {}),
     quantity, today, rules, neededBy: get("needed_by") || null, purpose: get("purpose").slice(0, 120), audience: get("audience").slice(0, 120),
     budgetTotalCents: optionalCents(get("budget_total"), "orçamento total"),
     budgetUnitCents: optionalCents(get("budget_unit"), "orçamento por kit"),
@@ -40,6 +44,8 @@ export function parseRequest(get: (name: string) => string, today: string, rules
 
 export type Evaluated = {
   items: KitItem[]; option: Option; perKitCents: number; overBudgetCents: number; notes: string[];
+  /** O que não pode ser prometido ao cliente por falta de cadastro. */
+  unknowns: string[];
 };
 export type Evaluation = { ok: true; value: Evaluated } | { ok: false; title: string; problems: string[] };
 
@@ -75,8 +81,13 @@ export function evaluateKit(items: KitItem[], products: CatalogProduct[], r: Kit
   const over = Math.max(0,
     r.budgetTotalCents === null ? 0 : option.totalCents - r.budgetTotalCents,
     r.budgetUnitCents === null ? 0 : option.totalCents - r.budgetUnitCents * r.quantity);
-  return { ok: true, value: { items, option, perKitCents, overBudgetCents: over, notes } };
+  const missing = unknowns(items, products, r.extras.packagingCostCents !== null);
+  return { ok: true, value: { items, option, perKitCents, overBudgetCents: over, notes, unknowns: missing } };
 }
+
+/** Soma a embalagem e o serviço pedidos à parte, sem repetir o que já está nos itens. */
+export const withAddOns = (items: KitItem[], addOns: string[] = []): KitItem[] => items.length
+  ? [...items, ...addOns.filter((id) => !items.some((i) => i.product_id === id)).map((product_id) => ({ product_id, per_kit: 1 }))] : [];
 
 const signature = (items: KitItem[]) => items.map((i) => `${i.product_id}x${i.per_kit}`).sort().join("|");
 
@@ -87,6 +98,8 @@ const signature = (items: KitItem[]) => items.map((i) => `${i.product_id}x${i.pe
 export function buildOptions(products: CatalogProduct[], kits: Kit[], r: KitRequest) {
   const dropped: { title: string; problems: string[] }[] = [];
   const viable = products.flatMap((p) => {
+    // Embalagem e serviço não são o presente: só entram quando pedidos.
+    if (kindOf(p) !== "product") return [];
     if (r.categoryId && p.category_id !== r.categoryId) return [];
     const o = productOption(p, briefingOf({ ...r, extras: { ...r.extras, freightCents: 0 } }), "");
     if (!isOption(o)) dropped.push(o);
@@ -102,7 +115,9 @@ export function buildOptions(products: CatalogProduct[], kits: Kit[], r: KitRequ
     groups.set(key, [...(groups.get(key) ?? []), v]);
   }
   const slots = [...groups.values()].sort((a, b) => a[0].total - b[0].total);
-  const compose = (size: number) => [0, 0.5, 1].map((at) => {
+  const room = MAX_ITEMS - (r.addOns?.length ?? 0);
+  const compose = (wanted: number) => [0, 0.5, 1].map((at) => {
+    const size = Math.min(wanted, room);
     const picks = r.categoryId
       ? viable.slice(Math.round(at * Math.max(0, viable.length - size)), Math.round(at * Math.max(0, viable.length - size)) + size)
       : slots.slice(0, size).map((s) => s[Math.round(at * (s.length - 1))]);
@@ -116,7 +131,7 @@ export function buildOptions(products: CatalogProduct[], kits: Kit[], r: KitRequ
         picks[slot < 0 ? picks.length - 1 : slot] = chosen;
       }
     }
-    return picks.map((v) => ({ product_id: v.p.id, per_kit: 1 }));
+    return withAddOns(picks.map((v) => ({ product_id: v.p.id, per_kit: 1 })), r.addOns);
   });
 
   const seen = new Set<string>(), excluded = [...dropped];
@@ -128,7 +143,7 @@ export function buildOptions(products: CatalogProduct[], kits: Kit[], r: KitRequ
     excluded.push({ title: e.title, problems: e.problems });
     return [];
   });
-  const saved = kits.filter((k) => k.active).map((k) => ({ title: k.name, items: kitItems(k.items) }))
+  const saved = kits.filter((k) => k.active).map((k) => ({ title: k.name, items: withAddOns(kitItems(k.items), r.addOns) }))
     .filter((k) => !r.categoryId || k.items.some((i) => products.find((p) => p.id === i.product_id)?.category_id === r.categoryId));
   let all = run([...saved, ...compose(r.size).map((items) => ({ title: "Composição do catálogo", items }))]);
   const notes: string[] = [];

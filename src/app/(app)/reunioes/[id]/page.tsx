@@ -3,11 +3,12 @@ import { notFound } from "next/navigation";
 import { DirectUploadForm } from "@/components/direct-upload-form";
 import { Badge, buttonCls, Card, Flash, ghostCls, inputCls, PageHeader } from "@/components/ui";
 import { requireContext } from "@/lib/auth";
-import { date } from "@/lib/format";
+import { brl, date } from "@/lib/format";
 import { COMMERCIAL } from "@/lib/roles";
+import { loadConfirmed, quotePath } from "@/modules/meetings/confirmed";
 import { FACT_KINDS } from "@/modules/meetings/extract";
 import { BASIS, followUp, getMeeting, ORIGIN } from "@/modules/meetings/service";
-import { transcriptionConfig } from "@/modules/meetings/transcribe";
+import { estimateTranscription, transcriptionConfig } from "@/modules/meetings/transcribe";
 import { flatten } from "@/modules/meetings/transcript";
 import { apply, deleteMeeting, draftQuote, finalize, prepare, requestTranscription, revokeMeeting, runExtraction, saveTranscript } from "../actions";
 import { STATUS } from "../status";
@@ -24,6 +25,9 @@ export default async function Page({ params, searchParams }: {
     m.opportunity_id ? supabase.from("opportunities").select("title,desired_delivery,next_action").eq("workspace_id", workspace.id).eq("id", m.opportunity_id).maybeSingle() : null,
     supabase.from("products").select("id,name").eq("workspace_id", workspace.id).eq("available", true).order("name").limit(500),
   ]);
+  const confirmed = m.opportunity_id ? await loadConfirmed(supabase, workspace.id, m.opportunity_id) : null;
+  const productName = (id?: string | null) => products.data?.find((p) => p.id === id)?.name;
+  const estimate = estimateTranscription(m.audio_seconds, process.env);
   const hidden = <input type="hidden" name="id" value={m.id} />;
   const open = m.status !== "revoked";
   const approved = m.facts.filter((f) => f.status === "approved");
@@ -43,7 +47,9 @@ export default async function Page({ params, searchParams }: {
         <div className="mb-4"><Card title="Áudio">
           {!configured && <p className="mb-2 text-sm text-amber-900">Transcrição automática não configurada. Cole abaixo uma transcrição que você já tenha; ela fica marcada como importada.</p>}
           {m.audio_path ? (
-            <form action={requestTranscription}>{hidden}<p className="mb-2 text-sm">Áudio guardado. A transcrição usa um serviço pago do provedor; o custo não é estimado aqui.</p>
+            <form action={requestTranscription}>{hidden}<p className="mb-2 text-sm">Áudio guardado. A transcrição usa um serviço pago do provedor.
+              Duração: {estimate.seconds ? `${Math.floor(estimate.seconds / 60)} min ${estimate.seconds % 60} s` : "não informada"}.
+              Custo estimado: {estimate.cents === null ? "não informado" : `${brl(estimate.cents)} (pela tarifa configurada)`}.</p>
               <button className={buttonCls} disabled={!configured || m.status === "transcribing"}>Transcrever</button></form>
           ) : (
             <DirectUploadForm prepare={prepare} finalize={finalize} hidden={{ id: m.id }} accept="audio/*" button="Enviar áudio"
@@ -102,6 +108,18 @@ export default async function Page({ params, searchParams }: {
                 <select className={inputCls} name="next_fact"><option value="">Não alterar</option>
                   {m.facts.map((f) => <option key={f.id} value={f.id}>{f.text.slice(0, 80)}</option>)}</select></label>
             </div>}
+            {opp?.data && confirmed && <fieldset className="grid gap-2 border-t border-stone-200 pt-2 text-sm sm:grid-cols-3">
+              <legend className="font-medium">Confirmado por você para a cotação (em branco não altera)</legend>
+              <label>Quantidade
+                <input className={inputCls} type="number" min={1} name="confirmed_quantity" list="said-quantity" placeholder={confirmed.quantity?.toString() ?? "não informado"} />
+                <datalist id="said-quantity">{m.facts.filter((f) => f.quantity).map((f) => <option key={f.id} value={f.quantity!}>{f.quote.slice(0, 60)}</option>)}</datalist></label>
+              <label>Orçamento total do cliente (R$)
+                <input className={inputCls} inputMode="decimal" name="confirmed_budget" list="said-budget" placeholder={confirmed.budgetCents ? brl(confirmed.budgetCents) : "não informado"} />
+                <datalist id="said-budget">{m.facts.filter((f) => f.cents).map((f) => <option key={f.id} value={(f.cents! / 100).toFixed(2).replace(".", ",")}>{f.quote.slice(0, 60)}</option>)}</datalist></label>
+              <label>Produto do catálogo
+                <select className={inputCls} name="confirmed_product"><option value="">{productName(confirmed.productId) ? `Manter: ${productName(confirmed.productId)}` : "Não informado"}</option>
+                  {products.data?.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</select></label>
+            </fieldset>}
             <button className={buttonCls}>Aplicar o que foi aprovado</button>
           </form>
         </Card></div>
@@ -116,11 +134,13 @@ export default async function Page({ params, searchParams }: {
         <div className="mb-4"><Card title="Proposta em rascunho">
           {m.quote_id ? <Link className="underline" href={`/cotacoes/${m.quote_id}`}>Abrir a proposta</Link> : (
             <form action={draftQuote} className="grid gap-2 text-sm sm:grid-cols-2">{hidden}
-              <label>Produto<select className={inputCls} name="product_id" required>
+              {confirmed && <p className="sm:col-span-2">Orçamento confirmado: {confirmed.budgetCents ? brl(confirmed.budgetCents) : "não informado"}.{" "}
+                <Link className="underline" href={quotePath(m.opportunity_id!, confirmed)}>Comparar opções em cotações</Link></p>}
+              <label>Produto<select className={inputCls} name="product_id" required defaultValue={confirmed?.productId ?? ""}>
                 <option value="">Escolha</option>{products.data?.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</select></label>
-              <label>Quantidade<input className={inputCls} type="number" name="quantity" min={1} required defaultValue={approved.find((f) => f.quantity)?.quantity ?? ""} /></label>
+              <label>Quantidade<input className={inputCls} type="number" name="quantity" min={1} required defaultValue={confirmed?.quantity ?? approved.find((f) => f.quantity)?.quantity ?? ""} /></label>
               <label>Quem fatura<input className={inputCls} name="billed_by" required /></label>
-              <label>Precisa até<input className={inputCls} type="date" name="needed_by" defaultValue={approved.find((f) => f.date)?.date ?? ""} /></label>
+              <label>Precisa até<input className={inputCls} type="date" name="needed_by" defaultValue={confirmed?.neededBy ?? approved.find((f) => f.date)?.date ?? ""} /></label>
               <button className={buttonCls}>Criar rascunho</button>
             </form>
           )}

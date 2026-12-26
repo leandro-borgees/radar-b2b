@@ -7,10 +7,18 @@ export type Commercial = {
   art_days: number | null; personalization_days: number | null; freight_note: string | null;
   min_margin_bps: number | null; conditions: string | null; reviewed_at: string | null;
 };
+/** Migração 0043. Embalagem e serviço são itens do catálogo, com preço e custo próprios. */
+export type Supply = {
+  kind: "product" | "packaging" | "service"; stock_quantity: number | null; stock_checked_on: string | null; size_label: string | null;
+};
+export const KINDS = { product: "Produto", packaging: "Embalagem", service: "Serviço ou montagem" } as const;
+export const kindOf = (p: { supply?: Supply | null }) => p.supply?.kind ?? "product";
+
 export type CatalogProduct = {
   id: string; name: string; code: string | null; category_id: string | null; description: string | null; material: string | null;
   photos: string[]; variants: { name: string }[]; engraving_types: string[]; min_quantity: number; available: boolean;
   commercial: Commercial | null;
+  supply?: Supply | null;
 };
 export type Rules = Record<string, number>;
 
@@ -42,8 +50,11 @@ export function viability(p: CatalogProduct, w: When): Viability {
   const problems: string[] = [];
   const tiers = tiersOf(p.commercial?.price_tiers);
   const unitPriceCents = tierPrice(tiers, w.quantity);
-  const lead = leadDays(p.commercial, w.rules);
+  // Serviço soma só a própria duração: arte, envio e folga já contam nos itens.
+  const lead = kindOf(p) === "service" ? p.commercial?.supplier_lead_days ?? null : leadDays(p.commercial, w.rules);
   if (!p.available) problems.push("indisponível");
+  const stock = kindOf(p) === "service" ? null : p.supply?.stock_quantity ?? null;
+  if (stock !== null && w.quantity > stock) problems.push(`estoque insuficiente (${stock} un. para ${w.quantity})`);
   if (!tiers.length) problems.push("preço não informado");
   else if (unitPriceCents === null) problems.push(`sem faixa de preço para ${w.quantity} un.`);
   if (w.quantity < p.min_quantity) problems.push(`abaixo da quantidade mínima (${p.min_quantity})`);
@@ -61,7 +72,7 @@ export const kitItems = (raw: unknown): KitItem[] =>
 /** `quantity` é o número de kits. O prazo é o do item mais demorado, não a soma. */
 export function kitViability(items: KitItem[], products: CatalogProduct[], w: When) {
   const problems: string[] = [];
-  let unitCents = 0, late = false, lead = 0;
+  let unitCents = 0, late = false, lead = 0, assembly = 0;
   if (!items.length) problems.push("kit sem itens");
   for (const item of items) {
     const p = products.find((x) => x.id === item.product_id);
@@ -69,9 +80,32 @@ export function kitViability(items: KitItem[], products: CatalogProduct[], w: Wh
     const v = viability(p, { ...w, quantity: w.quantity * item.per_kit });
     problems.push(...v.problems.map((x) => `${p.name}: ${x}`));
     unitCents += (v.unitPriceCents ?? 0) * item.per_kit;
-    lead = Math.max(lead, v.lead ?? 0);
+    // Montagem acontece depois que os itens chegam.
+    if (kindOf(p) === "service") assembly += v.lead ?? 0;
+    else lead = Math.max(lead, v.lead ?? 0);
     late ||= v.late;
   }
+  lead += assembly;
+  late ||= !!w.neededBy && addDays(w.today, lead) > w.neededBy;
   const ok = !problems.length;
   return { problems, late, unitCents: ok ? unitCents : null, lead: ok ? lead : null, viable: ok && !late };
+}
+
+/**
+ * O que não está cadastrado e por isso não pode ser prometido ao cliente. Não impede o rascunho:
+ * a publicação continua exigindo a confirmação humana de insumo e prazo.
+ */
+export function unknowns(items: KitItem[], products: CatalogProduct[], packagingInformed = false): string[] {
+  const chosen = items.flatMap((i) => products.find((p) => p.id === i.product_id) ?? []);
+  const goods = chosen.filter((p) => kindOf(p) !== "service");
+  const out = goods.flatMap((p) => [
+    ...(p.supply?.stock_quantity == null ? [`${p.name}: estoque não informado`] : []),
+    ...(p.supply?.size_label ? [] : [`${p.name}: tamanho não informado`]),
+  ]);
+  // Só faz sentido perguntar quando há o que juntar num kit.
+  if (goods.filter((p) => kindOf(p) === "product").length > 1) {
+    if (!packagingInformed && !goods.some((p) => kindOf(p) === "packaging")) out.push("embalagem não informada");
+    if (!chosen.some((p) => kindOf(p) === "service")) out.push("montagem não informada");
+  }
+  return out;
 }

@@ -40,7 +40,7 @@ async function prepare(db: SupabaseClient, c: Choice) {
     workspace_id: c.workspaceId, opportunity_id: c.opportunityId, company_id: opp.data.company_id, contact_id: opp.data.contact_id,
     brief, total_cents: e.option.totalCents,
     snapshot: { engine: ENGINE_VERSION, evidence, cost_cents: e.option.costCents, margin_bps: e.option.marginBps,
-      delivery_estimate: e.option.deliveryEstimate, over_budget_cents: e.overBudgetCents },
+      delivery_estimate: e.option.deliveryEstimate, over_budget_cents: e.overBudgetCents, unknowns: e.unknowns },
     // Só o reenvio idêntico (pedido do dia, itens, preços e custos) é a mesma recomendação.
     dedupe_key: createHash("sha256").update(JSON.stringify([c.opportunityId, brief, c.billedBy,
       evidence.map((x) => [x.product_id, x.per_kit, x.unit_price_cents, x.cost_cents]).sort()])).digest("hex"),
@@ -154,8 +154,12 @@ export async function loadKitMetrics(db: SupabaseClient, ws: string) {
   const net = valid.reduce((s, v) => s + v.netCents, 0);
   const costed = valid.filter((v) => v.costCents !== null);
   const costedNet = costed.reduce((s, v) => s + v.netCents, 0);
-  const companies = new Map<string, number>();
-  for (const r of sold) if (r.company_id) companies.set(r.company_id, (companies.get(r.company_id) ?? 0) + 1);
+  // Recompra = a mesma empresa com kit vendido em oportunidades diferentes.
+  const companies = new Map<string, Set<string>>();
+  for (const r of sold) {
+    if (r.company_id) companies.set(r.company_id, (companies.get(r.company_id) ?? new Set()).add(r.opportunity_id));
+  }
+  const repeat = [...companies.values()].filter((o) => o.size > 1).length;
   const combos = new Map<string, number>();
   for (const r of sold) {
     const key = r.snapshot.evidence.map((e) => e.name).sort().join(" + ");
@@ -167,7 +171,8 @@ export async function loadKitMetrics(db: SupabaseClient, ws: string) {
     ticketCents: valid.length ? Math.round(net / valid.length) : null,
     itemsPerOrder: sold.length ? sold.reduce((s, r) => s + r.snapshot.evidence.length, 0) / sold.length : null,
     marginBps: costedNet ? Math.floor(((costedNet - costed.reduce((s, v) => s + v.costCents!, 0)) * 10000) / costedNet) : null,
-    repeatCustomers: [...companies.values()].filter((n) => n > 1).length,
+    repeatCustomers: repeat,
+    repurchaseBps: companies.size ? Math.floor((repeat * 10000) / companies.size) : null,
     combos: [...combos].sort((a, b) => b[1] - a[1]).slice(0, 3),
   };
 }

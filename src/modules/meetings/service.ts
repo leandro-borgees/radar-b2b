@@ -12,9 +12,10 @@ import type { Fetch } from "@/modules/ads/http";
 import { loadCatalog } from "@/modules/kits/catalog";
 import { isOption, productOption } from "@/modules/sales/briefing";
 import { createOptionVersion } from "@/modules/sales/quoting";
+import { loadConfirmed, missingColumn } from "./confirmed";
 import { extract, FACT_KINDS, type Fact, type FactKind } from "./extract";
 import { transcribe, type TranscriptionConfig } from "./transcribe";
-import { AUDIO, flatten, isUnclear, MAX_AUDIO, parseTranscript, sniffAudio, type AudioMime, type Segment } from "./transcript";
+import { AUDIO, audioSeconds, flatten, isUnclear, MAX_AUDIO, parseTranscript, sniffAudio, type AudioMime, type Segment } from "./transcript";
 
 export const BASIS = {
   participants_consent: "Participantes avisados e de acordo com a gravação",
@@ -26,7 +27,7 @@ export type Meeting = {
   id: string; workspace_id: string; title: string; held_on: string | null; company_id: string | null; contact_id: string | null;
   opportunity_id: string | null; consent_basis: Basis; consent_note: string | null; purpose: string; participants: string | null;
   retention_until: string; source: "audio" | "transcript" | "notes"; transcript_origin: "imported" | "provider" | "notes" | null;
-  audio_path: string | null; audio_mime: string | null; status: "awaiting_transcript" | "transcribing" | "transcribed" | "extracted" | "applied" | "revoked";
+  audio_path: string | null; audio_mime: string | null; audio_seconds?: number | null; status: "awaiting_transcript" | "transcribing" | "transcribed" | "extracted" | "applied" | "revoked";
   segments: Segment[]; facts: Fact[]; facts_source: "ai" | "rules" | null; error: string | null; quote_id: string | null; created_at: string;
 };
 export const ORIGIN = { imported: "Transcrição importada (não foi gerada pelo Radar)", provider: "Transcrição automática do provedor", notes: "Ata ou anotações (não é transcrição)" } as const;
@@ -126,6 +127,10 @@ export async function attachAudio(db: SupabaseClient, ws: string, id: string, pa
   }
   if (m.audio_path && m.audio_path !== path) await removeFile(db, m.audio_path);
   await patch(db, ws, id, { audio_path: path, audio_mime: mime, audio_size: bytes.length, error: null });
+  // Gravação à parte: sem a migração 0043 o envio do áudio continua funcionando.
+  const duration = await db.from("meetings").update({ audio_seconds: audioSeconds(bytes, mime) })
+    .eq("workspace_id", ws).eq("id", id).neq("status", "revoked");
+  if (duration.error && !missingColumn(duration.error)) throw new Error(duration.error.message);
 }
 
 /** Uma chamada paga por pedido: falha volta para a tela, sem repetição automática. */
@@ -169,7 +174,27 @@ export async function extractFacts(db: SupabaseClient, ws: string, id: string, a
 }
 
 export type Decision = { id: string; approve: boolean; kind?: string; text?: string; task?: boolean };
-export type Apply = { decisions: Decision[]; deliveryFact?: string | null; nextActionFact?: string | null };
+/** O que a pessoa confirmou na revisão. Vazio = não muda. */
+export type Confirmed = { quantity?: number | null; budgetCents?: number | null; productId?: string | null };
+export type Apply = { decisions: Decision[]; deliveryFact?: string | null; nextActionFact?: string | null; confirmed?: Confirmed };
+
+/** Campos a gravar na oportunidade. Roda com service_role: o produto é conferido aqui. */
+async function confirmedChanges(db: SupabaseClient, ws: string, c: Confirmed) {
+  const positive = (n: number, label: string, max: number) => {
+    if (!Number.isInteger(n) || n < 1 || n > max) throw new Error(`${label} inválido(a).`);
+    return n;
+  };
+  const changes: Record<string, unknown> = {};
+  if (c.quantity != null) changes.confirmed_quantity = positive(c.quantity, "Quantidade", 100_000);
+  if (c.budgetCents != null) changes.confirmed_budget_cents = positive(c.budgetCents, "Orçamento", 100_000_000_000);
+  if (c.productId) {
+    const found = UUID.test(c.productId)
+      && ok<{ id: string } | null>(await db.from("products").select("id").eq("workspace_id", ws).eq("id", c.productId).maybeSingle());
+    if (!found) throw new Error("Produto não encontrado.");
+    changes.confirmed_product_id = c.productId;
+  }
+  return changes;
+}
 const MEMORY: Partial<Record<FactKind, Kind>> = { requirement: "preference", decision: "fact", objection: "objection" };
 
 /**
@@ -180,6 +205,8 @@ export async function applyReview(db: SupabaseClient, ws: string, id: string, o:
   const m = await must(db, ws, id);
   if (m.status !== "extracted" && m.status !== "applied") throw new Error("Extraia os fatos antes de aplicar.");
   if (m.opportunity_id && await opportunityBlocked(db, ws, m.opportunity_id)) throw new Error("Carteira protegida: peça a liberação à gestão.");
+  const values = await confirmedChanges(db, ws, o.confirmed ?? {});
+  if (Object.keys(values).length && !m.opportunity_id) throw new Error("Vincule a reunião a uma oportunidade.");
   const by = new Map(o.decisions.map((d) => [d.id, d]));
   const facts: Fact[] = m.facts.map((f) => {
     const d = by.get(f.id);
@@ -213,6 +240,11 @@ export async function applyReview(db: SupabaseClient, ws: string, id: string, o:
     const delivery = approved(o.deliveryFact)?.date, next = approved(o.nextActionFact)?.text;
     const changes = { ...(delivery ? { desired_delivery: delivery } : {}), ...(next ? { next_action: next } : {}) };
     if (Object.keys(changes).length) ok(await db.from("opportunities").update(changes).eq("workspace_id", ws).eq("id", m.opportunity_id));
+    if (Object.keys(values).length) {
+      const saved = await db.from("opportunities").update(values).eq("workspace_id", ws).eq("id", m.opportunity_id);
+      if (saved.error && !missingColumn(saved.error)) throw new Error(saved.error.message);
+      if (saved.error) notes.push("Quantidade, orçamento e produto não foram gravados: aplique a migração 0043.");
+    }
     ok(await db.from("activities").upsert({
       id: m.id, workspace_id: ws, opportunity_id: m.opportunity_id, kind: "meeting", body: `Reunião revisada: ${m.title}`,
     }, { onConflict: "id", ignoreDuplicates: true }));
@@ -237,7 +269,7 @@ export type QuoteRequest = {
 /** Proposta em rascunho pelo fluxo de cotações existente. Preço, custo e prazo vêm do catálogo. */
 export async function quoteDraft(db: SupabaseClient, ws: string, id: string, o: QuoteRequest) {
   const m = await must(db, ws, id);
-  if (m.quote_id) return { quoteId: m.quote_id, already: true };
+  if (m.quote_id) return { quoteId: m.quote_id, already: true, overBudgetCents: 0 };
   if (m.status !== "applied") throw new Error("Revise e aplique os fatos antes da proposta.");
   if (!m.opportunity_id) throw new Error("Vincule a reunião a uma oportunidade.");
   if (await opportunityBlocked(db, ws, m.opportunity_id)) throw new Error("Carteira protegida: cotação bloqueada até a gestão liberar.");
@@ -263,7 +295,9 @@ export async function quoteDraft(db: SupabaseClient, ws: string, id: string, o: 
     throw new Error(made.error);
   }
   await patch(db, ws, id, { quote_id: made.quoteId });
-  return { quoteId: made.quoteId, already: false };
+  // O orçamento confirmado só serve de comparação: preço e total vêm do catálogo.
+  const budget = (await loadConfirmed(db, ws, m.opportunity_id))?.budgetCents;
+  return { quoteId: made.quoteId, already: false, overBudgetCents: budget ? Math.max(0, option.totalCents - budget) : 0 };
 }
 
 /** Apaga também os envios que não chegaram a ser concluídos. */

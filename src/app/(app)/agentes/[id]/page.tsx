@@ -7,12 +7,14 @@ import { date } from "@/lib/format";
 import { COMMERCIAL } from "@/lib/roles";
 import { agentDef } from "@/modules/agents/registry";
 import type { Evidence } from "@/modules/agents/types";
+import { slaStatus } from "@/modules/skills/active";
 import { changeTask } from "../actions";
 import { TASK_STATUS, TASK_TONE, usd, type TaskStatus } from "../labels";
 
 type Task = {
   id: string; agent: string; title: string; status: TaskStatus; summary: string | null; error: string | null; output: unknown;
   attempts: number; review_note: string | null; created_at: string; started_at: string | null; finished_at: string | null;
+  input: { versionId?: string } | null;
 };
 type Run = {
   id: string; status: string; provider: string | null; model: string | null; tokens: number; cost_micros: number | null;
@@ -30,7 +32,7 @@ export default async function Page({ params, searchParams }: {
   const { supabase, workspace, role } = await requireContext(COMMERCIAL);
   const [found, runsResult] = await Promise.all([
     supabase.from("agent_tasks")
-      .select("id,agent,title,status,summary,error,output,attempts,review_note,created_at,started_at,finished_at")
+      .select("id,agent,title,status,summary,error,output,attempts,review_note,created_at,started_at,finished_at,input")
       .eq("workspace_id", workspace.id).eq("id", id).maybeSingle(),
     supabase.from("agent_runs")
       .select("id,status,provider,model,tokens,cost_micros,source,summary,evidence,actions,error,config_version,started_at")
@@ -48,6 +50,11 @@ export default async function Page({ params, searchParams }: {
     if (r.error) throw new Error(r.error.message);
     calls = r.data as Call[];
   }
+  // Tarefa de Skill: o prazo é o SLA da versão executada, em minutos corridos.
+  const version = task.input?.versionId
+    ? (await supabase.from("skill_versions").select("content").eq("workspace_id", workspace.id).eq("id", task.input.versionId).maybeSingle()).data : null;
+  const minutes = (version?.content as { slaMinutes?: number } | undefined)?.slaMinutes;
+  const sla = minutes ? slaStatus(task, minutes) : null;
   const def = agentDef(task.agent);
   const toolName = (name: string) => def?.tools.find((t) => t.name === name)?.label ?? name;
   const is = (...statuses: TaskStatus[]) => statuses.includes(task.status);
@@ -66,7 +73,7 @@ export default async function Page({ params, searchParams }: {
       <Flash params={flash} />
       <div className="space-y-4">
         <Card title="Situação">
-          <p className="text-sm"><Badge tone={TASK_TONE[task.status]}>{TASK_STATUS[task.status]}</Badge> · {task.attempts} tentativa(s)</p>
+          <p className="text-sm"><Badge tone={TASK_TONE[task.status]}>{TASK_STATUS[task.status]}</Badge> · {task.attempts} tentativa(s){sla?.late && <> · <Badge tone="bad">{sla.open ? "SLA estourado" : "Encerrada fora do SLA"}: {sla.elapsed} de {sla.minutes} min</Badge></>}</p>
           <p className="mt-1 text-sm text-stone-600">
             Criada em {date(task.created_at, workspace.timezone)}
             {task.started_at && ` · iniciada em ${date(task.started_at, workspace.timezone)}`}

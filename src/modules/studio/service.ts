@@ -3,6 +3,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { z } from "zod";
 import { brandGuidance, loadBrand, restrictedTerms } from "@/modules/marketing/brand";
 import { promptGuidance } from "@/modules/learning/texts";
+import { activeSkill, traced } from "@/modules/skills/active";
 import { COPY_SYSTEM, copyInput, dbKind, template, verify, type Brief, type Facts, type Finding, type Format, type TextKind } from "./rules";
 
 export const copySchema = z.object({ body: z.string().min(1).max(6000) });
@@ -59,14 +60,18 @@ async function insertAsset(db: SupabaseClient, ws: string, a: NewAsset) {
 
 /** Cria um rascunho. Texto da IA com afirmação sem base é descartado em favor do modelo por regras. */
 export async function draftText(db: SupabaseClient, ws: string, briefId: string, kind: TextKind,
-  opts: { format?: Format | null; write?: Writer; provider?: string | null } = {}) {
+  opts: { format?: Format | null; write?: Writer; provider?: string | null; audit?: SupabaseClient } = {}) {
   const brief = await loadBrief(db, ws, briefId);
   if (!brief) throw new Error("Briefing não encontrado.");
   const facts = await loadFacts(db, ws, brief.product_id);
   const input = copyInput(kind, brief, facts);
   const { brand } = await loadBrand(db, ws);
   const system = COPY_SYSTEM + await promptGuidance(db, ws, "copy") + brandGuidance(brand, brief.channel);
-  let ai = opts.write ? await opts.write(system, input).catch(() => ({ error: "Falha na IA" })) : { error: "IA não configurada" };
+  // Sem IA não há o que orientar; o rascunho já nasce para revisão humana, o que atende a APROVAÇÃO.
+  const skill = opts.write ? await activeSkill(opts.audit ?? db, ws, "texto-de-material") : null;
+  const run = traced(opts.audit ?? db, ws, skill, "studio", opts.write);
+  const prompt = system + (skill?.guidance ?? "");
+  let ai = run.fn ? await run.fn(prompt, input).catch(() => ({ error: "Falha na IA" })) : { error: "IA não configurada" };
   let notice: string | null = "error" in ai ? ai.error : null;
   let rejected: Finding[] = [];
   if (!("error" in ai)) {
@@ -83,8 +88,8 @@ export async function draftText(db: SupabaseClient, ws: string, briefId: string,
     briefId, kind: dbKind(kind), format: opts.format, body,
     ...("error" in ai
       ? { source: "rules" as const, prompt: null }
-      : { source: "ai" as const, prompt: `${system}\n${input}`, provider: opts.provider, model: ai.model, costMicros: ai.costMicros }),
-    refs: { productId: brief.product_id, partner: kind === "partner" || undefined, flags, ...(rejected.length ? { rejected } : {}) },
+      : { source: "ai" as const, prompt: `${prompt}\n${input}`, provider: opts.provider, model: ai.model, costMicros: ai.costMicros }),
+    refs: { productId: brief.product_id, skill: ("error" in ai ? null : run.used()) ?? undefined, partner: kind === "partner" || undefined, flags, ...(rejected.length ? { rejected } : {}) },
   });
   return { id, source: "error" in ai ? "rules" as const : "ai" as const, notice, flags };
 }

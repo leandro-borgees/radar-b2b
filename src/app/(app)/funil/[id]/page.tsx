@@ -5,7 +5,8 @@ import { Trail } from "@/components/trail";
 import { requireContext } from "@/lib/auth";
 import { loadContext, purposeOf } from "@/modules/cadence/context";
 import { channelBlock } from "@/modules/cadence/eligibility";
-import { date, today } from "@/lib/format";
+import { brl, date, today } from "@/lib/format";
+import { confirmedParams, loadConfirmed, quotePath } from "@/modules/meetings/confirmed";
 import { COMMERCIAL } from "@/lib/roles";
 import { uuid } from "@/modules/crm/schemas";
 import { workspaceMembers } from "@/modules/crm/server";
@@ -51,6 +52,10 @@ export default async function Page({ params, searchParams }:
   const actor = (uid: string | null) => everyone.find((m) => m.userId === uid)?.email ?? "Sistema";
   const blocked = o.needs_triage || protectedAccount;
   const hidden = <input type="hidden" name="id" value={o.id} />;
+  const confirmed = await loadConfirmed(supabase, ws, o.id);
+  const hasConfirmed = !!(confirmed?.quantity || confirmed?.budgetCents || confirmed?.productId);
+  const confirmedProduct = confirmed?.productId
+    ? (await supabase.from("products").select("name").eq("workspace_id", ws).eq("id", confirmed.productId).maybeSingle()).data?.name : null;
 
   return (
     <>
@@ -113,6 +118,15 @@ export default async function Page({ params, searchParams }:
             <button className={buttonCls}>Registrar</button>
           </form>
         </Card>
+        {hasConfirmed && confirmed && (
+          <Card title="Confirmado na revisão da reunião">
+            <p className="text-sm">Quantidade: {confirmed.quantity ?? "não informada"} · orçamento total: {confirmed.budgetCents ? brl(confirmed.budgetCents) : "não informado"} · produto: {confirmedProduct ?? "não informado"}</p>
+            <p className="mt-2 flex flex-wrap gap-3 text-sm">
+              <Link className="underline" href={quotePath(o.id, confirmed)}>Gerar cotação</Link>
+              <Link className="underline" href={`/kits/configurar?${new URLSearchParams({ opportunity: o.id, ...confirmedParams(confirmed, "kit") })}`}>Configurar kit</Link>
+            </p>
+          </Card>
+        )}
         <Card title="Viabilidade de prazo">
           <p className="text-sm">{v.ok === null ? `Sem data de entrega. Ciclo estimado: ${v.needed} dias corridos.`
             : `${v.available} dias até a entrega; ciclo estimado de ${v.needed} dias corridos.`}{" "}

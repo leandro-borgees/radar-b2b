@@ -46,3 +46,28 @@ export function sniffAudio(b: Uint8Array): AudioMime | null {
   if (b[0] === 0x1a && b[1] === 0x45 && b[2] === 0xdf && b[3] === 0xa3) return "audio/webm";
   return null;
 }
+
+/** Duração declarada pelo próprio arquivo (WAV e M4A/MP4). Nos demais formatos, null: não se estima por tamanho. */
+export function audioSeconds(bytes: Uint8Array, mime: AudioMime): number | null {
+  const b = Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  let seconds = 0;
+  if (mime === "audio/wav") {
+    let rate = 0;
+    for (let at = 12; at + 8 <= b.length;) {
+      const id = b.toString("latin1", at, at + 4), size = b.readUInt32LE(at + 4);
+      if (id === "fmt " && at + 20 <= b.length) rate = b.readUInt32LE(at + 16);
+      if (id === "data" && rate) seconds = Math.min(size, b.length - at - 8) / rate;
+      at += 8 + size + (size % 2);
+    }
+  } else if (mime === "audio/mp4") {
+    const at = b.indexOf("mvhd", 0, "latin1");
+    const long = at >= 0 && b[at + 4] === 1;
+    if (at >= 0 && at + (long ? 36 : 24) <= b.length) {
+      const scale = b.readUInt32BE(at + (long ? 24 : 16));
+      const length = long ? Number(b.readBigUInt64BE(at + 28)) : b.readUInt32BE(at + 20);
+      if (scale && length !== 0xffffffff) seconds = length / scale;
+    }
+  }
+  // Mais de um dia é cabeçalho quebrado.
+  return seconds > 0 && seconds < 86_400 ? Math.ceil(seconds) : null;
+}
