@@ -4,8 +4,10 @@
  */
 import { createHmac, timingSafeEqual } from "node:crypto";
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { sha256 } from "@/lib/crypto";
 import { appUrl, flag } from "@/lib/env";
 import { today } from "@/lib/format";
+import { release, reserve, reserveSlot } from "@/lib/reserve";
 import { fetchAll } from "@/modules/reports/fetch";
 import { suppress } from "@/modules/contacts/suppression";
 import { zonedToIso, isoToZoned } from "@/modules/crm/util";
@@ -75,7 +77,7 @@ export function withinHours(s: EmailSettings, calendar: Calendar, timeZone: stri
 export type SendOutcome = { status: "sent" | "simulated" | "blocked" | "deferred" | "failed" | "uncertain"; reason?: string };
 
 export async function sendDraft(db: SupabaseClient, ws: string, messageId: string,
-  o: { provider?: EmailProvider | null; now?: Date } = {}): Promise<SendOutcome> {
+  o: { provider?: EmailProvider | null; now?: Date; auto?: boolean } = {}): Promise<SendOutcome> {
   const no = (reason: string): SendOutcome => ({ status: "blocked", reason });
   const later = (reason: string): SendOutcome => ({ status: "deferred", reason });
   const now = o.now ?? new Date();
@@ -85,6 +87,8 @@ export async function sendDraft(db: SupabaseClient, ws: string, messageId: strin
   const paused = must(await db.from("radar_settings").select("automations_paused").eq("workspace_id", ws).maybeSingle()) as { automations_paused: boolean } | null;
   const { email: s, calendar } = await loadEmailSettings(db, ws);
   if (s.mode === "off") return no("Envio de e-mail desligado nesta operação.");
+  // Voltar para "manual" revoga também o que o automático já tinha na fila.
+  if (o.auto && s.mode !== "auto") return no("Envio automático desligado.");
   if (paused?.automations_paused) return later("Automações pausadas.");
   if (!s.fromEmail || !s.footer.trim()) return no("Configure o remetente e a identificação do rodapé.");
 
@@ -98,7 +102,7 @@ export async function sendDraft(db: SupabaseClient, ws: string, messageId: strin
 
   if (!withinHours(s, calendar, workspace.timezone, now)) return later("Fora do horário de envio.");
   const dayStart = zonedToIso(`${today(workspace.timezone, now)}T00:00`, workspace.timezone)!;
-  // ponytail: contagem e reserva não são atômicas; dois envios simultâneos podem passar 1 do teto.
+  // Contagem do histórico primeiro; quem garante o teto sob concorrência é a reserva logo antes do envio.
   const recent = must(await db.from("outreach_messages").select("context,occurred_at").eq("workspace_id", ws).eq("channel", "email")
     .gte("occurred_at", new Date(Math.min(Date.parse(dayStart), now.getTime() - 86_400_000)).toISOString())
     .in("status", ["sent", "replied", "bounced", "failed"]).limit(1000)) as { context: { to?: string }; occurred_at: string }[];
@@ -113,11 +117,23 @@ export async function sendDraft(db: SupabaseClient, ws: string, messageId: strin
     return { status: "simulated" };
   }
 
+  const address = `${ws}:${sha256(to)}`;
+  if (!await reserve(db, "email_to", address, { ws, now, windowMs: 86_400_000 })) return later("Este endereço já recebeu um e-mail nas últimas 24 horas.");
+  const slot = await reserveSlot(db, "email_day", `${ws}:${today(workspace.timezone, now)}`, s.dailyLimit, { ws, now, payload: { message_id: m.id } });
+  const free = async () => { await release(db, "email_to", address); if (slot) await release(db, "email_day", slot); };
+  if (!slot) {
+    await free();
+    return later("Limite diário atingido.");
+  }
+
   // Reserva antes de chamar: se o processo cair no meio, fica "incerto" e nunca é reenviado sozinho.
   const context = { ...m.context, to, purpose, provider: provider.name, delivery: "uncertain" };
   const claimed = must(await db.from("outreach_messages").update({ status: "failed", occurred_at: now.toISOString(), result: "Enviando", context })
     .eq("workspace_id", ws).eq("id", m.id).eq("status", "draft").select("id")) as unknown[];
-  if (!claimed.length) return no("Rascunho já tratado.");
+  if (!claimed.length) {
+    await free();
+    return no("Rascunho já tratado.");
+  }
 
   const link = `${appUrl()}/api/public/unsubscribe?t=${unsubscribeToken(ws, contact.id, m.id)}`;
   const [local, domain] = s.replyTo.split("@");
@@ -133,6 +149,7 @@ export async function sendDraft(db: SupabaseClient, ws: string, messageId: strin
   const update = (v: Record<string, unknown>) => db.from("outreach_messages").update(v).eq("workspace_id", ws).eq("id", m.id).eq("status", "failed");
   if (!r.ok && r.kind === "rate_limited") {
     must(await update({ status: "draft", occurred_at: null, result: null, context: m.context }));
+    await free();
     return later("O provedor pediu para aguardar.");
   }
   if (!r.ok) {
@@ -165,7 +182,7 @@ export async function sendDue(db: SupabaseClient, ws: string, o: { provider?: Em
   for (const d of drafts) {
     if (tried >= (o.max ?? 10)) break;
     if (!provider && d.context?.simulated_at) continue;
-    const r = await sendDraft(db, ws, d.id, { provider, now });
+    const r = await sendDraft(db, ws, d.id, { provider, now, auto: true });
     stats[r.status]++;
     if (r.status !== "blocked" && r.status !== "deferred") tried++;
   }

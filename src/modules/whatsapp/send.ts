@@ -1,6 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { flag } from "@/lib/env";
-import { TEMPLATE_COLS, checkEligibility, must, type Template } from "./context";
+import { release, reserveSlot } from "@/lib/reserve";
+import { TEMPLATE_COLS, checkEligibility, dailyLimit, must, type Template } from "./context";
 import { MetaError, getConnection, getToken, graph } from "./meta";
 
 export const SIMULATED = "SIMULADO: nenhuma mensagem foi enviada.";
@@ -109,6 +110,17 @@ export async function dispatch(admin: SupabaseClient, workspaceId: string, messa
     throw e;
   }
 
+  // A contagem da elegibilidade olha a criação da mensagem; a vaga vale pela hora da saída (janela de 24 h).
+  let slot: string | null;
+  try {
+    slot = await reserveSlot(admin, "wa_day", workspaceId, await dailyLimit(admin, workspaceId),
+      { ws: workspaceId, now: new Date(), windowMs: 86_400_000, payload: { message_id: messageId } });
+  } catch (e) {
+    await finish({ status: "failed", status_detail: (e instanceof Error ? e.message : String(e)).slice(0, 300) });
+    throw e;
+  }
+  if (!slot) return block("Limite diário de envios atingido.");
+
   let providerId: string;
   try {
     const r = await graph<{ messages?: { id?: string }[] }>(request.token, `${request.phoneNumberId}/messages`, {
@@ -117,7 +129,10 @@ export async function dispatch(admin: SupabaseClient, workspaceId: string, messa
     if (!r.messages?.[0]?.id) throw new MetaError("Resposta sem identificador.", false);
     providerId = r.messages[0].id;
   } catch (e) {
-    if (e instanceof MetaError && e.definitive) return finish({ status: "failed", status_detail: e.message });
+    if (e instanceof MetaError && e.definitive) {
+      await release(admin, "wa_day", slot);
+      return finish({ status: "failed", status_detail: e.message });
+    }
     return finish({ status: "queued", status_detail: UNKNOWN });
   }
   return finish({ status: "accepted", status_detail: null, provider_message_id: providerId });

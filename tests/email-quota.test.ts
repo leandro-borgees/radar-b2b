@@ -19,7 +19,7 @@ describe("limite diário de e-mail sob concorrência", () => {
     return r;
   } };
   // Segunda-feira, 11h em São Paulo; cada teste usa um dia útil diferente.
-  const day = (d: number) => new Date(`2027-03-${d}T14:00:00Z`);
+  const day = (d: number) => new Date(`2027-03-${String(d).padStart(2, "0")}T14:00:00Z`);
   const one = async (sql: string, p: unknown[]) => (await pg.query<{ id: string }>(sql + " returning id", p)).rows[0].id;
   const settings = (email: object) => pg.query(
     "insert into radar_settings (workspace_id,channels) values ($1,$2) on conflict (workspace_id) do update set channels=$2, automations_paused=false",
@@ -30,7 +30,7 @@ describe("limite diário de e-mail sob concorrência", () => {
     const c = found?.id ?? await one("insert into contacts (workspace_id,name,email,source) values ($1,'Ana',$2,'t')", [ws, email]);
     const opp = await one("insert into opportunities (workspace_id,stage_id,title,signal_reason,contact_id,inbound_at) values ($1,$2,$3,'r',$4,$5)",
       [ws, stage, `${email} ${++n}`, c, at.toISOString()]);
-    return one("insert into outreach_messages (workspace_id,opportunity_id,contact_id,channel,subject,body) values ($1,$2,$3,'email','Oi','Texto')", [ws, opp, c]);
+    return one("insert into outreach_messages (workspace_id,opportunity_id,contact_id,channel,subject,body,context) values ($1,$2,$3,'email','Oi','Texto',jsonb_build_object('purpose','inbound'))", [ws, opp, c]);
   }
   const send = (id: string, at: Date) => sendDraft(db, ws, id, { provider, now: at });
   const count = (r: { status: string }[], s: string) => r.filter((x) => x.status === s).length;

@@ -8,7 +8,7 @@ export function fakeDb(initial: Record<string, Row[]>, uniques: Record<string, s
   function from(name: string) {
     const rows = () => (tables[name] ??= []);
     const filters: ((r: Row) => boolean)[] = [];
-    let op: "select" | "insert" | "upsert" | "update" = "select";
+    let op: "select" | "insert" | "upsert" | "update" | "delete" = "select";
     let values: Row = {};
     let mode: "many" | "single" | "maybe" = "many";
     let max = Infinity;
@@ -27,6 +27,7 @@ export function fakeDb(initial: Record<string, Row[]>, uniques: Record<string, s
         return { data: null, error: null };
       }
       let found = rows().filter((r) => filters.every((f) => f(r)));
+      if (op === "delete") tables[name] = rows().filter((r) => !found.includes(r));
       if (op === "update") for (const r of found) Object.assign(r, values);
       if (head) return { data: null, count: found.length, error: null };
       found = found.slice(0, max).map((r) => ({ ...r }));
@@ -39,6 +40,7 @@ export function fakeDb(initial: Record<string, Row[]>, uniques: Record<string, s
       insert: (v: Row) => { op = "insert"; values = v; return query; },
       upsert: (v: Row) => { op = "upsert"; values = v; return query; },
       update: (v: Row) => { op = "update"; values = v; return query; },
+      delete: () => { op = "delete"; return query; },
       eq: (c: string, v: unknown) => { filters.push((r) => r[c] === v); return query; },
       is: (c: string, v: unknown) => { filters.push((r) => (r[c] ?? null) === v); return query; },
       in: (c: string, v: unknown[]) => { filters.push((r) => v.includes(r[c])); return query; },

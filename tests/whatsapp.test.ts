@@ -179,6 +179,20 @@ describe("envio", () => {
     await dispatch(admin(db), "w1", queued.id);
     expect(fetch).toHaveBeenCalledTimes(2);
   });
+  it("teto diário vale pela hora da saída, mesmo para mensagens criadas há dias", async () => {
+    live();
+    const fetch = vi.fn(async () => Response.json({ messages: [{ id: "wamid.q" }] }));
+    vi.stubGlobal("fetch", fetch);
+    const db = seed();
+    await connect(db);
+    db.tables.workspaces[0].commercial_rules = { whatsapp_daily_limit: 1 };
+    const first = await prepare(db);
+    const second = await queueMessage(admin(db), "w1", { conversationId: first.conversation_id, body: "oi 2", idempotencyKey: "k2" });
+    for (const m of db.tables.messages.filter((x) => x.direction === "out")) m.created_at = "2020-01-01T00:00:00.000Z";
+    const sent = await Promise.all([first.id, second.id].map((id) => dispatch(admin(db), "w1", id)));
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(sent.map((m) => m.status).sort()).toEqual(["accepted", "blocked"]);
+  });
   it("sequência é única e o passo repetido não duplica mensagem", async () => {
     vi.useFakeTimers({ now: new Date("2026-12-21T15:00:00Z") });
     const db = seed();

@@ -15,6 +15,12 @@ export type Template = {
 export const TEMPLATE_COLS = "id, name, kind, category, language, body, internal_approved_at, provider_status";
 
 /** Contam para cadência e limite (inclui simulados, para a demonstração se comportar igual). */
+const limitFrom = (rules: unknown) =>
+  Number((rules as Record<string, number> | null)?.whatsapp_daily_limit) || DEFAULT_DAILY_LIMIT;
+export async function dailyLimit(admin: SupabaseClient, workspaceId: string) {
+  const ws = must(await admin.from("workspaces").select("commercial_rules").eq("id", workspaceId).single());
+  return limitFrom(ws?.commercial_rules);
+}
 const SENT = ["queued", "recorded", "accepted", "sent", "delivered", "read"];
 
 /** Junta os fatos atuais do banco e aplica evaluate(). Exige cliente admin e filtra por workspace. */
@@ -68,6 +74,6 @@ export async function checkEligibility(admin: SupabaseClient, workspaceId: strin
     contactAutomated7d: automatedRows.length,
     // A própria mensagem já está na fila: não conta contra o limite dela.
     workspaceSent24h: Math.max(0, (sent.count ?? 0) - (o.excludeMessageId ? 1 : 0)),
-    dailyLimit: Number((ws?.commercial_rules as Record<string, number> | null)?.whatsapp_daily_limit) || DEFAULT_DAILY_LIMIT,
+    dailyLimit: limitFrom(ws?.commercial_rules),
   });
 }
