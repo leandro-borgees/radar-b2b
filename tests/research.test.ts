@@ -77,9 +77,12 @@ describe("motor de pesquisa", () => {
     expect(saved.research_runs[0]).toMatchObject({ status: "done", searches: 2, added: 1 });
     expect(await run(db)).toMatchObject({ added: 0, duplicates: 1, items: [] });
   });
-  it("sem a migração 0021 pesquisa e salva, avisando", async () => {
-    const r = await run(fakeDb({ migrated: false }).db);
-    expect(r).toMatchObject({ added: 1, runId: null, notice: expect.stringContaining("0021") });
+  it("sem a migração 0021 a pesquisa paga é bloqueada", async () => {
+    const stream = vi.fn();
+    const { db, saved } = fakeDb({ migrated: false });
+    expect(await run(db, deps({ claude: { beta: { messages: { stream } } } }))).toHaveProperty("error", expect.stringContaining("0021"));
+    expect(stream).not.toHaveBeenCalled();
+    expect(saved.signals).toEqual([]);
   });
   it("cota diária e falta de chave não chamam a API nem inventam resultado", async () => {
     const stream = vi.fn();

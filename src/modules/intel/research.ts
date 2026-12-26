@@ -1,6 +1,6 @@
 /**
  * Motor de pesquisa: pedido -> pesquisa -> dedupe -> sinais revisáveis, com registro em research_runs.
- * Sem a migração 0021 a pesquisa continua funcionando, só sem histórico nem cota diária.
+ * Sem a migração 0021 a pesquisa paga é bloqueada. A cota atômica fica em ./quota (SearchDeps.quota).
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { loadCandidates } from "@/modules/radar/ingest";
@@ -8,13 +8,12 @@ import { matchCompany, normalizeName } from "@/modules/radar/match";
 import { searchSignals, type FoundItem, type SearchDeps } from "@/modules/signals/ai-search";
 import { storeSignals } from "@/modules/signals/service";
 import { dedupeKey } from "@/modules/signals/signal";
+import { DAILY_LIMIT, missingTable, NO_RUNS_TABLE } from "./quota";
 import { sameUrl, type Trace } from "./web-search";
 
-export const DAILY_LIMIT = 20;
+export { DAILY_LIMIT, missingTable };
 export const REVIEW_NOTE = "Encontrado por pesquisa da IA: conferir a fonte antes de aceitar.";
-export const NO_HISTORY = "Histórico de pesquisas indisponível (migração 0021 não aplicada).";
-
-export const missingTable = (e: { code?: string } | null) => e?.code === "42P01" || e?.code === "PGRST205";
+export const NO_HISTORY = "Histórico de pesquisas indisponível (migração 0021 não aplicada). Pesquisa paga bloqueada.";
 
 export type Icp = { icp?: string | null; segments?: string[] | null; regions?: string[] | null; priority_zones?: string[] | null };
 
@@ -44,13 +43,13 @@ export type ResearchResult =
 export async function runResearch(deps: ResearchDeps, request: string): Promise<ResearchResult> {
   const { db, workspaceId } = deps;
   const query = request.trim().slice(0, 500);
-  let history = true;
   const since = await db.from("research_runs").select("id", { count: "exact" })
     .eq("workspace_id", workspaceId).gte("created_at", `${deps.today}T00:00:00-03:00`).limit(1);
   if (since.error) {
     if (!missingTable(since.error)) throw new Error(since.error.message);
-    history = false;
-  } else if ((since.count ?? 0) >= (deps.dailyLimit ?? DAILY_LIMIT)) {
+    return { error: NO_RUNS_TABLE };
+  }
+  if ((since.count ?? 0) >= (deps.dailyLimit ?? DAILY_LIMIT)) {
     return { error: "Cota diária de pesquisas atingida. Tente amanhã." };
   }
 
@@ -58,7 +57,8 @@ export async function runResearch(deps: ResearchDeps, request: string): Promise<
   // Sem chamada à API (sem chave, pedido curto) não há o que registrar.
   const trace = result.trace;
   const log = async (patch: Record<string, unknown>) => {
-    if (!history || !trace) return null;
+    // Sem busca nem tokens não houve cobrança: nada a registrar.
+    if (!trace) return null;
     const { data, error } = await db.from("research_runs").insert({
       workspace_id: workspaceId, request: query, created_by: deps.userId, provider: trace.provider, model: trace.model,
       queries: trace.queries, searches: trace.searches, tokens: trace.inputTokens + trace.outputTokens,
@@ -66,7 +66,6 @@ export async function runResearch(deps: ResearchDeps, request: string): Promise<
     }).select("id").single();
     if (error) {
       console.error(error.message);
-      history = false;
       return null;
     }
     return data.id as string;
@@ -80,7 +79,7 @@ export async function runResearch(deps: ResearchDeps, request: string): Promise<
   const { fresh, duplicates } = await unknown(db, workspaceId, result.items);
   const added = deps.autoSave && fresh.length ? await saveFoundItems(db, workspaceId, fresh) : 0;
   const runId = await log({ status: "done", results: logged(trace, fresh), found: result.items.length, duplicates, added });
-  const notice = [result.notice, duplicates && `${duplicates} já registrado(s) antes, não repetido(s).`, !history && NO_HISTORY]
+  const notice = [result.notice, duplicates && `${duplicates} já registrado(s) antes, não repetido(s).`]
     .filter(Boolean).join(" ");
   return { items: fresh, notice: notice || undefined, runId, added, duplicates };
 }

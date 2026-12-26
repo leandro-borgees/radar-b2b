@@ -6,13 +6,18 @@ import type Anthropic from "@anthropic-ai/sdk";
 import { claudeTokens, type AiDeps } from "@/modules/ai/client";
 import { costMicros } from "@/modules/ai/provider";
 import { httpUrl, isoDate } from "@/modules/radar/text";
+import type { Quota, Slot } from "./quota";
 
 export type SearchClient = {
   beta: { messages: { stream: (params: Anthropic.Beta.MessageCreateParamsNonStreaming, options?: { signal?: AbortSignal }) =>
     { finalMessage: () => Promise<Anthropic.Beta.BetaMessage> } } };
 };
 export type SearchDeps = Pick<AiDeps, "provider" | "model" | "limit" | "used" | "record" | "reserve" | "settle"> &
-  { claude?: SearchClient; maxSearches?: number };
+  {
+  claude?: SearchClient; maxSearches?: number;
+  /** Vaga diária/mensal reservada antes da primeira chamada paga. O servidor sempre informa. */
+  quota?: Quota;
+};
 
 /** `quotes` são trechos citados pela própria pesquisa; `publishedOn` é a data que ela informa para a página. */
 export type SearchHit = { url: string; title: string; publishedOn: string | null; quotes: string[] };
@@ -43,7 +48,10 @@ export function anthropicWebSearch(deps: SearchDeps): WebSearchProvider | null {
     async search({ system, prompt, purpose }) {
       const hits = new Map<string, SearchHit>();
       const trace: Trace = { provider: "anthropic", model, queries: [], hits: [], searches: 0, inputTokens: 0, outputTokens: 0, costMicros: null };
-      const end = (result: { text: string } | { error: string }): SearchOutcome => {
+      let slot: Extract<Slot, { release: unknown }> | null = null, billingUnknown = false;
+      const end = async (result: { text: string } | { error: string }): Promise<SearchOutcome> => {
+        // Nada cobrado: a vaga volta. Na dúvida (tempo esgotado), continua contada.
+        if (slot && !billingUnknown && !trace.searches && !trace.inputTokens && !trace.outputTokens) await slot.release();
         trace.hits = [...hits.values()];
         const tokens = costMicros(model, trace.inputTokens, trace.outputTokens);
         trace.costMicros = tokens === null ? null : tokens + trace.searches * SEARCH_FEE_MICROS;
@@ -53,6 +61,11 @@ export function anthropicWebSearch(deps: SearchDeps): WebSearchProvider | null {
       const signal = AbortSignal.timeout(DEADLINE_MS);
       let searchError = "";
       try {
+        if (deps.quota) {
+          const got = await deps.quota();
+          if ("error" in got) return end(got);
+          slot = got;
+        }
         for (let turn = 0; turn <= MAX_CONTINUATIONS; turn++) {
           const over = { error: "Limite de IA (do dia ou do mês) insuficiente para uma busca." };
           let reservation: string | null = null;
@@ -74,6 +87,7 @@ export function anthropicWebSearch(deps: SearchDeps): WebSearchProvider | null {
             }, { signal }).finalMessage();
           } catch (e) {
             // Interrompida por tempo, a chamada pode ter sido cobrada sem informar o uso: conta a reserva.
+            billingUnknown = signal.aborted;
             await charge(signal.aborted ? RESERVE : 0);
             throw e;
           }

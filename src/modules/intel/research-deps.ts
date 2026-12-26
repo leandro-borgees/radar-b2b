@@ -6,6 +6,7 @@ import { adminClient } from "@/lib/supabase/admin";
 import { dailyCap, dailyReserve } from "@/modules/agents/budget";
 import { pickModel } from "@/modules/ai/provider";
 import { aiDeps } from "@/modules/ai/service";
+import { searchQuota } from "./quota";
 import { MAX_SEARCHES, type SearchDeps } from "./web-search";
 
 export function searchDeps(workspaceId: string, opts: { agent: string; limit?: number | null }): SearchDeps {
@@ -16,12 +17,16 @@ export function searchDeps(workspaceId: string, opts: { agent: string; limit?: n
     // O teto diário da operação vale para toda pesquisa na web, do agente ou pedida na tela.
     reserve: dailyReserve((limit) => aiDeps(workspaceId, { tier: "standard", ...opts, limit }).reserve!,
       opts.limit ?? null, () => dailyCap(adminClient(), workspaceId, today())),
+    // Vale para toda pesquisa paga (tela, assistente, pesquisa e parcerias).
+    quota: searchQuota(adminClient(), workspaceId, () => today(),
+      { daily: researchDailyLimit(), monthly: envLimit("RESEARCH_MONTHLY_LIMIT") }),
     claude: ai?.provider === "anthropic" ? new Anthropic({ apiKey: ai.apiKey, maxRetries: 0 }) : undefined,
     maxSearches: Number.isInteger(max) && max > 0 && max <= 10 ? max : MAX_SEARCHES,
   };
 }
 
-export const researchDailyLimit = () => {
-  const n = Number(process.env.RESEARCH_DAILY_LIMIT);
-  return process.env.RESEARCH_DAILY_LIMIT && Number.isInteger(n) && n >= 0 ? n : undefined;
+const envLimit = (name: string) => {
+  const n = Number(process.env[name]);
+  return process.env[name] && Number.isInteger(n) && n >= 0 ? n : undefined;
 };
+export const researchDailyLimit = () => envLimit("RESEARCH_DAILY_LIMIT");

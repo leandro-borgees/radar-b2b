@@ -86,7 +86,7 @@ O modelo está em `.env.example`. Os nomes abaixo são os que o código lê.
 | `OPENAI_IMAGE_MODEL`, `ALLOW_LIVE_MEDIA`, `STUDIO_IMAGE_DAILY_LIMIT` | Para imagem | Geração paga, com aprovação. |
 | `VIDEO_PROVIDER`, `RUNWAYML_API_SECRET`, `STUDIO_VIDEO_DAILY_LIMIT` | Para vídeo | Runway. |
 | `RESEND_API_KEY`, `RESEND_WEBHOOK_SECRET` | Para e-mail | Sem chave, simulado. |
-| `RESEARCH_DAILY_LIMIT` / `RESEARCH_MAX_SEARCHES` | Não (20 / 4) | Cota de pesquisas por operação e buscas por pesquisa. |
+| `RESEARCH_DAILY_LIMIT` / `RESEARCH_MONTHLY_LIMIT` / `RESEARCH_MAX_SEARCHES` | Não (20 / 300 / 4) | Cota diária e mensal de pesquisas pagas por operação (reserva atômica antes da API; sem a migração 0021 a pesquisa é bloqueada) e buscas por pesquisa. |
 | `META_LEADS_VERIFY_TOKEN` | Para Lead Ads | Verificação do webhook. |
 | `CRON_SECRET` | Na Vercel | Protege `/api/cron` e os detalhes de `/api/health`. |
 | `OPENAI_MONTHLY_TOKEN_LIMIT` | Não (padrão `200000`) | Limite mensal de tokens por operação (entrada + saída), válido para Claude e OpenAI. |
