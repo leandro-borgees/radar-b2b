@@ -91,6 +91,8 @@ async function linked(db: SupabaseClient, ws: string, c: Contact) {
     artDecisions: (await by("art_versions", "quote_id", quoteIds)).filter((a) => a.decided_by_name || a.comment || a.token_hash),
     proposalLinks: await by("proposal_links", "quote_id", quoteIds),
     tasks: await by("tasks", "opportunity_id", oppIds),
+    // Plano do diretor (0032): copia nome e histórico da oportunidade.
+    directorItems: await hasTable(db, "director_items") ? await by("director_items", "opportunity_id", oppIds) : [],
     evidence: await by("contact_evidence", "contact_id", [c.id]),
     messages: await by("messages", "conversation_id", conversations.map((x) => x.id as string)),
     outreach: await by("outreach_messages", "contact_id", [c.id]),
@@ -260,6 +262,20 @@ export async function anonymizeSubject(
   await patch("conversion_events", ids(d.conversions), { payload: {} });
   await patch("conversion_events", ids(d.conversions.filter((e) => e.status === "pending")), { status: "skipped", detail: reason });
   for (const t of d.tasks) await patch("tasks", [t.id], { title: scrub(t.title) });
+  // Itens do diretor e a Skill que a aprovação disparou (leva o histórico como entrada).
+  for (const i of d.directorItems) {
+    await patch("director_items", [i.id], {
+      title: scrub(i.title), next_action: scrub(i.next_action), dependency: scrub(i.dependency), note: scrub(i.note),
+      reasons: JSON.stringify((i.reasons as { factor: string; reason: unknown }[]).map((r) => ({ ...r, reason: scrub(r.reason) }))),
+    });
+  }
+  const skillTasks = d.directorItems.flatMap((i) => (i.skill_task_id ? [i.skill_task_id as string] : []));
+  await patch("agent_tasks", skillTasks, { input: {}, output: null, summary: null, error: null });
+  if (skillTasks.length && await hasTable(db, "skill_runs")) {
+    for (const part of chunks(skillTasks)) {
+      ok(await db.from("skill_runs").update({ input: {}, output: null, error: null }).eq("workspace_id", ws).in("task_id", part));
+    }
+  }
   // O marcador de recusa fica: ele decide o estado da proposta.
   const mine = (rows: Row[]) => rows.filter((r) => isSubject(r.decided_by_name, name, aliases));
   const free = (r: Row) => (String(r.comment ?? "").startsWith(DECLINED) ? DECLINED : null);

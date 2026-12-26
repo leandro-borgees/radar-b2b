@@ -316,12 +316,24 @@ export async function approvePlan(db: SupabaseClient, ws: string, planId: string
 export async function createLandingDraft(db: SupabaseClient, ws: string, planId: string) {
   const plan = await getPlan(db, ws, planId);
   if (plan.status === "cancelled") throw new Error("Campanha cancelada.");
-  const slug = plan.landing_slug ?? toSlug(`${plan.event_name} ${plan.edition}`);
-  must(await db.from("landing_pages").upsert({
-    workspace_id: ws, slug, title: `${plan.event_name} ${plan.edition}: brindes personalizados`,
+  const page = {
+    workspace_id: ws, title: `${plan.event_name} ${plan.edition}: brindes personalizados`,
     body: "Conte a quantidade, o prazo e o objetivo da ação. Retornamos com as opções disponíveis.",
     category_id: plan.category_id, published: false,
-  }, { onConflict: "workspace_id,slug", ignoreDuplicates: true }));
+  };
+  let slug = plan.landing_slug;
+  if (slug) {
+    must(await db.from("landing_pages").upsert({ ...page, slug }, { onConflict: "workspace_id,slug", ignoreDuplicates: true }));
+  } else {
+    // Página que já existe nunca é adotada: cancelar a campanha a tiraria do ar.
+    const base = toSlug(`${plan.event_name} ${plan.edition}`);
+    for (let n = 1; !slug; n++) {
+      const candidate = n === 1 ? base : `${base.slice(0, 76)}-${n}`;
+      const r = await db.from("landing_pages").insert({ ...page, slug: candidate });
+      if (!r.error) slug = candidate;
+      else if (r.error.code !== "23505" || n >= 20) throw new Error(r.error.message);
+    }
+  }
   must(await db.from("seasonal_plans").update({ landing_slug: slug }).eq("workspace_id", ws).eq("id", planId));
   return slug;
 }
