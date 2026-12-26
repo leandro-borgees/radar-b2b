@@ -2,7 +2,7 @@
 
 Estado em 25/12/2026.
 
-**Nenhuma fase está homologada.** Todas as 12 fases estão como "implementado" (com testes locais) ou "parcial". Dependências externas estão como "bloqueado externamente". O Radar 2.0 não está pronto para produção: as migrações 0011 a 0019 já estão no Supabase (a 0020, de permissões, falta); falta publicar o código, abrir as telas contra o Supabase real, exercitar os serviços reais e configurar a operação.
+**Nenhuma fase está homologada.** Todas as 12 fases estão como "implementado" (com testes locais) ou "parcial". Dependências externas estão como "bloqueado externamente". O Radar 2.0 não está pronto para produção: as migrações 0011 a 0019 já estão no Supabase (também a 0020, de permissões); falta publicar o código, abrir as telas contra o Supabase real, exercitar os serviços reais e configurar a operação.
 
 Estados usados: **implementado** (código e testes locais passam), **homologado** (validado em ambiente real com dados descartáveis e com a pessoa responsável aceitando), **parcial** (faltam partes do critério), **bloqueado externamente** (depende de credencial, aprovação, contrato ou dado que não existe no repositório).
 

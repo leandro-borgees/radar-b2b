@@ -1,6 +1,6 @@
 # Operação, publicação e rollback
 
-Estado em 25/12/2026. **As migrações 0011 a 0019 foram aplicadas no Supabase de produção. O branch `main` não foi alterado: o que está no ar é o código anterior.** O esquema real foi comparado com um banco local montado pelos mesmos arquivos: colunas, restrições, índices, políticas e gatilhos iguais; só a função `private.bind_art_version` (0007) difere num comentário. A `0020_tighten_permissions` **ainda não foi aplicada**: o Supabase pede confirmação manual porque ela remove políticas (a confirmação expirou em 26/12/2026). Até aplicá-la, valem no banco as 13 permissões largas descritas em `tests/rls-matrix.test.ts`. Não reaplique as migrações 0011 a 0019; os passos de aplicação abaixo ficam como registro.
+Estado em 25/12/2026. **As migrações 0011 a 0019 foram aplicadas no Supabase de produção. O branch `main` não foi alterado: o que está no ar é o código anterior.** O esquema real foi comparado com um banco local montado pelos mesmos arquivos: colunas, restrições, índices, políticas e gatilhos iguais; só a função `private.bind_art_version` (0007) difere num comentário. A `0020_tighten_permissions` foi aplicada em 26/12/2026. Não reaplique as migrações 0011 a 0019; os passos de aplicação abaixo ficam como registro.
 
 Documentos relacionados: `docs/operacao.md` (operação do dia a dia, anterior ao 2.0), `docs/publicacao-vercel.md` e `docs/publicacao-vps.md` (passos de hospedagem), `SEGURANCA.md` (travas e riscos).
 
