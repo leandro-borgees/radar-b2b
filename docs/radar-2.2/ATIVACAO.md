@@ -1,6 +1,6 @@
 # Ativação — o que o dono precisa fazer (lista única)
 
-Substitui, como lista de trabalho, o [checklist do 2.1](../radar-2.1/ATIVACAO_AGEU.md), que segue válido para o passo a passo de cada painel. Segredos vão direto no painel (Vercel, Supabase ou `.env.local`), nunca no chat ou no Git. **Conectado e testado hoje:** só o Supabase de produção (2.1); nenhum fluxo homologado. Variáveis já cadastradas na Vercel não foram conferidas nesta sessão. Nada aqui tem prazo técnico imposto, salvo a ordem das dependências. Custos não foram verificados.
+Substitui, como lista de trabalho, o [checklist do 2.1](../radar-2.1/ATIVACAO_AGEU.md), que segue válido para o passo a passo de cada painel. A tela `/configuracoes/provedores` (no 2.2) mostra a situação de cada provedor, os nomes das variáveis que faltam e, para Anthropic, OpenAI, Resend e Runway, um teste só de leitura. Segredos vão direto no painel (Vercel, Supabase ou `.env.local`), nunca no chat ou no Git. **Conectado e testado hoje:** só o Supabase de produção (2.1); nenhum fluxo homologado. Variáveis já cadastradas na Vercel não foram conferidas nesta sessão. Nada aqui tem prazo técnico imposto, salvo a ordem das dependências. Custos não foram verificados.
 
 | # | O que fazer (onde / variáveis) | Para quê | Teste | Autorização | Se ficar desligado | Depende |
 |---|---|---|---|---|---|---|

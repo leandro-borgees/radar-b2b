@@ -20,6 +20,11 @@
 | 3 | anúncios, atribuição, estúdio (§10, §11) | 497e504, b590ec2 | código e teste local; 0025 não aplicada |
 | 4 | aprendizado, simulador, concorrência, dedupe (§12, §13) | 25ada23 | código e teste local |
 | 5 | LGPD, expurgo, volume local (§14) | b9659c3 | código e teste local; UX e escala em staging pendentes |
+| 5 | e-mail no núcleo de conversas e proposta por e-mail (§08, §09) | 88fb15a | código e teste local |
+| 5 | cota de mídia, textos versionados, concorrência assistida, avaliação da IA, recortes (§07, §12, §13) | 8e43a25 | código e teste local |
+| 5 | métricas por canal (§08) | 0180ef1 | código e teste local |
+| 5 | acessibilidade e caminho origem–venda (§15) | 9afec09 | código; auditoria local com Supabase falso |
+| 5 | verificador de tela no CI e configuração guiada (§15) | commits após 9afec09 | código e teste local; CI nunca rodou no GitHub |
 | 6–7 | homologação (§16) e correções | — | não executada: depende de ambientes, chaves e autorizações |
 
 ## Subagentes
@@ -31,9 +36,10 @@ Desenvolvimento em no máximo duas frentes por vez. Não há registro, no reposi
 - Webchat, proposta automática, alertas e expurgo nascem desligados.
 - Pendência de decisão do dono: WhatsApp agendado à mão sai durante a pausa geral.
 
-## Verificação (b590ec2, local, Node 24.19)
-- typecheck, lint, build e 777 testes passam (1 pulado, 1 `todo`).
-- Volume local: `VOLUME=1 npx vitest run tests/volume.test.ts --disableConsoleIntercept` passa. Números em `HOMOLOGACAO.md` (H24).
+## Verificação (local, Node 24.19)
+- Antes das duas últimas entregas (9afec09): typecheck, lint, build e 797 testes passam (2 pulados, 1 `todo`).
+- Depois delas: typecheck, eslint e build passam; `npm test` tem 801 aprovados, 2 pulados, 1 `todo`; `npm run test:ui` aprova (505 aberturas de tela, 218 da auditoria sem violação, 20 conferências de fluxo), local com Supabase falso.
+- Volume local: `VOLUME=1 npx vitest run tests/volume.test.ts --disableConsoleIntercept`. Números em `HOMOLOGACAO.md` (H24), medidos em b590ec2.
 
 ## Checkpoint
 Entregáveis: `MATRIZ_FUNCIONAL.md`, `HOMOLOGACAO.md`, `INTEGRACOES.md`, `SEGURANCA.md`, `OPERACAO.md`, `ATIVACAO.md`, `BACKUP_RESTORE.md`, `APRENDIZADO.md`, `CONTINUACAO.md`.
