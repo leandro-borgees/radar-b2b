@@ -4,6 +4,7 @@ import { fetchAll } from "@/modules/reports/fetch";
 import { classOf, rescoreLines, type Line } from "@/modules/scoring/score";
 import { loadFacts } from "./data";
 import { MIN_SAMPLE, suggest, wilson } from "./stats";
+import { baseline, readText, writeText, type TextValue } from "./texts";
 
 /** Registra sugestões como 'proposed' (nunca aplica). `db` com permissão de escrita; filtrado pela operação. */
 export async function proposeChanges(db: SupabaseClient, ws: string, timezone: string, proposedBy: string) {
@@ -40,6 +41,14 @@ export async function decideChange(db: SupabaseClient, ws: string, id: string, d
   const target = (decision === "reverted" ? change.before : change.after) as Record<string, unknown>;
   const expected = (decision === "reverted" ? change.after : change.before) as Record<string, unknown>;
   let automatic = false;
+  const textKey = target?.text_key;
+  if (decision !== "rejected" && typeof textKey === "string") {
+    const now = await readText(db, ws, textKey);
+    if (!same(now, expected?.value)) throw new Error("O texto mudou desde o registro. Gere um novo rascunho.");
+    if (decision === "applied") await baseline(db, ws, textKey, now, "sistema");
+    await writeText(db, ws, textKey, target.value as TextValue);
+    automatic = true;
+  }
   if (decision !== "rejected" && column && target?.[column] !== undefined) {
     const current = await db.from("radar_settings").select(column).eq("workspace_id", ws).maybeSingle();
     if (current.error) throw new Error(current.error.message);
@@ -58,25 +67,32 @@ export async function decideChange(db: SupabaseClient, ws: string, id: string, d
 /**
  * Versões de regras e pesos. Não há tabela própria: cada linha de strategy_changes já aplicada é uma versão
  * (rascunho = proposta; vigente = igual à configuração atual; substituída = aplicada e trocada depois).
+ * Textos (ver ./texts) são agrupados pela chave do texto; `current` traz o valor em uso de cada chave.
  */
+const textKeyOf = (c: { after: unknown }) => {
+  const k = (c.after as { text_key?: unknown } | null)?.text_key;
+  return typeof k === "string" ? k : null;
+};
+const groupOf = (c: ChangeRow) => textKeyOf(c) ?? (COLUMN[c.area] ? c.area : null);
 export type ChangeRow = { id: string; area: string; before: unknown; after: unknown; status: string; created_at: string };
 export type Version = ChangeRow & { number: number; state: "rascunho" | "vigente" | "substituída" | "revertida" | "recusada" };
 
 export function versions(changes: ChangeRow[], current: Record<string, unknown>): Version[] {
   const counter = new Map<string, number>(), live = new Set<string>();
-  const sorted = [...changes].filter((c) => COLUMN[c.area]).sort((a, b) => Date.parse(a.created_at) - Date.parse(b.created_at));
+  const sorted = [...changes].filter(groupOf).sort((a, b) => Date.parse(a.created_at) - Date.parse(b.created_at));
   const numbered = sorted.map((c) => {
-    counter.set(c.area, (counter.get(c.area) ?? 0) + 1);
-    return { ...c, number: counter.get(c.area)! };
+    const g = groupOf(c)!;
+    counter.set(g, (counter.get(g) ?? 0) + 1);
+    return { ...c, number: counter.get(g)! };
   });
   // Do mais novo para o mais antigo: só uma versão por área pode ser a vigente.
   return numbered.reverse().map((c): Version => {
-    const column = COLUMN[c.area];
+    const g = groupOf(c)!, textKey = textKeyOf(c), column = textKey ? "value" : COLUMN[c.area];
     let state: Version["state"] = c.status === "proposed" ? "rascunho" : c.status === "rejected" ? "recusada"
       : c.status === "reverted" ? "revertida" : "substituída";
-    if (c.status === "applied" && !live.has(c.area) && same((c.after as Record<string, unknown>)?.[column], current[column])) {
+    if (c.status === "applied" && !live.has(g) && same((c.after as Record<string, unknown>)?.[column], current[textKey ?? column])) {
       state = "vigente";
-      live.add(c.area);
+      live.add(g);
     }
     return { ...c, state };
   });
@@ -87,6 +103,15 @@ export async function restoreVersion(db: SupabaseClient, ws: string, id: string,
   const found = await db.from("strategy_changes").select("area,after,status,created_at").eq("workspace_id", ws).eq("id", id).maybeSingle();
   const old = found.data;
   if (!old || !["applied", "reverted"].includes(old.status as string)) throw new Error(found.error?.message ?? "Só versões que já vigoraram podem ser restauradas.");
+  const textKey = textKeyOf(old);
+  if (textKey) {
+    const value = (old.after as { value: unknown }).value, inUse = await readText(db, ws, textKey);
+    if (same(inUse, value)) throw new Error("Essa versão já é a que está em uso.");
+    return applyNew(db, ws, userId, {
+      area: old.area, before: { text_key: textKey, value: inUse }, after: { text_key: textKey, value },
+      reason: `Restaurar a versão registrada em ${new Date(old.created_at as string).toISOString().slice(0, 10)}`, proposed_by: by,
+    });
+  }
   const column = COLUMN[old.area as string];
   const target = (old.after as Record<string, unknown> | null)?.[column ?? ""];
   if (!column || target === undefined) throw new Error("Esta mudança não altera configuração.");
@@ -94,10 +119,14 @@ export async function restoreVersion(db: SupabaseClient, ws: string, id: string,
   const now = (current.data as Record<string, unknown> | null)?.[column];
   if (current.error || !current.data) throw new Error(current.error?.message ?? "Estratégia não configurada.");
   if (same(now, target)) throw new Error("Essa versão já é a configuração atual.");
-  const created = await db.from("strategy_changes").insert({
-    workspace_id: ws, area: old.area, before: { [column]: now }, after: { [column]: target },
+  return applyNew(db, ws, userId, {
+    area: old.area, before: { [column]: now }, after: { [column]: target },
     reason: `Restaurar a versão registrada em ${new Date(old.created_at as string).toISOString().slice(0, 10)}`, proposed_by: by,
-  }).select("id").single();
+  });
+}
+
+async function applyNew(db: SupabaseClient, ws: string, userId: string, row: Record<string, unknown>) {
+  const created = await db.from("strategy_changes").insert({ workspace_id: ws, ...row }).select("id").single();
   if (created.error) throw new Error(created.error.message);
   await decideChange(db, ws, created.data.id as string, "applied", userId);
   return created.data.id as string;

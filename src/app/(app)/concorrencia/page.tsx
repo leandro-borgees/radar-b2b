@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { Badge, buttonCls, Card, Empty, Field, Flash, ghostCls, inputCls, PageHeader, Pagination } from "@/components/ui";
 import { requireContext } from "@/lib/auth";
 import { brl, date, today } from "@/lib/format";
@@ -53,7 +54,9 @@ export default async function Page({ searchParams }: { searchParams: Promise<Par
 
   return (
     <>
-      <PageHeader title="Concorrência" hint="Só informação pública, com fonte e data" />
+      <PageHeader title="Concorrência" hint="Só informação pública, com fonte e data">
+        {writer && <Link className={ghostCls} href="/concorrencia/coleta">Coleta assistida e resumo</Link>}
+      </PageHeader>
       <Flash params={params} />
       {advice.length > 0 && (
         <div className="mb-4">

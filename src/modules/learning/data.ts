@@ -2,17 +2,26 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { fetchAll } from "@/modules/reports/fetch";
 import { channelOf, localDay } from "@/modules/reports/metrics";
+import { CRITERIA } from "@/modules/scoring/score";
 import type { Fact } from "./stats";
 
 type Row = Record<string, unknown>;
 const all = (db: SupabaseClient, ws: string, table: string, cols: string) =>
   fetchAll<Row>((a, b) => db.from(table).select(cols).eq("workspace_id", ws).order("id").range(a, b));
 
+/** Dias entre a entrada e a data pedida (entrega ou evento), em faixas. */
+export function leadTimeBand(createdOn: string, target: string | null) {
+  if (!target) return null;
+  const days = Math.round((Date.parse(target.slice(0, 10)) - Date.parse(createdOn)) / 86_400_000);
+  if (days < 0) return "data já passada";
+  return days <= 14 ? "até 14 dias" : days <= 30 ? "15 a 30 dias" : days <= 60 ? "31 a 60 dias" : days <= 90 ? "61 a 90 dias" : "mais de 90 dias";
+}
+
 export async function loadFacts(db: SupabaseClient, ws: string, o: { from: string; to: string; timezone: string }) {
   const day = (v: unknown) => (v ? localDay(String(v), o.timezone) : null);
   const by = (v: unknown) => { const d = day(v); return d !== null && d <= o.to; };
   const opps = (await all(db, ws, "opportunities",
-    "id,company_id,created_at,qualified_at,won_at,loss_reason,attributed_origin,signal,score_class,scored_at,owner_id"))
+    "id,company_id,created_at,qualified_at,won_at,loss_reason,attributed_origin,signal,score_class,score_detail,scored_at,owner_id,event_id,stage_id,desired_delivery"))
     .filter((x) => { const d = day(x.created_at)!; return d >= o.from && d <= o.to; });
   if (!opps.length) return [] as Fact[];
   const companies = new Map((await all(db, ws, "companies", "id,segment,zone,state")).map((c) => [c.id, c]));
@@ -22,6 +31,15 @@ export async function loadFacts(db: SupabaseClient, ws: string, o: { from: strin
   const aiRuns = new Set((await all(db, ws, "agent_runs", "id,task_id,source")).filter((r) => r.source === "ai").map((r) => r.task_id));
   // A data da perda vem do histórico de etapas.
   const stages = (await all(db, ws, "activities", "id,opportunity_id,kind,occurred_at")).filter((a) => a.kind === "stage");
+
+  const events = new Map((await all(db, ws, "events", "id,source_id,starts_on")).map((e) => [e.id, e]));
+  const sources = new Map((await all(db, ws, "event_sources", "id,name")).map((s) => [s.id, String(s.name)]));
+  const stageNames = new Map((await all(db, ws, "funnel_stages", "id,name")).map((s) => [s.id, String(s.name)]));
+  const experiments = new Map((await all(db, ws, "experiments", "id,name,version")).map((e) => [e.id, `${e.name} v${e.version}`]));
+  const assigned = new Map<unknown, string>();
+  for (const a of await all(db, ws, "experiment_assignments", "id,experiment_id,opportunity_id,variant,assigned_at")) {
+    if (by(a.assigned_at) && experiments.has(a.experiment_id)) assigned.set(a.opportunity_id, `${experiments.get(a.experiment_id)}: ${a.variant}`);
+  }
 
   const versionsByOpp = new Map<string, Row[]>();
   const oppOfQuote = new Map(quotes.map((q) => [q.id, String(q.opportunity_id)]));
@@ -51,6 +69,10 @@ export async function loadFacts(db: SupabaseClient, ws: string, o: { from: strin
     const scoreValid = by(x.scored_at) && (!outcomeAt || Date.parse(String(x.scored_at)) <= Date.parse(outcomeAt));
     const agents = [...new Set((taskByOpp.get(id) ?? []).map((t) => String(t.agent)))].sort();
     const origin = channelOf(x as never);
+    const link = (x.attributed_origin ?? {}) as { utm_source?: string; utm_campaign?: string; campaign_id?: string };
+    const event = events.get(x.event_id);
+    const lines = (x.score_detail as { lines?: { key: string; weight: number }[] } | null)?.lines ?? [];
+    const used = CRITERIA.map((k) => lines.find((l) => l.key === k)?.weight);
     return {
       id, createdOn: day(x.created_at)!, qualified: by(x.qualified_at), proposal: published.length > 0, won, lost,
       valueCents: won && approved?.status === "approved" ? Number(approved.total_cents) : null,
@@ -60,6 +82,13 @@ export async function loadFacts(db: SupabaseClient, ws: string, o: { from: strin
       scoreClass: scoreValid ? (x.score_class as string) || null : null, product: top?.description || null,
       region: (company?.zone as string) || (company?.state as string) || null, owner: (x.owner_id as string) || null,
       agent: agents.length ? agents.join(" + ") : null,
+      source: sources.get(event?.source_id) || link.utm_source || null,
+      campaign: link.utm_campaign || link.campaign_id || null,
+      leadTime: leadTimeBand(day(x.created_at)!, (x.desired_delivery ?? event?.starts_on ?? null) as string | null),
+      stage: stageNames.get(x.stage_id) ?? null,
+      // Ordem: intenção/ICP/prazo/potencial/contato/região.
+      strategy: scoreValid && used.every((w) => w !== undefined) ? `pesos ${used.join("/")}` : null,
+      experiment: assigned.get(id) ?? null,
     };
   });
 }

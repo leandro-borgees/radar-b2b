@@ -11,7 +11,8 @@ export function wilson(k: number, n: number, z = 1.96): [number, number] | null 
 }
 
 export const DIMENSIONS = {
-  cohort: "Coorte (mês de entrada)", origin: "Origem atribuída", segment: "Segmento", signal: "Sinal",
+  cohort: "Coorte (mês de entrada)", origin: "Canal / origem atribuída", source: "Fonte do evento ou link", campaign: "Campanha",
+  leadTime: "Antecedência até a data", stage: "Etapa do funil (hoje)", strategy: "Estratégia (pesos do score usados)", experiment: "Experimento e variante", segment: "Segmento", signal: "Sinal",
   scoreClass: "Classe de score", product: "Produto (maior item cotado)", region: "Região", owner: "Responsável",
   agent: "Agente de IA registrado",
 } as const;

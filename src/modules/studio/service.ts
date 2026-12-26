@@ -1,6 +1,7 @@
 /** Briefings e materiais no banco. A IA entra por `write`, para o mesmo código servir tela, agente e teste. */
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { z } from "zod";
+import { promptGuidance } from "@/modules/learning/texts";
 import { COPY_SYSTEM, copyInput, dbKind, template, verify, type Brief, type Facts, type Finding, type Format, type TextKind } from "./rules";
 
 export const copySchema = z.object({ body: z.string().min(1).max(6000) });
@@ -62,7 +63,8 @@ export async function draftText(db: SupabaseClient, ws: string, briefId: string,
   if (!brief) throw new Error("Briefing não encontrado.");
   const facts = await loadFacts(db, ws, brief.product_id);
   const input = copyInput(kind, brief, facts);
-  let ai = opts.write ? await opts.write(COPY_SYSTEM, input).catch(() => ({ error: "Falha na IA" })) : { error: "IA não configurada" };
+  const system = COPY_SYSTEM + await promptGuidance(db, ws, "copy");
+  let ai = opts.write ? await opts.write(system, input).catch(() => ({ error: "Falha na IA" })) : { error: "IA não configurada" };
   let notice: string | null = "error" in ai ? ai.error : null;
   let rejected: Finding[] = [];
   if (!("error" in ai)) {
@@ -79,7 +81,7 @@ export async function draftText(db: SupabaseClient, ws: string, briefId: string,
     briefId, kind: dbKind(kind), format: opts.format, body,
     ...("error" in ai
       ? { source: "rules" as const, prompt: null }
-      : { source: "ai" as const, prompt: `${COPY_SYSTEM}\n${input}`, provider: opts.provider, model: ai.model, costMicros: ai.costMicros }),
+      : { source: "ai" as const, prompt: `${system}\n${input}`, provider: opts.provider, model: ai.model, costMicros: ai.costMicros }),
     refs: { productId: brief.product_id, partner: kind === "partner" || undefined, flags, ...(rejected.length ? { rejected } : {}) },
   });
   return { id, source: "error" in ai ? "rules" as const : "ai" as const, notice, flags };

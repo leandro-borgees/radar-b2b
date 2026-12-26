@@ -4,6 +4,7 @@ import { requireContext } from "@/lib/auth";
 import { done, fail } from "@/lib/flash";
 import { COMMERCIAL } from "@/lib/roles";
 import { parseSteps } from "@/modules/cadence/rules";
+import { readText, recordApplied } from "@/modules/learning/texts";
 import { advanceDue, discardDraft, ensureDefaultCadences, enroll, markDone, resume, scheduleReevaluation, stopEnrollments, type Outcome } from "@/modules/cadence/service";
 import { adminClient } from "@/lib/supabase/admin";
 import { sendDraft } from "@/modules/cadence/send";
@@ -32,7 +33,7 @@ export async function createDefaults() {
 }
 
 export async function saveCadence(form: FormData) {
-  const { supabase, workspace } = await requireContext(MANAGERS);
+  const { supabase, workspace, user } = await requireContext(MANAGERS);
   const cadence = id(form);
   const count = Math.min(10, Number(form.get("count")) || 0);
   const steps = parseSteps(Array.from({ length: count }, (_, i) => ({
@@ -40,9 +41,13 @@ export async function saveCadence(form: FormData) {
     title: String(form.get(`title_${i}`) ?? "").trim().slice(0, 120), template: String(form.get(`template_${i}`) ?? "").trim().slice(0, 1000),
   })));
   if (!steps.length || steps.length !== count || steps.some((s) => s.day > 365)) fail("/cadencias", "Cada passo precisa de dia (0 a 365), canal e título.");
+  const before = await readText(supabase, workspace.id, `cadence:${cadence}`).catch(() => null);
   const { data, error } = await supabase.from("cadences").update({ steps, active: form.get("active") === "on" })
     .eq("workspace_id", workspace.id).eq("id", cadence).select("id");
   if (error || !data?.length) fail("/cadencias", "Não foi possível salvar.");
+  // A trilha é gravada pelo servidor (a política de escrita é só do proprietário); falhar aqui não desfaz o salvamento.
+  if (before) await recordApplied(adminClient(), workspace.id, `cadence:${cadence}`, before, steps, user.email ?? "gestão", user.id)
+    .catch((e) => console.error(e));
   done("/cadencias", "Cadência salva.");
 }
 

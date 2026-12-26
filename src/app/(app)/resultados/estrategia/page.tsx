@@ -3,6 +3,7 @@ import { Badge, buttonCls, Card, Empty, Field, Flash, ghostCls, inputCls, PageHe
 import { requireContext } from "@/lib/auth";
 import { date } from "@/lib/format";
 import { PAGE_SIZE, pageNumber } from "@/modules/crm/util";
+import { CRITERION_LABEL, type Criterion } from "@/modules/scoring/score";
 import { simulateWeights, versions, type ChangeRow } from "@/modules/learning/suggestions";
 import { decide, generateSuggestions, proposeWeights, restore } from "../actions";
 import { pct } from "../view";
@@ -10,6 +11,16 @@ import { pct } from "../view";
 const AREA: Record<string, string> = { icp: "Perfil de cliente", score_weights: "Pesos do score", sources: "Fontes e origens", cadence: "Cadência", other: "Outro" };
 const STATUS: Record<string, string> = { proposed: "Proposta", applied: "Aplicada", rejected: "Recusada", reverted: "Revertida" };
 type Change = { id: string; area: string; before: unknown; after: unknown; reason: string; proposed_by: string; status: string; created_at: string };
+
+const criterion = (k: string) => CRITERION_LABEL[k as Criterion] ?? k;
+/** Antes/depois legível: pesos com os nomes dos critérios, textos versionados pela própria tela deles. */
+function describe(value: unknown) {
+  const v = (value ?? {}) as { score_weights?: Record<string, number>; segments?: string[]; text_key?: string };
+  if (v.text_key) return v.text_key.startsWith("cadence:") ? "passos da cadência (ver Textos)" : "orientação de prompt (ver Textos)";
+  if (v.score_weights) return Object.entries(v.score_weights).map(([k, n]) => `${criterion(k)} ${n}`).join(", ");
+  if (v.segments) return `segmentos: ${v.segments.join(", ") || "nenhum"}`;
+  return JSON.stringify(value);
+}
 
 function Preview({ data }: { data: Awaited<ReturnType<typeof simulateWeights>> }) {
   const rate = (r: (typeof data.classes)[number]["currentRate"]) => (r.insufficient || !r.interval
@@ -57,6 +68,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ p
       <PageHeader title="Mudanças de estratégia" hint="Nada muda sozinho: só o proprietário aplica ou reverte.">
         <div className="flex flex-wrap gap-2">
           <Link className={ghostCls} href="/resultados">Voltar</Link>
+          <Link className={ghostCls} href="/resultados/estrategia/textos">Textos e cadências</Link>
           <form action={generateSuggestions}><button className={buttonCls}>Gerar sugestões</button></form>
         </div>
       </PageHeader>
@@ -67,7 +79,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ p
           <Card key={c.id} title={AREA[c.area] ?? c.area}>
             <p className="text-sm"><Badge>{STATUS[c.status]}</Badge> {date(c.created_at)}, por {c.proposed_by}</p>
             <p className="mt-1 text-sm">{c.reason}</p>
-            <p className="mt-1 break-words text-xs text-stone-600">Antes: {JSON.stringify(c.before)}. Depois: {JSON.stringify(c.after)}.</p>
+            <p className="mt-1 break-words text-xs text-stone-600">Antes: {describe(c.before)}. Depois: {describe(c.after)}.</p>
             {previews.has(c.id) && <Preview data={previews.get(c.id)!} />}
             {!["icp", "score_weights"].includes(c.area) && <p className="text-xs text-stone-600">Aplicar apenas registra a decisão; o ajuste é manual.</p>}
             {owner && (
@@ -87,7 +99,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ p
               {history.slice(0, 20).map((v) => (
                 <li key={v.id} className="flex flex-wrap items-center gap-2">
                   <span>{AREA[v.area]} v{v.number}</span><Badge>{v.state}</Badge><span>{date(v.created_at)}</span>
-                  <span className="break-all text-xs text-stone-600">{JSON.stringify(v.after)}</span>
+                  <span className="break-words text-xs text-stone-600">{describe(v.after)}</span>
                   {owner && (v.state === "substituída" || v.state === "revertida") && (
                     <form action={restore}><input type="hidden" name="id" value={v.id} /><button className={ghostCls}>Restaurar</button></form>
                   )}
@@ -102,7 +114,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ p
           <Card title="Propor novos pesos do score">
             <form action={proposeWeights} className="flex flex-wrap items-end gap-2">
               {Object.entries(settings.data.score_weights as Record<string, number>).map(([k, v]) => (
-                <Field key={k} label={k}><input type="number" name={`w_${k}`} min={0} max={100} defaultValue={v} className={inputCls} /></Field>
+                <Field key={k} label={criterion(k)}><input type="number" name={`w_${k}`} min={0} max={100} defaultValue={v} className={inputCls} /></Field>
               ))}
               <Field label="Motivo"><input name="reason" required className={inputCls} /></Field>
               <button className={ghostCls}>Registrar proposta</button>

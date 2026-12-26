@@ -9,7 +9,8 @@ import { pgClient } from "./pg-client";
 
 const fact = (i: number, over: Partial<Fact>): Fact => ({ id: String(i), createdOn: "2026-01-01", qualified: false, proposal: false,
   won: false, lost: false, valueCents: null, aiAssisted: false, cohort: "2026-01", origin: null, segment: null, signal: null,
-  scoreClass: null, product: null, region: null, owner: null, agent: null, ...over });
+  scoreClass: null, product: null, region: null, owner: null, agent: null,
+  source: null, campaign: null, leadTime: null, stage: null, strategy: null, experiment: null, ...over });
 
 describe("estatística", () => {
   it("intervalo, amostra insuficiente e dados ausentes", () => {

@@ -8,6 +8,7 @@ import { z } from "zod";
 import { enqueue, type Job } from "@/lib/jobs";
 import { consumeApproval, requestApproval, type ApprovalInput } from "@/modules/agents/approvals";
 import { checkUrl } from "@/modules/radar/net";
+import { reserveMedia } from "./media-quota";
 import { describeFindings, verify, type Facts } from "./rules";
 import { loadBrief, loadFacts } from "./service";
 
@@ -35,10 +36,11 @@ export function videoConfig(env: Env) {
     env.VIDEO_PROVIDER !== "runway" && "VIDEO_PROVIDER=runway", !env.RUNWAYML_API_SECRET && "RUNWAYML_API_SECRET",
     env.ALLOW_LIVE_MEDIA !== "true" && "ALLOW_LIVE_MEDIA=true",
   ].filter((m): m is string => Boolean(m));
-  const raw = Number(env.STUDIO_VIDEO_DAILY_LIMIT ?? 2);
+  const raw = Number(env.STUDIO_VIDEO_DAILY_LIMIT ?? 2), month = Number(env.STUDIO_VIDEO_MONTHLY_LIMIT ?? 20);
   return {
     ready: !missing.length, missing, apiKey: env.RUNWAYML_API_SECRET ?? "",
     dailyLimit: Number.isInteger(raw) && raw >= 0 ? raw : 2,
+    monthlyLimit: Number.isInteger(month) && month >= 0 ? month : 20,
   };
 }
 export const estimatedUsd = (duration: number) => (duration * CREDITS_PER_SECOND * MICROS_PER_CREDIT) / 1e6;
@@ -259,10 +261,12 @@ export async function runVideoJob(db: SupabaseClient, job: Job, deps: VideoDeps)
   if (storage) return giveUp(storage);
   const brief = await loadBrief(db, ws, c.briefId);
   if (!brief) return giveUp("Briefing removido.");
-  const limit = await db.rpc("hit_rate_limit", { p_bucket: `studio.video:${ws}`, p_max: cfg.dailyLimit, p_window_seconds: 86400 });
-  if (limit.error) throw new Error(limit.error.message);
-  if (limit.data !== true) return giveUp("Limite diário de vídeos atingido. Tente amanhã.");
-  if (!await consumeApproval(db, ws, approvalId, videoApproval(c))) return giveUp("Sem aprovação válida (pendente, recusada ou vencida).");
+  const slot = await reserveMedia(db, ws, "video", { daily: cfg.dailyLimit, monthly: cfg.monthlyLimit }, now);
+  if ("error" in slot) return giveUp(slot.error);
+  if (!await consumeApproval(db, ws, approvalId, videoApproval(c))) {
+    await slot.release();
+    return giveUp("Sem aprovação válida (pendente, recusada ou vencida).");
+  }
 
   const video: VideoState = { state: "submitting", estimatedCredits: c.duration * CREDITS_PER_SECOND };
   const refs = { productId: brief.product_id, approvalId, duration: c.duration, referenceUrl: c.referenceUrl, video };
@@ -271,6 +275,7 @@ export async function runVideoJob(db: SupabaseClient, job: Job, deps: VideoDeps)
     prompt: c.prompt, provider: "runway", model: c.model, cost_micros: null, refs,
     license_note: "Vídeo gerado por IA (não é filmagem do produto). Sujeito aos termos do provedor; revisar direitos antes de publicar.",
   }).select("id,brief_id,created_at,refs").single();
+  if (inserted.error) await slot.release();
   if (inserted.error) return giveUp(`Nada foi enviado ao provedor: ${inserted.error.message}. Peça nova aprovação.`);
   const asset = inserted.data as Row;
 
@@ -279,6 +284,7 @@ export async function runVideoJob(db: SupabaseClient, job: Job, deps: VideoDeps)
     taskId = await deps.create(cfg.apiKey, c);
   } catch (e) {
     const refused = e instanceof VideoRefused;
+    if (refused) await slot.release();
     const message = `${(e as Error).message}. ${refused ? "Nada foi gerado." : "Confira o uso no provedor."} O pedido não é repetido automaticamente.`;
     await save(asset, { ...video, state: refused ? "failed" : "unknown", message });
     return giveUp(message);

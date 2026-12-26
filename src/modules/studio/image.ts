@@ -8,6 +8,7 @@ import { z } from "zod";
 import type { Job } from "@/lib/jobs";
 import { consumeApproval, requestApproval, type ApprovalInput } from "@/modules/agents/approvals";
 import { EXT, MB, sniff, storagePath } from "@/modules/sales/files";
+import { reserveMedia } from "./media-quota";
 import { FORMATS, verify, describeFindings, type Facts, type Format } from "./rules";
 import { loadBrief, loadFacts } from "./service";
 
@@ -22,10 +23,11 @@ export function imageConfig(env: Env) {
     !env.OPENAI_API_KEY && "OPENAI_API_KEY", !env.OPENAI_IMAGE_MODEL && "OPENAI_IMAGE_MODEL",
     env.ALLOW_LIVE_MEDIA !== "true" && "ALLOW_LIVE_MEDIA=true",
   ].filter((m): m is string => Boolean(m));
-  const raw = Number(env.STUDIO_IMAGE_DAILY_LIMIT ?? 5);
+  const raw = Number(env.STUDIO_IMAGE_DAILY_LIMIT ?? 5), month = Number(env.STUDIO_IMAGE_MONTHLY_LIMIT ?? 60);
   return {
     ready: !missing.length, missing, apiKey: env.OPENAI_API_KEY ?? "", model: env.OPENAI_IMAGE_MODEL ?? "",
     dailyLimit: Number.isInteger(raw) && raw >= 0 ? raw : 5,
+    monthlyLimit: Number.isInteger(month) && month >= 0 ? month : 60,
   };
 }
 
@@ -72,6 +74,8 @@ export async function requestImage(db: SupabaseClient, ws: string, briefId: stri
   return { id };
 }
 
+/** Recusa definitiva do provedor: nada foi gerado nem cobrado. */
+export class ImageRefused extends Error {}
 export type Generated = { bytes: Uint8Array; usage: unknown };
 export async function generateImage(apiKey: string, c: ImageContent, fetcher: typeof fetch = fetch): Promise<Generated> {
   const res = await fetcher("https://api.openai.com/v1/images/generations", {
@@ -80,7 +84,11 @@ export async function generateImage(apiKey: string, c: ImageContent, fetcher: ty
     body: JSON.stringify({ model: c.model, prompt: c.prompt, size: c.size, n: 1, output_format: "png" }),
     signal: AbortSignal.timeout(180_000),
   });
-  if (!res.ok) throw new Error(`Provedor de imagem respondeu HTTP ${res.status}`);
+  if (!res.ok) {
+    const message = `Provedor de imagem respondeu HTTP ${res.status}`;
+    if (res.status >= 400 && res.status < 500 && res.status !== 408) throw new ImageRefused(message);
+    throw new Error(message);
+  }
   const body = await res.json() as { data?: { b64_json?: string }[]; usage?: unknown };
   const b64 = body.data?.[0]?.b64_json;
   if (!b64) throw new Error("Provedor não devolveu imagem");
@@ -117,14 +125,19 @@ export async function runImageJob(db: SupabaseClient, job: Job, deps: ImageDeps)
   const cfg = imageConfig(deps.env);
   if (!cfg.ready) return giveUp(`Configuração pendente: ${cfg.missing.join(", ")}.`);
   if (cfg.dailyLimit === 0) return giveUp("Geração de imagens desligada (limite diário zero).");
-  const limit = await db.rpc("hit_rate_limit", { p_bucket: `studio.image:${ws}`, p_max: cfg.dailyLimit, p_window_seconds: 86400 });
-  if (limit.error) throw new Error(limit.error.message);
-  if (limit.data !== true) return giveUp("Limite diário de imagens atingido. Tente amanhã.");
-  if (!await consumeApproval(db, ws, approvalId, approvalInput(c))) return giveUp("Sem aprovação válida (pendente, recusada ou vencida).");
+  const slot = await reserveMedia(db, ws, "image", { daily: cfg.dailyLimit, monthly: cfg.monthlyLimit });
+  if ("error" in slot) return giveUp(slot.error);
+  if (!await consumeApproval(db, ws, approvalId, approvalInput(c))) {
+    await slot.release();
+    return giveUp("Sem aprovação válida (pendente, recusada ou vencida).");
+  }
 
   try {
     const brief = await loadBrief(db, ws, c.briefId);
-    if (!brief) return await giveUp("Briefing removido.");
+    if (!brief) {
+      await slot.release();
+      return await giveUp("Briefing removido.");
+    }
     const image = await deps.generate(cfg.apiKey, c);
     const mime = sniff(image.bytes);
     if (mime !== "image/png") return await giveUp("O provedor devolveu um arquivo que não é PNG.");
@@ -142,6 +155,7 @@ export async function runImageJob(db: SupabaseClient, job: Job, deps: ImageDeps)
     });
     if (error) return await giveUp(`Imagem armazenada em ${path}, mas não registrada: ${error.message}`);
   } catch (e) {
+    if (e instanceof ImageRefused) await slot.release();
     await giveUp(`${(e as Error).message}. A chamada não é repetida automaticamente.`);
   }
 }
