@@ -9,7 +9,8 @@ import { METHODS, parseEntries, summarize, TIME_ACTION, VOID_ACTION, type Run } 
 import { logTime, voidTime } from "./actions";
 
 const SIZE = 30;
-const isDay = (v?: string) => !!v && /^\d{4}-\d{2}-\d{2}$/.test(v) && !Number.isNaN(Date.parse(v));
+// Só dias que existem e neste século: anos como 0000 ou 9999 vindos da URL derrubavam a consulta.
+const isDay = (v?: string) => /^20\d{2}-\d{2}-\d{2}$/.test(v ?? "") && new Date(`${v}T00:00Z`).toJSON()?.slice(0, 10) === v;
 type Log = { id: number; action: string; entity_id: string | null; detail: unknown };
 
 export default async function Page({ searchParams }: { searchParams: Promise<Record<string, string | undefined>> }) {
