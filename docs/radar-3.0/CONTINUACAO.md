@@ -42,9 +42,8 @@ abaixo do piso, e rascunhos aprovados por ele precisam de nova aprovação.
 - Logs agregados e concorrência do worker (Q22-03).
 - Revisão cruzada parcial em: executor de Ads, etapas de processos, retenção, conectores e reuniões.
 
-## Branch `radar-3.1` (26/12/2026, não publicada)
-Cinco lacunas do prompt: piso de margem pelo id do produto (**migration 0041, não aplicada**; até lá o banco
-compara por nome); proposta pública com PDF (só texto), logo, fotos e "tirar dúvida"; pausa das campanhas no ar
+## Branch `radar-3.1` (26/12/2026, **publicada**: 0041 aplicada e conferida, `main` 482bcca, CI e Vercel verdes)
+Cinco lacunas do prompt: piso de margem pelo id do produto (migration 0041); proposta pública com PDF (só texto), logo, fotos e "tirar dúvida"; pausa das campanhas no ar
 durante a parada de anúncios; aprovações em português com motivo na reprovação; memória da empresa visível no
 atendimento, na cotação e no briefing. Testes: 1251 ok, 2 pulados, 1 pendente; lint, typecheck e verificador de
 tela (Supabase falso) ok. Nada testado com provedor real.
