@@ -26,12 +26,20 @@ export async function saveTerms(form: FormData) {
 }
 
 export async function searchNow() {
+  return requestSearch("tenders.scan", "Buscar editais no PNCP");
+}
+
+export async function searchFollowups() {
+  return requestSearch("tenders.followup", "Buscar PCA, atas e contratos no PNCP");
+}
+
+async function requestSearch(kind: string, title: string) {
   // Pedido direto libera o agente mesmo desligado: só a gestão.
   const { workspace, user } = await requireContext(["owner", "commercial_manager"]);
   try {
     await createTask(adminClient(), workspace.id, {
-      agent: "tenders", kind: "tenders.scan", title: "Buscar editais no PNCP", createdBy: user.id,
-      dedupeKey: `tenders:manual:${today(workspace.timezone)}:${Math.floor(Date.now() / 300_000)}`,
+      agent: "tenders", kind, title, createdBy: user.id,
+      dedupeKey: `${kind}:manual:${today(workspace.timezone)}:${Math.floor(Date.now() / 300_000)}`,
     });
   } catch {
     fail(LIST, "Não foi possível iniciar a busca.");

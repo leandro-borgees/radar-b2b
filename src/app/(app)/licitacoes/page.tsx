@@ -4,21 +4,22 @@ import { requireContext } from "@/lib/auth";
 import { brl, date } from "@/lib/format";
 import { COMMERCIAL } from "@/lib/roles";
 import { likeTerm, PAGE_SIZE, pageOf } from "@/modules/sales/db";
-import { changesOf, CLOSING_MARK, daysLeft, ELIGIBILITY, STATUSES } from "@/modules/tenders/rules";
+import { changesOf, CLOSING_MARK, daysLeft, ELIGIBILITY, KINDS, STATUSES } from "@/modules/tenders/rules";
 import { ALERT_DAYS, loadTerms } from "@/modules/tenders/service";
-import { saveTerms, searchNow } from "./actions";
+import { saveTerms, searchFollowups, searchNow } from "./actions";
 
-type Params = { q?: string; situacao?: string; p?: string; ok?: string; erro?: string };
+type Params = { q?: string; situacao?: string; tipo?: string; p?: string; ok?: string; erro?: string };
 
 export default async function Licitacoes({ searchParams }: { searchParams: Promise<Params> }) {
   const { supabase, workspace, role } = await requireContext(COMMERCIAL);
   const sp = await searchParams;
   const page = pageOf(sp.p);
   const manager = role === "owner" || role === "commercial_manager";
-  let query = supabase.from("public_tenders").select("id,agency,object,city,closes_at,estimated_cents,status,eligibility,changes")
+  let query = supabase.from("public_tenders").select("id,kind,agency,object,city,closes_at,estimated_cents,status,eligibility,changes")
     .eq("workspace_id", workspace.id).order("closes_at", { ascending: true, nullsFirst: false }).order("id");
   if (sp.situacao && sp.situacao in STATUSES) query = query.eq("status", sp.situacao);
   else query = query.neq("status", "discarded");
+  if (sp.tipo && sp.tipo in KINDS) query = query.eq("kind", sp.tipo);
   if (sp.q) query = query.or(`object.ilike.${likeTerm(sp.q)},agency.ilike.${likeTerm(sp.q)},city.ilike.${likeTerm(sp.q)}`);
   const [{ data, error }, terms] = await Promise.all([
     query.range((page - 1) * PAGE_SIZE, page * PAGE_SIZE),
@@ -30,8 +31,9 @@ export default async function Licitacoes({ searchParams }: { searchParams: Promi
 
   return (
     <>
-      <PageHeader title="Compras públicas" hint="Fonte: PNCP, propostas abertas em São Paulo. O Radar não envia proposta, lance nem inscrição.">
-        {manager && <form action={searchNow}><button className={buttonCls}>Buscar no PNCP agora</button></form>}
+      <PageHeader title="Compras públicas" hint="Fonte: PNCP. Editais, atas e contratos de São Paulo e PCA dos órgãos acompanhados. O Radar não envia proposta, lance nem inscrição.">
+        {manager && <form action={searchNow}><button className={buttonCls}>Buscar editais agora</button></form>}
+        {manager && <form action={searchFollowups}><button className={ghostCls}>Buscar PCA, atas e contratos</button></form>}
       </PageHeader>
       <Flash params={sp} />
       {manager && (
@@ -52,15 +54,19 @@ export default async function Licitacoes({ searchParams }: { searchParams: Promi
         <select className={`${inputCls} max-w-48`} name="situacao" defaultValue={sp.situacao ?? ""} aria-label="Situação">
           <option value="">Todas menos descartadas</option>{Object.entries(STATUSES).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
         </select>
+        <select className={`${inputCls} max-w-56`} name="tipo" defaultValue={sp.tipo ?? ""} aria-label="Tipo">
+          <option value="">Todos os tipos</option>{Object.entries(KINDS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+        </select>
         <button className={ghostCls}>Filtrar</button>
       </form>
-      {!list.length ? <Empty>Nenhum edital registrado.</Empty> : (
+      {!list.length ? <Empty>Nenhum registro encontrado.</Empty> : (
         <Table head={["Órgão e objeto", "Encerra", "Estimativa", "Situação"]}>
           {list.map((t) => {
             const left = daysLeft(t.closes_at);
             return (
               <tr key={t.id}>
                 <td><Link className="font-medium underline" href={`/licitacoes/${t.id}`}>{t.agency}</Link>
+{" "}<Badge>{KINDS[t.kind as keyof typeof KINDS]}</Badge>
                   <span className="block max-w-xl text-stone-600">{t.object.slice(0, 180)}{t.object.length > 180 ? "…" : ""}</span>
                   <span className="text-xs text-stone-500">{t.city ?? "cidade não informada"}</span></td>
                 <td>{t.closes_at ? date(t.closes_at, workspace.timezone) : "não informado"}{" "}
@@ -76,7 +82,7 @@ export default async function Licitacoes({ searchParams }: { searchParams: Promi
         </Table>
       )}
       <Pagination page={page} hasNext={(data?.length ?? 0) > PAGE_SIZE}
-        base={`/licitacoes?q=${encodeURIComponent(sp.q ?? "")}&situacao=${encodeURIComponent(sp.situacao ?? "")}`} />
+        base={`/licitacoes?q=${encodeURIComponent(sp.q ?? "")}&situacao=${encodeURIComponent(sp.situacao ?? "")}&tipo=${encodeURIComponent(sp.tipo ?? "")}`} />
     </>
   );
 }

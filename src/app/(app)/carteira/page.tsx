@@ -30,7 +30,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<Que
   if (error) throw new Error(error.message);
   const rows = (data as Action[]).slice(0, PAGE_SIZE);
 
-  const { purchases } = await loadPurchases(supabase, workspace.id, workspace.timezone);
+  const { purchases, merged, doubts } = await loadPurchases(supabase, workspace.id, workspace.timezone);
   const portfolio = rfm(purchases, day);
   const year = `${Number(day.slice(0, 4)) - 1}${day.slice(4)}`;
   const recurring = recurringRevenue(purchases, year, day);
@@ -40,7 +40,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<Que
   const actionRevenue = recorded.reduce((t, r) => t + Number(r.revenue_cents ?? 0), 0);
 
   const names = new Map<string, string>();
-  const ids = [...new Set([...rows.map((r) => r.company_id), ...portfolio.slice(0, 50).map((r) => r.companyId)].filter((x): x is string => !!x))];
+  const ids = [...new Set([...rows.map((r) => r.company_id), ...portfolio.slice(0, 50).map((r) => r.companyId), ...doubts.slice(0, 20).map((d) => d.imported.companyId)].filter((x): x is string => !!x))];
   for (const part of chunks(ids)) {
     const res = await supabase.from("companies").select("id,name").eq("workspace_id", workspace.id).in("id", part);
     if (res.error) throw new Error(res.error.message);
@@ -129,6 +129,25 @@ export default async function Page({ searchParams }: { searchParams: Promise<Que
           </p>
           <p className="text-sm">Receita anotada nas ações concluídas (todo o período): {brl(actionRevenue)}. Não somar ao valor acima: pode ser a mesma venda.</p>
         </Card>
+        {(merged > 0 || doubts.length > 0) && (
+          <Card title="Pedidos importados e entregas do Radar">
+            {merged > 0 && <p className="text-sm">Pedidos importados idênticos a uma entrega do Radar (contados uma vez só): {merged}.</p>}
+            {doubts.length > 0 && (
+              <>
+                <p className="mb-2 text-sm"><Badge tone="warn">Conferir</Badge> {doubts.length} par(es) parecidos podem ser a mesma venda.
+                  Os dois seguem somados nos números desta tela.</p>
+                <ul className="space-y-1 text-sm">{doubts.slice(0, 20).map((d, n) => (
+                  <li key={n}>
+                    <Link className="underline" href={`/reativacao/${d.imported.companyId}`}>{names.get(d.imported.companyId) ?? "Empresa"}</Link>
+                    : importado “{d.imported.item}” em {date(d.imported.on)} ({money(d.imported.amountCents)}) e entrega
+                    “{d.delivered.items.join(", ")}” em {date(d.delivered.deliveredOn)} ({money(d.delivered.amountCents)}).
+                  </li>
+                ))}</ul>
+                {doubts.length > 20 && <p className="mt-1 text-xs text-stone-600">Mostrando 20 de {doubts.length}.</p>}
+              </>
+            )}
+          </Card>
+        )}
         <Card title="Carteira por recência, frequência, valor e margem">
           {!portfolio.length ? <Empty>Sem pedidos registrados. Importe o histórico em Reativação.</Empty> : (
             <Table head={["Empresa", "Segmento", "Última compra", "Datas de compra", "Valor", "Margem conhecida"]}>

@@ -3,11 +3,15 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { today } from "@/lib/format";
 import { enqueue, type ModuleJobs } from "@/lib/jobs";
 import { MODALITIES, type Cursor } from "@/modules/signals/pncp";
+import { extraStart, scanExtras, type ExtraCursor } from "./extras";
 import { scanTenders, START } from "./pncp";
-import { alertClosing, loadTerms, refreshTender, saveTenders } from "./service";
+import { alertClosing, followedAgencies, loadTerms, refreshTender, saveTenders } from "./service";
 
 export const TENDERS_KIND = "tenders.pncp";
 const MAX_STEPS = 200;
+export const EXTRAS_KIND = "tenders.pncp.extras";
+export const extrasKey = (workspaceId: string, day: string, step: number) => `tenders-extras:${workspaceId}:${day}:${step}`;
+const shift = (day: string, n: number) => new Date(Date.parse(day) + n * 86_400_000).toISOString().slice(0, 10);
 export const tendersKey = (workspaceId: string, day: string, step: number) => `tenders:${workspaceId}:${day}:${step}`;
 
 async function enabledWorkspaces(db: SupabaseClient) {
@@ -24,9 +28,31 @@ export const jobs: ModuleJobs = {
     for (const workspaceId of await enabledWorkspaces(db)) {
       const day = today();
       await enqueue(db, { workspaceId, kind: TENDERS_KIND, payload: { day, step: 0 }, dedupeKey: tendersKey(workspaceId, day, 0) });
+      await enqueue(db, { workspaceId, kind: EXTRAS_KIND, payload: { day, step: 0 }, dedupeKey: extrasKey(workspaceId, day, 0) });
     }
   },
   handlers: {
+    [EXTRAS_KIND]: async (job, db) => {
+      const ws = job.workspace_id;
+      if (!ws) throw new Error("Job sem operação.");
+      if (!(await enabledWorkspaces(db)).includes(ws)) return;
+      const day = String(job.payload.day), step = Number(job.payload.step);
+      const agencies = await followedAgencies(db, ws);
+      // Contratos e atas: o dia anterior, já completo. PCA muda pouco: olha o último ano, só uma vez por semana (segunda).
+      let cursor = (job.payload.cursor as ExtraCursor | undefined) ?? extraStart({ from: shift(day, -1), to: shift(day, -1) });
+      if (cursor.source === 2) {
+        if (new Date(day).getUTCDay() !== 1) return;
+        cursor = { ...cursor, from: shift(day, -365), to: day };
+      }
+      const scan = await scanExtras(cursor, { today: day, terms: await loadTerms(db, ws), agencies });
+      await saveTenders(db, ws, scan.found);
+      if (!scan.next) return;
+      if (step + 1 >= MAX_STEPS) throw new Error("PNCP: varredura interrompida pelo limite de passos.");
+      await enqueue(db, {
+        workspaceId: ws, kind: EXTRAS_KIND, payload: { day, step: step + 1, cursor: scan.next },
+        dedupeKey: extrasKey(ws, day, step + 1), runAt: new Date(Date.now() + 60_000),
+      });
+    },
     [TENDERS_KIND]: async (job, db) => {
       const ws = job.workspace_id;
       if (!ws) throw new Error("Job sem operação.");
@@ -38,7 +64,7 @@ export const jobs: ModuleJobs = {
       if (step === 0) {
         // Acompanhados: relê o detalhe (inclui revogação, que some da lista de abertas).
         const { data, error } = await db.from("public_tenders").select("id").eq("workspace_id", ws)
-          .in("status", ["analyzing", "pursuing"]).order("updated_at").limit(10);
+          .in("status", ["analyzing", "pursuing"]).in("kind", ["edital", "aviso"]).order("updated_at").limit(10);
         if (error) throw new Error(error.message);
         for (const t of data ?? []) await refreshTender(db, ws, t.id as string).catch((e) => console.error("PNCP detalhe", t.id, e));
         await alertClosing(db, ws);

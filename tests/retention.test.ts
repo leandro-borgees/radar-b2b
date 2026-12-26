@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { interval, postSale, recovery, recurringRevenue, reminders, repurchases, rfm, seasonality,
+import { interval, matchImported, postSale, recovery, recurringRevenue, reminders, repurchases, rfm, seasonality,
   type Lost, type Purchase } from "@/modules/retention/rules";
-import { syncRetention } from "@/modules/retention/service";
+import { loadPurchases, syncRetention } from "@/modules/retention/service";
 import { freshDb, seedWorkspace } from "./db-harness";
 import { pgClient } from "./pg-client";
 
@@ -38,6 +38,46 @@ describe("regras de retenção", () => {
     expect(rfm(list, "2025-10-01")[0]).toMatchObject({ segment: "recurring", frequency: 3, valueCents: 2000, missingValue: 1, marginCents: null });
     expect(recurringRevenue(list, "2025-01-01", "2025-12-31")).toEqual({ totalCents: 2000, repeatCents: 1000, missing: 1 });
     expect(seasonality(list)).toBeNull();
+  });
+});
+
+describe("pedido importado que também foi entregue pelo Radar", () => {
+  const sale = { companyId: "c", items: ["Caneca"], quantity: 100, amountCents: 1000, orderedOn: "2026-03-01", deliveredOn: "2026-03-20" };
+  const past = buy("2026-03-02", { item: " caneca " });
+  it("só funde quando empresa, item, quantidade, valor e data batem", () => {
+    expect(matchImported([past], [sale])).toEqual({ same: [{ past: 0, sale: 0 }], doubts: [] });
+  });
+  it("sinaliza em vez de fundir quando falta certeza", () => {
+    for (const p of [{ ...past, amountCents: null }, { ...past, quantity: 90 }, { ...past, item: "Caneca azul" }, { ...past, on: "2026-04-10" }]) {
+      expect(matchImported([p], [sale])).toEqual({ same: [], doubts: [{ past: 0, sale: 0 }] });
+    }
+    // Dois candidatos iguais: não há como saber qual é.
+    expect(matchImported([past, past], [sale]).same).toEqual([]);
+    expect(matchImported([past], [sale, sale]).doubts).toHaveLength(2);
+  });
+  it("conta a entrega uma vez, somando os pedidos da mesma versão", async () => {
+    const order = (id: string, quantity: number) => ({ id, quote_version_id: "v", quantity, status: "delivered", created_at: "2026-03-01T12:00:00Z" });
+    const tables: Record<string, unknown[]> = {
+      past_orders: [{ company_id: "c", ordered_on: "2026-03-02", item: "Caneca", quantity: 100, amount_cents: "1000", event_name: "Feira", art_reference: null }],
+      production_orders: [order("1", 60), order("2", 40)],
+      production_events: ["1", "2"].map((id) => ({ order_id: id, status: "delivered", occurred_at: "2026-03-20T12:00:00Z" })),
+      quote_versions: [{ id: "v", quote_id: "q", total_cents: 1000, items: [{ description: "Caneca" }] }],
+      quotes: [{ id: "q", opportunity_id: "o" }],
+      opportunities: [{ id: "o", company_id: "c", title: "Canecas" }],
+      quote_version_costs: [],
+    };
+    const db = { from: (t: string) => {
+      const q = { select: () => q, eq: () => q, order: () => q, range: async () => ({ data: tables[t], error: null }) };
+      return q;
+    } } as unknown as Parameters<typeof loadPurchases>[0];
+    const r = await loadPurchases(db, "w", "America/Sao_Paulo");
+    expect(r).toMatchObject({ merged: 1, doubts: [] });
+    expect(r.purchases.map((p) => [p.amountCents, p.eventName])).toEqual([[1000, "Feira"], [0, null]]);
+  });
+  it("ignora outra empresa ou outra época", () => {
+    for (const p of [{ ...past, companyId: "x" }, { ...past, on: "2025-03-02" }]) {
+      expect(matchImported([p], [sale])).toEqual({ same: [], doubts: [] });
+    }
   });
 });
 

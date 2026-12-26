@@ -5,7 +5,7 @@ import { requireContext } from "@/lib/auth";
 import { brl, date } from "@/lib/format";
 import { COMMERCIAL } from "@/lib/roles";
 import {
-  CATEGORIES, changesOf, CLOSING_MARK, documentsOf, ELIGIBILITY, FIELD_LABEL, KINDS, requirementsOf, STATUSES, type Item,
+  CATEGORIES, changesOf, CLOSING_MARK, documentsOf, ELIGIBILITY, FIELD_LABEL, isNotice, KINDS, requirementsOf, STATUSES, type Item,
 } from "@/modules/tenders/rules";
 import { addRequirement, makeOpportunity, refresh, setStatus, summarize } from "../actions";
 
@@ -20,6 +20,7 @@ export default async function Edital({ params, searchParams }: {
   const items = (Array.isArray(t.items) ? t.items : []) as Item[];
   const docs = documentsOf(t.requirements), requirements = requirementsOf(t.requirements);
   const changes = changesOf(t.changes).filter((c) => c.field !== CLOSING_MARK).reverse();
+  const notice = isNotice(t.kind);
   const hidden = <input type="hidden" name="id" value={t.id} />;
   const money = (v: unknown) => (v == null ? "não informado" : brl(Number(v)));
   const show = (field: string, v: string | null) =>
@@ -35,18 +36,18 @@ export default async function Edital({ params, searchParams }: {
         <Card title="Publicação">
           <p className="mb-2 text-sm">{t.object}</p>
           <p className="text-sm text-stone-700">{t.city ?? "cidade não informada"}/{t.state ?? "—"} · publicado em {t.published_on ? date(t.published_on) : "não informado"} ·
-            encerra {t.closes_at ? date(t.closes_at, workspace.timezone) : "não informado"} · estimativa pública {money(t.estimated_cents)}</p>
+            {notice && <>encerra {t.closes_at ? date(t.closes_at, workspace.timezone) : "não informado"} · </>}{t.kind === "contrato" ? "valor do contrato" : "estimativa pública"} {money(t.estimated_cents)}</p>
           {t.unknowns.length > 0 && <p className="mt-2 text-sm"><Badge tone="warn">Desconhecido</Badge> {t.unknowns.join(", ")}</p>}
           <div className="mt-3 flex flex-wrap gap-2">
             <a className={ghostCls} href={t.url} target="_blank" rel="noreferrer">Abrir no PNCP</a>
-            <form action={refresh}>{hidden}<button className={ghostCls}>Atualizar itens e documentos</button></form>
+            {notice && <form action={refresh}>{hidden}<button className={ghostCls}>Atualizar itens e documentos</button></form>}
             {t.opportunity_id
               ? <Link className={buttonCls} href={`/funil/${t.opportunity_id}`}>Ver oportunidade</Link>
               : <form action={makeOpportunity}>{hidden}<button className={buttonCls}>Virar oportunidade</button></form>}
           </div>
         </Card>
         <Card title="Itens">
-          {!items.length ? <Empty>Não carregados. Use “Atualizar itens e documentos”.</Empty> : (
+          {!items.length ? <Empty>{notice ? "Não carregados. Use “Atualizar itens e documentos”." : "Não informados nesta consulta. Veja no PNCP."}</Empty> : (
             <Table head={["Nº", "Descrição", "Quantidade", "Estimativa"]}>
               {items.map((i, n) => (
                 <tr key={n}><td>{i.number ?? "—"}</td><td>{i.description}</td>

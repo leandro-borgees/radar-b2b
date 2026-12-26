@@ -1,7 +1,30 @@
 import type { AgentHandler } from "@/modules/agents/types";
 import type { Cursor } from "@/modules/signals/pncp";
+import { extraStart, scanExtras, type ExtraCursor } from "./extras";
 import { scanTenders, START } from "./pncp";
-import { loadTerms, saveTenders } from "./service";
+import { followedAgencies, loadTerms, saveTenders } from "./service";
+
+const followup: AgentHandler = {
+  agent: "tenders", kind: "tenders.followup", title: "Buscar PCA, atas e contratos no PNCP",
+  async run(ctx) {
+    const day = (offset: number) => new Intl.DateTimeFormat("en-CA", { timeZone: ctx.workspace.timezone })
+      .format(new Date(Date.now() + offset * 86_400_000));
+    let cursor = (await ctx.memory.get<ExtraCursor>("extras_cursor")) ?? extraStart({ from: day(-1), to: day(-1) });
+    if (cursor.source === 2) cursor = { ...cursor, from: day(-365), to: day(0) };
+    const scan = await ctx.tool("pncp.read", async () => scanExtras(cursor, {
+      today: day(0), terms: await loadTerms(ctx.db, ctx.workspaceId), agencies: await followedAgencies(ctx.db, ctx.workspaceId), budgetMs: 40_000,
+    }));
+    const saved = await ctx.tool("tenders.save", () => saveTenders(ctx.db, ctx.workspaceId, scan.found));
+    await ctx.memory.set("extras_cursor", scan.next ?? extraStart({ from: day(-1), to: day(-1) }), "varredura do PNCP");
+    return {
+      summary: `PNCP (contratos, atas e PCA): ${scan.pages} página(s), ${saved.created} novo(s), ${saved.changed} alterado(s).`
+        + (scan.skipped ? ` ${scan.skipped} consulta(s) falharam e foram puladas.` : "")
+        + (scan.limited ? " A fonte limitou as consultas." : scan.next ? " Varredura parcial; execute de novo para continuar." : ""),
+      output: { ...saved, pages: scan.pages },
+      evidence: scan.found.slice(0, 10).map((p) => ({ label: p.agency, url: p.url, detail: p.object.slice(0, 200) })),
+    };
+  },
+};
 
 export const agents: AgentHandler[] = [{
   agent: "tenders", kind: "tenders.scan", title: "Buscar editais no PNCP", standalone: true,
@@ -20,4 +43,4 @@ export const agents: AgentHandler[] = [{
       evidence: scan.found.slice(0, 10).map((p) => ({ label: p.agency, url: p.url, detail: p.object.slice(0, 200) })),
     };
   },
-}];
+}, followup];

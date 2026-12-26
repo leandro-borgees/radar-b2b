@@ -7,6 +7,8 @@ export const DEFAULT_TERMS = [
 export const STATUSES = { new: "Novo", analyzing: "Em análise", pursuing: "Participando", discarded: "Descartado", closed: "Encerrado" } as const;
 export const ELIGIBILITY = { unknown: "Não avaliada", estimated: "Estimada (não conferida)", verified: "Verificada por pessoa" } as const;
 export const KINDS = { pca: "PCA", edital: "Edital", aviso: "Aviso de contratação direta", ata: "Ata", contrato: "Contrato" } as const;
+/** Só edital e aviso recebem proposta e têm itens e documentos para atualizar. */
+export const isNotice = (kind: string | null | undefined) => !kind || kind === "edital" || kind === "aviso";
 export const CATEGORIES = { habilitacao: "Habilitação", entrega: "Entrega", especificacao: "Especificação", risco: "Risco" } as const;
 export type Category = keyof typeof CATEGORIES;
 
@@ -39,8 +41,10 @@ export type Requirement = { type: "requirement"; category: Category; text: strin
 export const documentsOf = (value: unknown) => (Array.isArray(value) ? value.filter((v): v is Doc => v?.type === "document") : []);
 export const requirementsOf = (value: unknown) => (Array.isArray(value) ? value.filter((v): v is Requirement => v?.type === "requirement") : []);
 
-export function unknownsOf(t: { items: unknown; requirements: unknown; estimated_cents: unknown; closes_at: unknown }): string[] {
+export function unknownsOf(t: { kind?: string; items: unknown; requirements: unknown; estimated_cents: unknown; closes_at: unknown }): string[] {
   const items = Array.isArray(t.items) ? (t.items as Item[]) : [];
+  // Em PCA, ata e contrato não há proposta a preparar: só itens e valor.
+  if (!isNotice(t.kind)) return [!items.length && "itens", t.estimated_cents == null && "valor"].filter((v): v is string => Boolean(v));
   const has = (c: Category) => requirementsOf(t.requirements).some((r) => r.category === c);
   return [
     !items.length && "itens",

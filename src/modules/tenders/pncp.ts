@@ -26,10 +26,14 @@ const recordSchema = z.object({
 });
 
 export type Published = {
-  external_id: string; kind: "edital" | "aviso"; agency: string; object: string; state: string | null; city: string | null;
+  external_id: string; kind: "edital" | "aviso" | "pca" | "ata" | "contrato"; agency: string; object: string; state: string | null; city: string | null;
   published_on: string | null; closes_at: string | null; estimated_cents: number | null; url: string;
   /** null quando está divulgada normalmente. */
   situation: string | null;
+  /** Só o PCA traz itens já na varredura. */
+  items?: Item[];
+  /** Atualiza registro existente, sem criar um novo. */
+  onlyUpdate?: boolean;
 };
 
 /** As datas do PNCP vêm sem fuso, no horário de Brasília. */
@@ -61,8 +65,8 @@ export function refFromUrl(url: string): Ref | null {
   return m ? { cnpj: m[1], year: m[2], seq: m[3] } : null;
 }
 
-async function getJson(url: string, fetcher: typeof fetch): Promise<{ limited: true } | { limited: false; body: unknown }> {
-  const res = await fetcher(url, { headers: { accept: "application/json", "user-agent": "radar-b2b/0.1" }, signal: AbortSignal.timeout(20_000) });
+export async function getJson(url: string, fetcher: typeof fetch, timeoutMs = 20_000): Promise<{ limited: true } | { limited: false; body: unknown }> {
+  const res = await fetcher(url, { headers: { accept: "application/json", "user-agent": "radar-b2b/0.1" }, signal: AbortSignal.timeout(timeoutMs) });
   if (res.status === 429) return { limited: true };
   if (res.status === 204) return { limited: false, body: null };
   if (!res.ok) throw new Error(`PNCP respondeu ${res.status}`);

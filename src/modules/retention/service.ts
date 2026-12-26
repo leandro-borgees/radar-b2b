@@ -3,7 +3,8 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { contactBlock, type Suppression } from "@/modules/cadence/eligibility";
 import { localDay } from "@/modules/reports/metrics";
 import { chunks, fetchAll } from "@/modules/reports/fetch";
-import { postSale, recovery, reminders, repurchases, type Delivery, type Lost, type Purchase, type Suggestion } from "./rules";
+import { matchImported, postSale, recovery, reminders, repurchases,
+  type Delivery, type Lost, type Purchase, type Sale, type Suggestion } from "./rules";
 
 type Row = Record<string, unknown>;
 const all = (db: SupabaseClient, ws: string, table: string, cols: string, order = "id") =>
@@ -30,6 +31,8 @@ export async function loadPurchases(db: SupabaseClient, ws: string, tz: string) 
     "quote_version_id,supply_cents,engraving_cents,other_direct_cents,packaging_cents,freight_cost_cents", "quote_version_id"), "quote_version_id");
 
   const deliveries: Delivery[] = [];
+  // Vendas entregues, uma por versão, para não contar de novo o que também veio na planilha.
+  const sales = new Map<string, Sale & { at: number }>();
   const counted = new Set<string>();
   for (const o of orders) {
     if (o.status !== "delivered") continue;
@@ -50,10 +53,35 @@ export async function loadPurchases(db: SupabaseClient, ws: string, tz: string) 
     const total = first ? n(version?.total_cents) : 0;
     const costCents = cost ? ["supply_cents", "engraving_cents", "other_direct_cents", "packaging_cents", "freight_cost_cents"]
       .reduce((t, k) => t + Number(cost[k] ?? 0), 0) : 0;
+    const key = String(o.quote_version_id);
+    const ordered = localDay(String(o.created_at), tz);
+    const sale = sales.get(key);
+    if (sale) {
+      sale.quantity = sale.quantity === null || o.quantity == null ? null : sale.quantity + Number(o.quantity);
+      if (ordered < sale.orderedOn) sale.orderedOn = ordered;
+      if (on > sale.deliveredOn) sale.deliveredOn = on;
+    } else {
+      const described = ((version?.items ?? []) as { description?: string }[]).map((i) => String(i.description ?? "")).filter(Boolean);
+      sales.set(key, { companyId: String(opp.company_id), items: described.length ? described : [item],
+        quantity: n(o.quantity), amountCents: n(version?.total_cents), orderedOn: ordered, deliveredOn: on, at: purchases.length });
+    }
     purchases.push({ companyId: String(opp.company_id), on, item, quantity: n(o.quantity), eventName: null, artReference: null,
       amountCents: total, marginCents: total === null || !costCents ? null : first ? total - costCents : 0 });
   }
-  return { purchases, deliveries };
+  const list = [...sales.values()];
+  const imported = purchases.slice(0, past.length);
+  const { same, doubts } = matchImported(imported, list);
+  // A entrega do Radar prevalece; evento e arte só a planilha conhece.
+  for (const m of same) {
+    const radar = purchases[list[m.sale].at];
+    radar.eventName = imported[m.past].eventName;
+    radar.artReference = imported[m.past].artReference;
+  }
+  const dropped = new Set(same.map((m) => m.past));
+  return {
+    purchases: purchases.filter((_, i) => !dropped.has(i)), deliveries, merged: dropped.size,
+    doubts: doubts.map((d) => ({ imported: imported[d.past], delivered: list[d.sale] })),
+  };
 }
 
 async function loadLost(db: SupabaseClient, ws: string, tz: string): Promise<Lost[]> {
