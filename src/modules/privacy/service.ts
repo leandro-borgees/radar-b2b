@@ -290,6 +290,10 @@ async function scrubMentions(db: SupabaseClient, ws: string, c: Contact, sharedP
   await rewrite("agent_tasks", "review_note");
   await scrub("agent_runs", ["summary", "evidence", "actions", "error"], { summary: null, evidence: [], actions: [], error: null });
   await scrub("tool_calls", ["detail"], { detail: null });
+  // Execuções de Skills (0029): o banco só permite apagar entrada, saída e erro. Sem a tabela, não há o que apagar.
+  const skills = await db.from("skill_runs").select("id").limit(1);
+  if (!skills.error) await scrub("skill_runs", ["input", "output", "error"], { input: {}, output: null, error: null });
+  else if (!["42P01", "PGRST205"].includes(skills.error.code ?? "")) throw new Error(skills.error.message);
   await rewrite("agent_memory", "value");
   await rewrite("director_reports", "content");
   // Fila: só o que já terminou.
