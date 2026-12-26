@@ -9,6 +9,14 @@ import { matchImported, postSale, recovery, reminders, repurchases,
 type Row = Record<string, unknown>;
 const all = (db: SupabaseClient, ws: string, table: string, cols: string, order = "id") =>
   fetchAll<Row>((a, b) => db.from(table).select(cols).eq("workspace_id", ws).order(order).range(a, b));
+/** Só as linhas ligadas aos ids pedidos, em lotes. */
+async function among(db: SupabaseClient, ws: string, table: string, cols: string, column: string, ids: unknown[], order = "id") {
+  const out: Row[] = [];
+  for (const part of chunks([...new Set(ids.map(String))])) {
+    out.push(...await fetchAll<Row>((a, b) => db.from(table).select(cols).eq("workspace_id", ws).in(column, part).order(order).range(a, b)));
+  }
+  return out;
+}
 const byId = (rows: Row[], key = "id") => new Map(rows.map((r) => [r[key] as string, r]));
 const s = (v: unknown) => (v == null ? null : String(v));
 const n = (v: unknown) => (v == null ? null : Number(v));
@@ -21,14 +29,18 @@ export async function loadPurchases(db: SupabaseClient, ws: string, tz: string) 
     eventName: s(p.event_name), artReference: s(p.art_reference), amountCents: n(p.amount_cents), marginCents: null,
   }));
 
-  const orders = await all(db, ws, "production_orders", "id,quote_version_id,quantity,status,created_at");
-  const events = await all(db, ws, "production_events", "order_id,status,occurred_at");
-  const versions = byId(await all(db, ws, "quote_versions", "id,quote_id,total_cents,items"));
-  const quotes = byId(await all(db, ws, "quotes", "id,opportunity_id"));
-  const opps = byId(await all(db, ws, "opportunities", "id,company_id,title"));
+  // Só o que foi entregue interessa: o resto do histórico de produção e orçamentos não vem do banco.
+  const orders = await fetchAll<Row>((a, b) => db.from("production_orders").select("id,quote_version_id,quantity,status,created_at")
+    .eq("workspace_id", ws).eq("status", "delivered").order("id").range(a, b));
+  const events = await among(db, ws, "production_events", "order_id,status,occurred_at", "order_id", orders.map((o) => o.id));
+  const versionIds = orders.map((o) => o.quote_version_id);
+  const versions = byId(await among(db, ws, "quote_versions", "id,quote_id,total_cents,items", "id", versionIds));
+  const quotes = byId(await among(db, ws, "quotes", "id,opportunity_id", "id", [...versions.values()].map((v) => v.quote_id)));
+  const opps = byId(await among(db, ws, "opportunities", "id,company_id,title", "id", [...quotes.values()].map((q) => q.opportunity_id)));
   // Sem permissão para custos, o RLS devolve vazio e a margem fica desconhecida.
-  const costs = byId(await all(db, ws, "quote_version_costs",
-    "quote_version_id,supply_cents,engraving_cents,other_direct_cents,packaging_cents,freight_cost_cents", "quote_version_id"), "quote_version_id");
+  const costs = byId(await among(db, ws, "quote_version_costs",
+    "quote_version_id,supply_cents,engraving_cents,other_direct_cents,packaging_cents,freight_cost_cents",
+    "quote_version_id", versionIds, "quote_version_id"), "quote_version_id");
 
   const deliveries: Delivery[] = [];
   // Vendas entregues, uma por versão, para não contar de novo o que também veio na planilha.
@@ -85,8 +97,9 @@ export async function loadPurchases(db: SupabaseClient, ws: string, tz: string) 
 }
 
 async function loadLost(db: SupabaseClient, ws: string, tz: string): Promise<Lost[]> {
-  const opps = (await all(db, ws, "opportunities", "id,company_id,title,loss_reason,desired_delivery,created_at"))
-    .filter((o) => o.loss_reason);
+  const opps = (await fetchAll<Row>((a, b) => db.from("opportunities")
+    .select("id,company_id,title,loss_reason,desired_delivery,created_at").eq("workspace_id", ws)
+    .not("loss_reason", "is", null).order("id").range(a, b))).filter((o) => o.loss_reason);
   if (!opps.length) return [];
   const stages: Row[] = [];
   for (const ids of chunks(opps.map((o) => String(o.id)))) {

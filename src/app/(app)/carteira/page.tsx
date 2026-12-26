@@ -36,7 +36,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<Que
   const recurring = recurringRevenue(purchases, year, day);
   const season = seasonality(purchases);
   const recorded = await fetchAll<{ revenue_cents: number | null }>((a, b) => supabase.from("retention_actions")
-    .select("revenue_cents").eq("workspace_id", workspace.id).eq("status", "done").order("id").range(a, b));
+    .select("revenue_cents").eq("workspace_id", workspace.id).eq("status", "done").not("revenue_cents", "is", null).order("id").range(a, b));
   const actionRevenue = recorded.reduce((t, r) => t + Number(r.revenue_cents ?? 0), 0);
 
   const names = new Map<string, string>();

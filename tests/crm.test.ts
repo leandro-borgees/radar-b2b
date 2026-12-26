@@ -154,5 +154,17 @@ describe("central no banco", () => {
     expect(items.map((i) => i.title).sort()).toEqual(["Loja Nova", "Pedido avulso"]);
     const ind = await loadIndicators(db, workspace);
     expect(ind).toMatchObject({ companies: 0, contacts: 0, contacted: 0, responseMinutes: null });
+    // Contagens no banco: todos os contatos entram no total; só empresa com contato utilizável conta.
+    const add = async (table: string, row: object) => {
+      const r = await db.from(table).insert({ workspace_id: ws, ...row }).select("id").single();
+      expect(r.error).toBeNull();
+      return (r.data as { id: string }).id;
+    };
+    const acme = await add("companies", { name: "ACME" });
+    await add("companies", { name: "Sem contato" });
+    await add("contacts", { company_id: acme, name: "Ana", email: "ana@teste.invalid", source: "teste" });
+    await add("contacts", { company_id: acme, name: "Bia", phone: "11999990000", source: "teste" });
+    await add("contacts", { name: "Avulso", email: "avulso@teste.invalid", source: "teste" });
+    expect(await loadIndicators(db, workspace)).toMatchObject({ companies: 2, contacts: 3, companiesWithContact: 1 });
   }, 60_000);
 });

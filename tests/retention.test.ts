@@ -59,15 +59,19 @@ describe("pedido importado que também foi entregue pelo Radar", () => {
     const order = (id: string, quantity: number) => ({ id, quote_version_id: "v", quantity, status: "delivered", created_at: "2026-03-01T12:00:00Z" });
     const tables: Record<string, unknown[]> = {
       past_orders: [{ company_id: "c", ordered_on: "2026-03-02", item: "Caneca", quantity: 100, amount_cents: "1000", event_name: "Feira", art_reference: null }],
-      production_orders: [order("1", 60), order("2", 40)],
+      production_orders: [order("1", 60), order("2", 40), { ...order("3", 999), status: "in_production" }],
       production_events: ["1", "2"].map((id) => ({ order_id: id, status: "delivered", occurred_at: "2026-03-20T12:00:00Z" })),
       quote_versions: [{ id: "v", quote_id: "q", total_cents: 1000, items: [{ description: "Caneca" }] }],
       quotes: [{ id: "q", opportunity_id: "o" }],
       opportunities: [{ id: "o", company_id: "c", title: "Canecas" }],
       quote_version_costs: [],
     };
+    // Aplica eq/in das colunas presentes, para conferir que os filtros no banco não mudam o resultado.
     const db = { from: (t: string) => {
-      const q = { select: () => q, eq: () => q, order: () => q, range: async () => ({ data: tables[t], error: null }) };
+      let rows = tables[t] as Record<string, unknown>[];
+      const keep = (c: string, list: unknown[]) => { rows = rows.filter((r) => r[c] === undefined || list.includes(r[c])); return q; };
+      const q = { select: () => q, eq: (c: string, v: unknown) => keep(c, [v]), in: keep, order: () => q,
+        range: async () => ({ data: rows, error: null }) };
       return q;
     } } as unknown as Parameters<typeof loadPurchases>[0];
     const r = await loadPurchases(db, "w", "America/Sao_Paulo");

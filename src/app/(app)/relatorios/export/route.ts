@@ -31,7 +31,7 @@ export async function GET(request: Request) {
   const id = q.get("relatorio");
   if (id) return directorCsv(supabase, workspace.id, role, id);
   const p = parsePeriod({ de: q.get("de") ?? undefined, ate: q.get("ate") ?? undefined }, tz);
-  const r = await loadReport(supabase, workspace.id, role, p, tz);
+  const r = await loadReport(supabase, workspace.id, role, p, tz, ["received", "response"]);
   const csv = toCsv([
     ["tipo", "data", "descrição", "canal", "valor (R$)", "custo (R$)", "observação"],
     ...r.won.map(({ opp, sale }) => ["venda", localDay(opp.won_at!, tz), opp.title, channelOf(opp),

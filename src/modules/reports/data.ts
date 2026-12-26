@@ -20,18 +20,20 @@ export function parsePeriod(q: { de?: string; ate?: string }, tz: string): Perio
   return from <= to ? { from, to } : { from: to, to: from };
 }
 
-export async function loadReport(db: SupabaseClient, workspaceId: string, role: Role, p: Period, tz: string) {
+/** `skip`: partes que a tela não mostra e não precisam vir do banco (o valor correspondente volta vazio). */
+export async function loadReport(db: SupabaseClient, workspaceId: string, role: Role, p: Period, tz: string,
+  skip: readonly ("spend" | "received" | "response")[] = []) {
   const can = access(role);
   // Folga nas bordas; o corte exato é feito no fuso da operação.
   const gte = new Date(Date.parse(p.from) - 86400000).toISOString();
   const lt = new Date(Date.parse(p.to) + 2 * 86400000).toISOString();
   const table = (name: string, cols: string) => db.from(name).select(cols).eq("workspace_id", workspaceId);
 
-  const spend = can.media ? await fetchAll<Spend>((a, b) => table("ad_metrics",
+  const spend = can.media && !skip.includes("spend") ? await fetchAll<Spend>((a, b) => table("ad_metrics",
     "channel,campaign_external_id,creative_key,day,currency,cost_cents,impressions,clicks,source")
     .gte("day", p.from).lte("day", p.to).order("day").order("id").range(a, b)) : [];
   // Financeiro não lê campaigns: nesse caso aparece o ID externo.
-  const campaigns = can.media && role !== "finance"
+  const campaigns = spend.length && role !== "finance"
     ? await fetchAll<{ external_id: string | null; name: string }>((a, b) => table("campaigns", "external_id,name").order("id").range(a, b)) : [];
   const campaignName = new Map(campaigns.map((c) => [c.external_id, c.name]));
 
@@ -72,7 +74,7 @@ export async function loadReport(db: SupabaseClient, workspaceId: string, role: 
       sales.set(q.opportunity_id, prev ? { ...s, netCents: s.netCents + prev.netCents,
         costCents: s.costCents === null || prev.costCents === null ? null : s.costCents + prev.costCents } : s);
     }
-    const received = await fetchAll<{ amount_cents: number }>((a, b) => table("finance_entries", "amount_cents")
+    const received = skip.includes("received") ? [] : await fetchAll<{ amount_cents: number }>((a, b) => table("finance_entries", "amount_cents")
       .eq("kind", "received").gte("occurred_on", p.from).lte("occurred_on", p.to).order("id").range(a, b));
     receivedCents = received.reduce((t, e) => t + Number(e.amount_cents), 0);
   }
@@ -83,7 +85,7 @@ export async function loadReport(db: SupabaseClient, workspaceId: string, role: 
   }
 
   let response: ReturnType<typeof responseTimes> | null = null;
-  if (can.response) {
+  if (can.response && !skip.includes("response")) {
     const messages = await fetchAll<{ conversation_id: string; direction: string; created_at: string }>((a, b) =>
       table("messages", "conversation_id,direction,created_at").gte("created_at", gte).lt("created_at", lt).order("created_at").order("id").range(a, b));
     response = responseTimes(messages.filter((m) => within(day(m.created_at), p)));

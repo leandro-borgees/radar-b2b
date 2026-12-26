@@ -22,7 +22,8 @@ export default async function Page({ searchParams }: { searchParams: Promise<Rec
   const [items, ind, report, members, settings] = await Promise.all([
     loadCentral(supabase, workspace),
     loadIndicators(supabase, workspace),
-    loadReport(supabase, workspace.id, role, { from: today(tz, new Date(Date.now() - 30 * 86_400_000)), to: today(tz) }, tz),
+    loadReport(supabase, workspace.id, role, { from: today(tz, new Date(Date.now() - 30 * 86_400_000)), to: today(tz) }, tz,
+      ["spend", "received", "response"]),
     commercialMembers(workspace.id),
     supabase.from("radar_settings").select("daily_capacity").eq("workspace_id", workspace.id).maybeSingle(),
   ]);

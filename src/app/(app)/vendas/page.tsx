@@ -31,10 +31,18 @@ export default async function Page({ searchParams }: { searchParams: Promise<Rec
   const stages = await ensureStages(supabase, workspace.id);
   const open = stages.filter((s) => s.kind === "open").map((s) => s.id);
   const contact = "id,name,email,phone,whatsapp_permission,status,department";
+  // Retorno marcado para o futuro e o filtro de responsável já saem no banco (buildQueue descartaria).
+  const now = new Date();
   const [rows, suppressions] = await Promise.all([
-    fetchAll<Row>((a, b) => supabase.from("opportunities")
+    fetchAll<Row>((a, b) => {
+      let q = supabase.from("opportunities")
       .select(`id,title,company_id,owner_id,stage_id,next_action_at,score,score_class,score_detail,manual_priority,signal,signal_reason,dedupe_key,first_origin,inbound_at,first_response_at,created_at,companies(name,city,state,domain,segment,contacts(${contact})),contacts(${contact}),events(id,name,starts_on,approach_text)`)
-      .eq("workspace_id", workspace.id).eq("needs_triage", false).in("stage_id", open).order("id").range(a, b)),
+      .eq("workspace_id", workspace.id).eq("needs_triage", false).in("stage_id", open)
+        .or(`next_action_at.is.null,next_action_at.lte.${now.toISOString()}`);
+      if (filter.owner === "minhas") q = q.eq("owner_id", user.id);
+      if (filter.owner === "sem") q = q.is("owner_id", null);
+      return q.order("id").range(a, b);
+    }),
     loadSuppressions(supabase, workspace.id),
   ]);
   // Suprimido conta como descadastrado na ordenação.
@@ -44,7 +52,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<Rec
   const responded = await firstResponses(supabase, workspace.id,
     rows.filter((r) => !r.first_response_at && inboundSince({ ...r, signal: r.signal, created_at: r.created_at })).map((r) => r.id));
   for (const r of rows) r.first_response_at ??= responded.get(r.id) ?? null;
-  const queue = buildQueue(rows, filter, user.id) as Row[];
+  const queue = buildQueue(rows, filter, user.id, now) as Row[];
   const page = pageNumber(sp.p), list = queue.slice((page - 1) * SIZE, page * SIZE);
   const members = await commercialMembers(workspace.id);
   const base = `/vendas?contato=${filter.contact}&dono=${filter.owner}`;

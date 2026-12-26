@@ -83,23 +83,32 @@ export async function loadCentral(db: SupabaseClient, workspace: Workspace, now 
 
 /** Indicadores dos últimos `days` dias. Rascunho, clique e simulação não contam como abordagem. */
 export async function loadIndicators(db: SupabaseClient, workspace: Workspace, now = new Date(), days = 30) {
-  const { all, inIds } = reader(db, workspace.id);
+  const { all } = reader(db, workspace.id);
   const from = new Date(now.getTime() - days * 86_400_000).toISOString();
   const lost = (await all<{ name: string; kind: string }>("funnel_stages", "name,kind")).filter((s) => s.kind === "lost").map((s) => s.name);
-  const [opps, companies, contacts, activities, messages] = await Promise.all([
+  // Só a contagem: não há por que trazer as linhas.
+  const total = async (table: string) => {
+    const { count, error } = await db.from(table).select("id", { count: "exact", head: true }).eq("workspace_id", workspace.id);
+    if (error) throw new Error(error.message);
+    return count ?? 0;
+  };
+  const [opps, companies, contactTotal, contacts, activities, messages] = await Promise.all([
     all<{ id: string; company_id: string | null; qualified_at: string | null; inbound_at: string | null; first_response_at: string | null;
       signal: string; signal_reason: string; dedupe_key: string | null; first_origin: { channel?: string } | null; created_at: string }>(
       "opportunities", "id,company_id,qualified_at,inbound_at,first_response_at,signal,signal_reason,dedupe_key,first_origin,created_at"),
-    all<{ id: string }>("companies", "id"),
-    all<{ id: string; company_id: string | null; email: string | null; phone: string | null; whatsapp_permission: string; status: string }>(
-      "contacts", "id,company_id,email,phone,whatsapp_permission,status"),
+    total("companies"),
+    total("contacts"),
+    // Para "empresas com contato utilizável", só os contatos ligados a uma empresa.
+    all<{ company_id: string; email: string | null; phone: string | null; whatsapp_permission: string; status: string }>(
+      "contacts", "company_id,email,phone,whatsapp_permission,status", (q) => q.not("company_id", "is", null)),
     all<{ opportunity_id: string; kind: string; body: string | null }>("activities", "opportunity_id,kind,body",
       (q) => q.gte("occurred_at", from).in("kind", ["contact_manual", "return_manual", "stage"])),
     all<{ opportunity_id: string; status: string }>("outreach_messages", "opportunity_id,status",
       (q) => q.gte("created_at", from).in("status", ["done_manual", "sent", "replied"])),
   ]);
-  const conversations = await inIds<{ opportunity_id: string }>("conversations", "opportunity_id", "opportunity_id",
-    opps.map((o) => o.id), (q) => q.gte("last_inbound_at", from));
+  // Todas as oportunidades da operação estão carregadas: basta filtrar pelo período, sem lotes de ids.
+  const conversations = await all<{ opportunity_id: string }>("conversations", "opportunity_id",
+    (q) => q.gte("last_inbound_at", from).not("opportunity_id", "is", null));
   const usable = contacts.filter((c) => (c.email || c.phone) && c.whatsapp_permission !== "opted_out" && !["invalid", "outdated", "ineligible"].includes(c.status));
   const count = (ids: string[]) => new Set(ids).size;
   const companyOf = new Map(opps.map((o) => [o.id, o.company_id ?? o.id]));
@@ -116,8 +125,8 @@ export async function loadIndicators(db: SupabaseClient, workspace: Workspace, n
   });
   return {
     day: today(workspace.timezone, now),
-    companies: companies.length, contacts: contacts.length,
-    companiesWithContact: count(usable.flatMap((c) => c.company_id ?? [])),
+    companies, contacts: contactTotal,
+    companiesWithContact: count(usable.map((c) => c.company_id)),
     qualified: count(opps.filter((o) => o.qualified_at && o.qualified_at >= from).map((o) => companyOf.get(o.id)!)),
     contacted: count(contacted.map((id) => companyOf.get(id) ?? id)),
     answered: count(answered.map((id) => companyOf.get(id) ?? id)),
