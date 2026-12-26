@@ -210,8 +210,9 @@ export async function listInbox(db: SupabaseClient, ws: string, timezone: string
       const first = own.find((m) => m.direction === "in");
       const reply = first && own.find((m) => Date.parse(m.created_at) >= Date.parse(first.created_at)
         && (m.direction === "manual_log" || (m.direction === "out" && m.idempotency_key?.startsWith("manual:") && ["accepted", "sent", "delivered", "read"].includes(m.status))));
-      row({ type: "conversation", id: c.id, title: names.get(c.contact_id ?? "") ?? c.phone,
-        channel: c.referral ? "Anúncio (WhatsApp)" : "WhatsApp", since: iso(first?.created_at ?? c.last_inbound_at!),
+      const web = c.phone.startsWith("web:");
+      row({ type: "conversation", id: c.id, title: names.get(c.contact_id ?? "") ?? (web ? "Visitante do site" : c.phone),
+        channel: web ? "Webchat" : c.referral ? "Anúncio (WhatsApp)" : "WhatsApp", since: iso(first?.created_at ?? c.last_inbound_at!),
         respondedAt: reply ? iso(reply.created_at) : null, needsHuman: c.status === "needs_human", reason: null, missing: null, closed: c.status === "closed" });
     }
   }
@@ -231,6 +232,7 @@ export async function openFromConversation(db: SupabaseClient, ws: string, conve
   const conv = must(await db.from("conversations").select(CONV_COLS).eq("workspace_id", ws).eq("id", conversationId).maybeSingle()) as Conversation | null;
   if (!conv) throw new Error("Conversa não encontrada.");
   if (conv.opportunity_id) return conv.opportunity_id;
+  const web = conv.phone.startsWith("web:");
   const contact = conv.contact_id
     ? (must(await db.from("contacts").select("name,company_id").eq("workspace_id", ws).eq("id", conv.contact_id).maybeSingle()) as
         { name: string; company_id: string | null } | null)
@@ -238,9 +240,10 @@ export async function openFromConversation(db: SupabaseClient, ws: string, conve
   const first = must(await db.from("messages").select("created_at").eq("workspace_id", ws).eq("conversation_id", conv.id)
     .eq("direction", "in").order("created_at").limit(1)) as { created_at: string }[];
   const created = await createOpportunity(db, ws, {
-    title: `WhatsApp: ${contact?.name ?? conv.phone}`, signal: "confirmed_interest", signalReason: "Contato recebido pelo WhatsApp",
-    contactId: conv.contact_id, companyId: contact?.company_id ?? null, origin: { channel: conv.referral ? "meta_ads" : "whatsapp" },
-    dedupeKey: `wa:${conv.id}`, inbound: true,
+    title: web ? `Webchat: ${contact?.name ?? "visitante do site"}` : `WhatsApp: ${contact?.name ?? conv.phone}`, signal: "confirmed_interest",
+    signalReason: web ? "Contato recebido pelo chat do site" : "Contato recebido pelo WhatsApp",
+    contactId: conv.contact_id, companyId: contact?.company_id ?? null, origin: { channel: web ? "site" : conv.referral ? "meta_ads" : "whatsapp" },
+    dedupeKey: web ? `web:${conv.id}` : `wa:${conv.id}`, inbound: true,
   });
   if (created.blocked) throw new Error("Não foi possível abrir a oportunidade.");
   const since = first[0] ? iso(first[0].created_at) : conv.last_inbound_at ? iso(conv.last_inbound_at) : null;

@@ -1,0 +1,59 @@
+"use server";
+
+import { randomUUID } from "node:crypto";
+import { requireContext } from "@/lib/auth";
+import { done, fail } from "@/lib/flash";
+import { COMMERCIAL, type Role } from "@/lib/roles";
+import { noteResponse } from "@/modules/attendance/response";
+
+const MANAGERS: Role[] = ["owner", "commercial_manager"];
+const PATH = "/atendimento/webchat";
+const text = (f: FormData, k: string) => String(f.get(k) ?? "").trim();
+
+export async function saveChannels(f: FormData) {
+  const { supabase, workspace } = await requireContext(MANAGERS);
+  const current = await supabase.from("radar_settings").select("channels").eq("workspace_id", workspace.id).maybeSingle();
+  if (current.error) fail(PATH, current.error.message);
+  const channels = (current.data?.channels ?? {}) as Record<string, unknown>;
+  const { error } = await supabase.from("radar_settings").upsert({
+    workspace_id: workspace.id,
+    channels: { ...channels, webchat: { enabled: f.get("webchat") === "on", ai: f.get("ai") === "on" }, proposal: { auto_send: f.get("auto_send") === "on" } },
+    updated_at: new Date().toISOString(),
+  }, { onConflict: "workspace_id" });
+  if (error) fail(PATH, error.message);
+  done(PATH, "Configuração salva.");
+}
+
+/** Assumir, pausar o assistente, devolver ao assistente ou encerrar. */
+export async function setControl(f: FormData) {
+  const { supabase, workspace, user } = await requireContext(COMMERCIAL);
+  const id = text(f, "id");
+  const patch = {
+    take: { status: "needs_human", assignee_id: user.id }, pause: { status: "needs_human" },
+    resume: { status: "open", assignee_id: null }, close: { status: "closed" },
+  }[text(f, "action")];
+  if (!patch) fail(PATH, "Ação inválida.");
+  const { error } = await supabase.from("conversations").update(patch!).eq("workspace_id", workspace.id).eq("id", id).like("phone", "web:%");
+  if (error) fail(`${PATH}?id=${id}`, error.message);
+  done(`${PATH}?id=${id}`, "Atualizado.");
+}
+
+export async function replyWebchat(f: FormData) {
+  const { supabase, workspace, user } = await requireContext(COMMERCIAL);
+  const id = text(f, "id");
+  const back = `${PATH}?id=${id}`;
+  const body = text(f, "body").slice(0, 2000);
+  const { data: conv } = await supabase.from("conversations").select("id,status,phone")
+    .eq("workspace_id", workspace.id).eq("id", id).maybeSingle();
+  if (!conv || !String(conv.phone).startsWith("web:") || conv.status === "closed") fail(PATH, "Conversa indisponível.");
+  if (!body) fail(back, "Escreva a resposta.");
+  // "manual_log" conta como resposta de pessoa e fica fora do limite de envios do WhatsApp.
+  const { error } = await supabase.from("messages").insert({
+    workspace_id: workspace.id, conversation_id: id, direction: "manual_log", body, actor_id: user.id,
+    idempotency_key: `manual:webchat:${text(f, "key") || randomUUID()}`,
+  });
+  if (error && error.code !== "23505") fail(back, error.message);
+  await supabase.from("conversations").update({ assignee_id: user.id }).eq("workspace_id", workspace.id).eq("id", id);
+  await noteResponse(supabase, workspace.id, id);
+  done(back, "Resposta publicada no chat. O visitante vê enquanto a sessão estiver aberta.");
+}

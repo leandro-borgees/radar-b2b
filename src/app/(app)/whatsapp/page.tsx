@@ -26,7 +26,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<Par
   const page = Math.max(1, Number(params.p) || 1);
   const onlyDivergent = params.divergentes === "1";
 
-  let query = supabase.from("conversations").select("id, phone, status, assignee_id, contact_id, opportunity_id, last_inbound_at")
+  let query = supabase.from("conversations").select("id, phone, status, assignee_id, contact_id, opportunity_id, last_inbound_at").not("phone", "like", "web:%")
     .eq("workspace_id", ws).order("last_inbound_at", { ascending: false, nullsFirst: false }).order("created_at", { ascending: false });
   if (params.status && params.status in STATUS) query = query.eq("status", params.status);
   if (params.minhas === "1") query = query.eq("assignee_id", user.id);

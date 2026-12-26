@@ -70,6 +70,7 @@ export async function dispatch(admin: SupabaseClient, workspaceId: string, messa
     const conversation = must(await admin.from("conversations").select("contact_id, phone")
       .eq("workspace_id", workspaceId).eq("id", msg.conversation_id).single())!;
     if (!conversation.contact_id) return await block("Conversa sem contato associado.");
+    if (String(conversation.phone).startsWith("web:")) return await block("Conversa do webchat: responda pela tela do webchat.");
     if (String(conversation.phone).startsWith("bsuid:")) return await block("Usuário sem telefone visível: responda pelo aplicativo.");
     const spec = msg.media?.send ?? {};
     const template = msg.template_id

@@ -2,6 +2,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import type { ModuleJobs } from "@/lib/jobs";
 import { createTask } from "@/modules/agents/runtime";
 import { chunks } from "@/modules/reports/fetch";
+import { parseProposalPolicy, pendingProposals } from "@/modules/sales/proposal-send";
 import { parsePolicy } from "./policy";
 
 /** Só leads recentes: ligar o agente não dispara o processamento do histórico. */
@@ -55,10 +56,12 @@ export async function enqueueReplies(db: SupabaseClient, now = new Date()) {
     if (settings.error) throw new Error(settings.error.message);
     if (settings.data?.automations_paused || !parsePolicy(settings.data?.channels).autoReply) continue;
     const since = new Date(now.getTime() - REPLY_WINDOW_MS).toISOString();
-    const convs = await db.from("conversations").select("id").eq("workspace_id", workspace_id).eq("status", "open")
+    const convs = await db.from("conversations").select("id,phone").eq("workspace_id", workspace_id).eq("status", "open")
       .gte("last_inbound_at", since).order("last_inbound_at").limit(PER_TICK * 5);
     if (convs.error) throw new Error(convs.error.message);
     for (const c of convs.data ?? []) {
+      // O webchat responde na própria requisição.
+      if (String(c.phone).startsWith("web:")) continue;
       const last = await db.from("messages").select("id").eq("workspace_id", workspace_id).eq("conversation_id", c.id)
         .eq("direction", "in").gte("created_at", since).order("created_at", { ascending: false }).limit(1);
       if (last.error) throw new Error(last.error.message);
@@ -72,4 +75,23 @@ export async function enqueueReplies(db: SupabaseClient, now = new Date()) {
   }
 }
 
-export const jobs: ModuleJobs = { handlers: {}, schedule: async (db) => { await enqueueNewLeads(db); await enqueueReplies(db); } };
+/** Uma tentativa por versão e por dia; o envio em si é idempotente por versão. */
+export async function enqueueProposals(db: SupabaseClient, now = new Date()) {
+  const on = await db.from("agent_configs").select("workspace_id").eq("agent", "attendance").eq("enabled", true).eq("autonomy", "execute");
+  if (on.error) throw new Error(on.error.message);
+  for (const { workspace_id } of on.data ?? []) {
+    const settings = await db.from("radar_settings").select("channels,automations_paused").eq("workspace_id", workspace_id).maybeSingle();
+    if (settings.error) throw new Error(settings.error.message);
+    if (settings.data?.automations_paused || !parseProposalPolicy(settings.data?.channels).autoSend) continue;
+    for (const versionId of await pendingProposals(db, workspace_id, now)) {
+      await createTask(db, workspace_id, {
+        agent: "attendance", kind: "attendance.proposal", title: "Enviar proposta validada",
+        input: { versionId }, dedupeKey: `proposal:${versionId}:${now.toISOString().slice(0, 10)}`,
+      });
+    }
+  }
+}
+
+export const jobs: ModuleJobs = {
+  handlers: {}, schedule: async (db) => { await enqueueNewLeads(db); await enqueueReplies(db); await enqueueProposals(db); },
+};

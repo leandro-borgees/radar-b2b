@@ -35,6 +35,8 @@ export async function autoReply(db: SupabaseClient, ws: string, o: {
   const conv = must(await db.from("conversations").select("id,contact_id,opportunity_id,status,assignee_id")
     .eq("workspace_id", ws).eq("id", o.conversationId).maybeSingle()) as Conv | null;
   if (!conv?.contact_id) return stop("Conversa sem contato.");
+  const channel = must(await db.from("conversations").select("phone").eq("workspace_id", ws).eq("id", conv.id).single()) as { phone: string };
+  if (channel.phone.startsWith("web:")) return stop("Conversa do webchat.");
   if (conv.status !== "open") return stop("Conversa aguardando pessoa ou encerrada.");
   if (conv.assignee_id) return stop("Conversa assumida por uma pessoa.");
 
@@ -43,7 +45,7 @@ export async function autoReply(db: SupabaseClient, ws: string, o: {
     .eq("conversation_id", conv.id).gte("created_at", since).order("created_at", { ascending: false }).limit(50)) as Msg[];
   const inbound = recent.find((m) => m.direction === "in");
   if (inbound?.id !== o.messageId) return stop("Há mensagem mais nova do cliente.");
-  const automatic = (m: Msg) => !!m.idempotency_key && /^(auto|seq):/.test(m.idempotency_key);
+  const automatic = (m: Msg) => !!m.idempotency_key && /^(auto|seq|proposal):/.test(m.idempotency_key);
   if (recent.some((m) => m.direction === "manual_log" || (m.direction === "out" && !automatic(m)))) {
     return stop("Uma pessoa está conduzindo a conversa.");
   }

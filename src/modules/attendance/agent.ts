@@ -1,5 +1,7 @@
 /** Agente de atendimento: qualifica leads e, se a política da operação permitir, responde no WhatsApp. */
 import type { AgentHandler } from "@/modules/agents/types";
+import { autoSendProposal } from "@/modules/sales/proposal-send";
+import { parsePolicy } from "./policy";
 import { autoReply } from "./reply";
 import { aiSchema, fieldLabel } from "./rules";
 import { qualifyLead } from "./service";
@@ -38,5 +40,15 @@ export const agents: AgentHandler[] = [{
       output: { ...r },
       needsHuman: r.needsHuman ? r.reason : undefined,
     };
+  },
+}, {
+  agent: "attendance", kind: "attendance.proposal", title: "Enviar proposta validada",
+  async run(ctx, input) {
+    if (ctx.autonomy !== "execute") return { summary: "Envio de proposta exige autonomia de execução no atendimento." };
+    const settings = await ctx.db.from("radar_settings").select("channels").eq("workspace_id", ctx.workspaceId).maybeSingle();
+    const hours = parsePolicy(settings.data?.channels);
+    const r = await ctx.tool("whatsapp.reply", () => autoSendProposal(ctx.db, ctx.workspaceId, String(input.versionId ?? ""),
+      { fromHour: hours.fromHour, toHour: hours.toHour }));
+    return { summary: r.sent ? (r.status === "recorded" ? "Proposta registrada em simulação: nada foi enviado." : "Proposta enviada.") : `Proposta não enviada: ${r.reason}`, output: { ...r } };
   },
 }];

@@ -4,6 +4,7 @@ import { sha256 } from "@/lib/crypto";
 import { brl, date } from "@/lib/format";
 import { adminClient } from "@/lib/supabase/admin";
 import { PUBLIC_VERSION_COLUMNS, publicItems } from "@/modules/sales/pricing";
+import { isDeclined } from "@/modules/sales/proposal-public";
 
 export const metadata = { title: "Proposta", robots: { index: false, follow: false }, referrer: "same-origin" as const };
 
@@ -25,6 +26,9 @@ export default async function Proposal({ params, searchParams }: { params: Promi
   ]);
   if (!quote || !version || !ws) return <main className="mx-auto max-w-lg p-6">A proposta está sendo atualizada. Volte em instantes.</main>;
   const items = publicItems(version.items);
+  const { data: decision } = version.status === "changes_requested"
+    ? await db.from("proposal_decisions").select("comment").eq("workspace_id", link.workspace_id).eq("quote_version_id", version.id).maybeSingle()
+    : { data: null };
   const expired = version.valid_until < new Date().toISOString().slice(0, 10);
   return (
     <main className="mx-auto max-w-2xl p-4 sm:p-8">
@@ -46,16 +50,18 @@ export default async function Proposal({ params, searchParams }: { params: Promi
       <p className="text-2xl font-bold">Total: {brl(version.total_cents)}</p>
       {version.scope && <p className="mt-4 whitespace-pre-line">{version.scope}</p>}
       {version.status === "approved" ? <p className="mt-6 bg-emerald-100 p-3">Proposta aprovada.</p>
+        : isDeclined(decision?.comment) ? <p className="mt-6 bg-stone-200 p-3">Proposta recusada. Obrigado pelo retorno.</p>
         : version.status === "changes_requested" ? <p className="mt-6 bg-amber-100 p-3">Ajuste solicitado. Aguarde a nova versão.</p>
         : expired ? <p className="mt-6 bg-amber-100 p-3">A validade desta proposta terminou.</p> : (
           <form action="/api/public/proposal" method="post" className="mt-6 space-y-3">
             <input type="hidden" name="token" value={token} />
             <input type="hidden" name="version" value={version.id} />
             <label className="block">Seu nome<input className={input} name="name" required minLength={2} maxLength={120} /></label>
-            <label className="block">Comentário (obrigatório para pedir ajuste)<textarea className={input} name="comment" maxLength={1000} rows={3} /></label>
+            <label className="block">Comentário (obrigatório para pedir revisão)<textarea className={input} name="comment" maxLength={1000} rows={3} /></label>
             <div className="flex flex-wrap gap-3">
               <button name="decision" value="approved" className="bg-emerald-800 px-4 py-3 font-semibold text-white">Aprovar a versão {version.version}</button>
-              <button name="decision" value="changes_requested" className="border border-stone-500 px-4 py-3">Pedir ajuste</button>
+              <button name="decision" value="changes_requested" className="border border-stone-500 px-4 py-3">Pedir revisão</button>
+              <button name="decision" value="declined" className="px-4 py-3 underline">Recusar proposta</button>
             </div>
           </form>
         )}

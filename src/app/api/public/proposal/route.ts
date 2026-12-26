@@ -1,12 +1,12 @@
 import { z } from "zod";
-import { sha256 } from "@/lib/crypto";
 import { adminClient } from "@/lib/supabase/admin";
+import { DECISIONS, decideProposal } from "@/modules/sales/proposal-public";
 import { formRefusal, guard, reply, textFields } from "@/modules/site/public-request";
 
 const schema = z.object({
   token: z.string().regex(/^[A-Za-z0-9_-]{32}$/),
   version: z.string().uuid(),
-  decision: z.enum(["approved", "changes_requested"]),
+  decision: z.enum(DECISIONS),
   name: z.string().trim().min(2).max(120),
   comment: z.string().trim().max(1000).default(""),
 });
@@ -26,8 +26,6 @@ export async function POST(request: Request) {
   const back = (key: "ok" | "erro", msg: string) =>
     new Response(null, { status: 303, headers: { Location: `/p/${token}?${key}=${encodeURIComponent(msg)}` } });
   if (decision === "changes_requested" && !comment) return back("erro", "Descreva o ajuste desejado.");
-  const { data, error } = await db.rpc("respond_proposal",
-    { p_token_hash: sha256(token), p_version: version, p_decision: decision, p_name: name, p_comment: comment || null });
-  if (error) throw new Error(error.message);
-  return back(data === "ok" || data === "ja_registrado" ? "ok" : "erro", MESSAGES[data as string] ?? "Não foi possível registrar.");
+  const data = await decideProposal(db, { token, version, decision, name, comment });
+  return back(data === "ok" || data === "ja_registrado" ? "ok" : "erro", MESSAGES[data] ?? "Não foi possível registrar.");
 }

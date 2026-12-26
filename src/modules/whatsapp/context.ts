@@ -35,8 +35,8 @@ export async function checkEligibility(admin: SupabaseClient, workspaceId: strin
   if (!contact.phone) return { reason: "Contato sem telefone.", temporary: false };
   if (await hasSuppression(admin, workspaceId, "whatsapp", contact.phone as string)) return { reason: "Número na lista de supressão.", temporary: false };
   const ws = must(await admin.from("workspaces").select("timezone, commercial_rules").eq("id", workspaceId).maybeSingle());
-  const conversations = (must(await admin.from("conversations").select("id, status, last_inbound_at")
-    .eq("workspace_id", workspaceId).eq("contact_id", o.contactId)) ?? []) as { id: string; status: string; last_inbound_at: string | null }[];
+  const conversations = (must(await admin.from("conversations").select("id, status, last_inbound_at, phone")
+    .eq("workspace_id", workspaceId).eq("contact_id", o.contactId)) ?? []) as { id: string; status: string; last_inbound_at: string | null; phone: string }[];
 
   const marketing = o.marketing || o.template?.category === "marketing";
   let negotiating = false;
@@ -64,7 +64,8 @@ export async function checkEligibility(admin: SupabaseClient, workspaceId: strin
   return evaluate({
     now, timeZone: (ws?.timezone as string) ?? "America/Sao_Paulo",
     permission: contact.whatsapp_permission as Permission, permissionAt: contact.permission_at,
-    lastInboundAt: conversations.map((c) => c.last_inbound_at).filter(Boolean).sort().at(-1) ?? null,
+    // Mensagem no chat do site não abre a janela de 24 h do WhatsApp.
+    lastInboundAt: conversations.filter((c) => !String(c.phone).startsWith("web:")).map((c) => c.last_inbound_at).filter(Boolean).sort().at(-1) ?? null,
     template: t && { kind: t.kind, category: t.category, internalApproved: !!t.internal_approved_at, providerStatus: t.provider_status },
     automated: o.automated, marketing: o.marketing,
     protectedAccount: contact.company_id ? await isProtected(admin, workspaceId, contact.company_id) : false,
