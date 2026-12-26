@@ -1,5 +1,7 @@
 # Integrações: conferência da documentação oficial (20/12/2026)
 
+> **Atualização 26/12/2026:** documento histórico, com trechos superados. As migrações vão até a 0021. Ver `radar-2.1/INTEGRACOES.md`.
+
 Levantado por três subagentes de leitura web. É um resumo do que eles relataram; itens "não confirmado" precisam de nova leitura antes de virar código.
 
 ## Alvo Supabase (conferido por leitura)

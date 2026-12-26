@@ -1,5 +1,7 @@
 # Matriz de requisitos
 
+> **Atualização 26/12/2026:** documento histórico, com trechos superados. Matriz atual em `radar-2.1/MATRIZ_FUNCIONAL.md`.
+
 Levantamento feito pela leitura do código, das migrações e dos documentos do repositório, em 20/12/2026.
 
 **Legenda de status:**

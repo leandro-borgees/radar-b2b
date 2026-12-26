@@ -1,5 +1,7 @@
 # Integrações
 
+> **Atualização 26/12/2026:** documento histórico, com trechos superados. Ver `../radar-2.1/INTEGRACOES.md`.
+
 Estado em 25/12/2026. Nenhuma integração externa foi exercitada contra o serviço real nesta documentação, e não foram feitas chamadas de rede para conferir versões ou escopos (regra desta tarefa). Quando o código fixa uma versão, ela está citada abaixo como está no código, sem confirmação atual.
 
 Conferência oficial feita em 20/12/2026 está em `docs/integracoes.md`. Esse arquivo é anterior ao Radar 2.0 e tem trechos desatualizados (por exemplo, diz que as migrações estão até a 0006). Regras de anúncios e conversões estão em `docs/anuncios.md`, que também tem trechos desatualizados. Use os dois como referência de origem, não como estado atual.
@@ -78,7 +80,7 @@ Conferência oficial feita em 20/12/2026 está em `docs/integracoes.md`. Esse ar
 - Consulta pública em `https://pncp.gov.br/api/consulta/v1/contratacoes/proposta` (lista de contratações com proposta aberta) e, para itens e arquivos de cada compra, em `https://pncp.gov.br/api/pncp/v1`.
 - Sem chave. Não busca por palavra: a coleta lista as compras abertas e filtra por termos configuráveis (brindes, canetas, garrafas, agendas, kits e similares).
 - Termos "kit" e "agenda" trazem ruído: "agenda" e "kit" aparecem em editais que não são de brindes. Revisão humana é obrigatória antes de criar oportunidade.
-- Coleta diária, com job próprio (`signals.pncp`). Não há monitoramento de PCA, atas, contratos nem de outras fontes de editais (ver `HOMOLOGACAO.md`, seção de limitações).
+- Coleta diária, com job próprio (`signals.pncp`). Atas, contratos e PCA são consultados (`src/modules/tenders/extras.ts`); outras fontes de editais, não.
 
 ### 3.7 Fontes de sinais e de empresas
 

@@ -1,5 +1,7 @@
 # Arquitetura do Radar B2B 2.0
 
+> **Atualização 26/12/2026:** documento histórico, com trechos superados. Há 21 migrações (0001–0021, aplicadas) e módulos novos (health, privacy).
+
 Estado em 25/12/2026, branch `radar-2.0`. Este documento descreve o código como está. Não é promessa de funcionamento em produção: o estado de cada fase está em `HOMOLOGACAO.md`, e as pendências em `ROADMAP.md`.
 
 Documentos relacionados: `AGENTES.md` (agentes de IA e aprovações), `INTEGRACOES.md` (provedores externos), `SEGURANCA.md` (isolamento, travas e riscos), `OPERACAO.md` (ordem de publicação, rollback, worker), `HOMOLOGACAO.md` (matrizes das 12 fases e dos 15 roteiros), `INVENTARIO.md` (antes e depois), `CONTRATOS.md` (regras entre as frentes de desenvolvimento).

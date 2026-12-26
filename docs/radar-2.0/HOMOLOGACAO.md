@@ -1,5 +1,7 @@
 # Homologação
 
+> **Atualização 26/12/2026:** documento histórico, com trechos superados. PCA, atas e contratos agora são consultados, a pausa geral foi ampliada e as migrações vão até a 0021 (todas aplicadas). Estado atual em `../radar-2.1/`.
+
 Estado em 25/12/2026.
 
 **Nenhuma fase está homologada.** Todas as 12 fases estão como "implementado" (com testes locais) ou "parcial". Dependências externas estão como "bloqueado externamente". O Radar 2.0 não está pronto para produção: as migrações 0011 a 0019 já estão no Supabase (também a 0020, de permissões); o código foi publicado em 26/12/2026; falta abrir as telas contra o Supabase real, exercitar os serviços reais e configurar a operação.
@@ -281,7 +283,7 @@ Limitações conhecidas:
 - Vídeo não conectado a provedor.
 - Imagem paga exige `OPENAI_IMAGE_MODEL`, `ALLOW_LIVE_MEDIA`, aprovação e worker.
 - Verificação de alegações em peças criativas é por padrões de texto.
-- PCA, atas, contratos e outras fontes de editais não são monitorados.
+- Atas, contratos e PCA têm código (não homologado); outras fontes de editais não são monitoradas.
 - Prefixos de CNAE de parceiros não conferidos no IBGE.
 - Termos "kit" e "agenda" do PNCP trazem ruído.
 - Portaria de SP só dá meses para alguns feriados; datas de feiras a reconferir.

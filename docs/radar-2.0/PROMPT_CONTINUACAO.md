@@ -1,5 +1,7 @@
 # Prompt de continuação — Radar B2B 2.0 (estado em 26/12/2026)
 
+> **Atualização 26/12/2026:** documento histórico, com trechos superados. Use `../radar-2.1/CONTINUACAO.md`.
+
 Cole este texto numa sessão nova, aberta em `C:\Users\User\OneDrive\Documentos\radar-b2b`.
 
 ---

@@ -1,5 +1,7 @@
 # Segurança, conformidade e riscos
 
+> **Atualização 26/12/2026:** documento histórico, com trechos superados. Ver também `../radar-2.1/SEGURANCA.md`.
+
 Estado em 25/12/2026. Este documento lista os controles que o código tem, onde estão e como foram testados. Não é uma auditoria externa nem um teste de invasão. Itens sem controle ou sem teste estão marcados como tal.
 
 ## 1. Isolamento entre operações

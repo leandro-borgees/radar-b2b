@@ -1,5 +1,7 @@
 # Operação
 
+> **Atualização 26/12/2026:** documento histórico, com trechos superados. Ver `radar-2.1/ATIVACAO_AGEU.md` e `radar-2.1/SEGURANCA.md`.
+
 Este documento descreve a operação do Radar B2B com base no código do repositório. Itens marcados como "não verificado" não foram testados em ambiente real. Nada foi verificado ao vivo com WhatsApp, Google, Meta ou OpenAI, nem em navegador. Ver `docs/matriz-requisitos.md`.
 
 ## Componentes

@@ -1,5 +1,7 @@
 # Operação, publicação e rollback
 
+> **Atualização 26/12/2026:** documento histórico, com trechos superados. Migrações até a 0021 já aplicadas; agora existem `/api/health`, `/configuracoes/saude` e alertas internos.
+
 Estado em 25/12/2026. **As migrações 0011 a 0019 foram aplicadas no Supabase de produção. O Radar 2.0 foi publicado no `main` em 26/12/2026 e está no ar; segue sem homologação com os serviços reais.** O esquema real foi comparado com um banco local montado pelos mesmos arquivos: colunas, restrições, índices, políticas e gatilhos iguais; só a função `private.bind_art_version` (0007) difere num comentário. A `0020_tighten_permissions` foi aplicada em 26/12/2026. Não reaplique as migrações 0011 a 0019; os passos de aplicação abaixo ficam como registro.
 
 Documentos relacionados: `docs/operacao.md` (operação do dia a dia, anterior ao 2.0), `docs/publicacao-vercel.md` e `docs/publicacao-vps.md` (passos de hospedagem), `SEGURANCA.md` (travas e riscos).
@@ -185,7 +187,7 @@ select status, count(*) from public.approvals group by status;
 ## 8. Observabilidade
 
 - Logs em JSON, uma linha por evento, em stdout (sucesso) e stderr (erro). Exemplos e campos em `docs/operacao.md`.
-- Não há agregação de logs, métrica, alerta ou endpoint de saúde. Quem monitora precisa coletar os logs do contêiner ou da Vercel.
+- Há `/api/health` e alertas internos (2.1, ainda não publicados); não há agregação de logs nem métrica externa. Quem monitora precisa coletar os logs do contêiner ou da Vercel.
 - Tabelas com trilha: `jobs`, `agent_runs`, `tool_calls`, `ai_usage`, `webhook_events`, `source_runs` (coleta de fontes), `audit_log`.
 
 ## 9. Backup e chaves

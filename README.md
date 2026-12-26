@@ -15,9 +15,9 @@ Aplicação web multiempresa (cada **operação** é um workspace isolado) para 
 
 A operação é descrita em `docs/contratos.md`. Integrações e limites de cada provedor estão em `docs/integracoes.md` e `docs/anuncios.md`. Operação do dia a dia está em `docs/operacao.md`. O que está implementado, parcial ou não verificado está em `docs/matriz-requisitos.md`.
 
-**Estado atual (Radar 2.0, branch `radar-2.0`, 25/12/2026):** as fases 1 a 12 do Radar 2.0 estão implementadas ou parciais, com testes locais (44 arquivos, 474 testes passando). **Nenhuma fase está homologada.** No Supabase estão aplicadas da `0011` à `0019` (25/12/2026). A `0020_tighten_permissions` foi aplicada em 26/12/2026. O Radar 2.0 foi publicado no `main` em 26/12/2026 e está no ar; segue sem homologação com os serviços reais. Nada foi verificado ao vivo com WhatsApp, Google, Meta, OpenAI ou Anthropic, nem em navegador. Antes de publicar, leia `docs/radar-2.0/OPERACAO.md` (ordem de publicação e rollback) e `docs/radar-2.0/HOMOLOGACAO.md` (estado de cada fase e ações que dependem de autorização).
+**Estado atual (26/12/2026):** o Radar 2.0 está publicado no `main`. O Radar 2.1 está no branch `radar-2.1`, **não publicado**: typecheck, lint, build e 723 testes passam (1 pulado, 1 `todo`). Migrações até a 0021 aplicadas (a 0021 sem backup verificado). **Nenhum provedor foi homologado** e nada está 100% funcional.
 
-Documentação do Radar 2.0 em `docs/radar-2.0/`: `ARQUITETURA.md`, `AGENTES.md`, `INTEGRACOES.md`, `SEGURANCA.md`, `OPERACAO.md`, `HOMOLOGACAO.md`, `ROADMAP.md`, `INVENTARIO.md` e `CONTRATOS.md`.
+Comece por `docs/radar-2.1/`: `MATRIZ_FUNCIONAL.md`, `ATIVACAO_AGEU.md`, `HOMOLOGACAO.md`, `INTEGRACOES.md`, `SEGURANCA.md`, `CONTINUACAO.md` e `EXECUCAO.md`. A documentação do 2.0 continua em `docs/radar-2.0/`.
 
 ## Requisitos
 
@@ -43,7 +43,7 @@ Dependências principais: Next.js 16.5.3, React 19.3.1, `@supabase/ssr`, `@supab
    cp .env.example .env.local
    ```
 
-3. Aplicar as migrações de `supabase/migrations` no projeto Supabase, em ordem (0001 a 0019). Antes de aplicar em produção, siga `docs/radar-2.0/OPERACAO.md`, seção 4.
+3. Aplicar as migrações de `supabase/migrations` no projeto Supabase, em ordem (0001 a 0021). Antes de aplicar em produção, siga `docs/radar-2.0/OPERACAO.md`, seção 4.
 
 4. Criar a operação e, se necessário, convidar o proprietário (ver "Primeiro acesso do proprietário"):
 
@@ -82,6 +82,13 @@ O modelo está em `.env.example`. Os nomes abaixo são os que o código lê.
 | `ANTHROPIC_MODEL` | Não (padrão `claude-sonnet-5-6`) | Modelo do Claude. Opus e acima são ignorados. |
 | `OPENAI_API_KEY` / `OPENAI_MODEL` | Não | IA assistida com OpenAI, usada quando não há chave da Anthropic. |
 | `AI_PROVIDER` | Não | `anthropic` ou `openai` força o provedor; se ele não estiver configurado, o resultado sai por regras simples. |
+| `ANTHROPIC_MODEL_STANDARD` / `ANTHROPIC_MODEL_ECONOMY` / `OPENAI_MODEL_ECONOMY` | Não | Modelos por nível de tarefa. |
+| `OPENAI_IMAGE_MODEL`, `ALLOW_LIVE_MEDIA`, `STUDIO_IMAGE_DAILY_LIMIT` | Para imagem | Geração paga, com aprovação. |
+| `VIDEO_PROVIDER`, `RUNWAYML_API_SECRET`, `STUDIO_VIDEO_DAILY_LIMIT` | Para vídeo | Runway. |
+| `RESEND_API_KEY`, `RESEND_WEBHOOK_SECRET` | Para e-mail | Sem chave, simulado. |
+| `RESEARCH_DAILY_LIMIT` / `RESEARCH_MAX_SEARCHES` | Não (20 / 4) | Cota de pesquisas por operação e buscas por pesquisa. |
+| `META_LEADS_VERIFY_TOKEN` | Para Lead Ads | Verificação do webhook. |
+| `CRON_SECRET` | Na Vercel | Protege `/api/cron` e os detalhes de `/api/health`. |
 | `OPENAI_MONTHLY_TOKEN_LIMIT` | Não (padrão `200000`) | Limite mensal de tokens por operação (entrada + saída), válido para Claude e OpenAI. |
 
 ## Migrações
@@ -109,13 +116,17 @@ Arquivos em `supabase/migrations`. Não há migração de desfazer (rollback) no
 | `0017_quote_floor.sql` | Piso de margem e prazo pedido nos custos da versão da cotação. |
 | `0018_studio_indexes.sql` | Índices da biblioteca do estúdio. |
 | `0019_guard_authorship.sql` | Autoria de aprovação de peça criativa e de verificação de edital protegida no banco. |
+| `0020_tighten_permissions.sql` | Permissões mais restritas. |
+| `0021_research_runs.sql` | Registro das pesquisas na web (cota diária e histórico). |
 
 **Estado das migrações (25/12/2026):**
 
 - 0001 a 0007: registradas como aplicadas no projeto Supabase em 20/12/2026. Esta documentação não tem acesso ao Supabase e não reconferiu isso.
 - 0008 a 0010: estado no Supabase não confirmado.
 - 0011 a 0019: aplicadas em 25/12/2026.
-- 0020: aplicada em 26/12/2026 (permissões). Ordem e verificações em `docs/radar-2.0/OPERACAO.md`, seção 4.
+- 0020: aplicada em 26/12/2026 (permissões).
+- 0021: aplicada em 26/12/2026 a pedido do dono, sem backup verificado. Nenhuma pendente.
+- Ordem e verificações em `docs/radar-2.0/OPERACAO.md`, seção 4.
 - Não há migração de desfazer no repositório. A reversão está em `docs/radar-2.0/OPERACAO.md`, seção 5.
 
 ## Comandos
@@ -140,7 +151,7 @@ Fluxo previsto pelo código:
 
 3. O comando imprime um link `/convite/[token]`, válido por 7 dias. Abra-o e defina a senha. Nenhum e-mail é enviado pelo script.
 
-No Supabase (Authentication > URL Configuration), libere `${NEXT_PUBLIC_APP_URL}/convite/*/confirmar` e mantenha a confirmação de e-mail ativa. Este fluxo ainda não foi testado ao vivo. Não há "esqueci a senha".
+No Supabase (Authentication > URL Configuration), libere `${NEXT_PUBLIC_APP_URL}/convite/*/confirmar` e mantenha a confirmação de e-mail ativa. Este fluxo ainda não foi testado ao vivo. A recuperação de senha está em `/senha` (envio do e-mail não testado ao vivo).
 
 Depois do acesso, o proprietário convida a equipe por `/configuracoes/equipe`.
 
@@ -150,9 +161,9 @@ Depois do acesso, o proprietário convida a equipe por `/configuracoes/equipe`.
 - `src/modules`: regras de domínio, 28 módulos (lista em `docs/radar-2.0/ARQUITETURA.md`, seção 6).
 - `src/worker/index.ts`: processo de jobs e agendador.
 - `src/lib`: autenticação, papéis, clientes Supabase, criptografia, jobs e variáveis de ambiente.
-- `supabase/migrations`: schema, RLS e gatilhos (19 migrações).
+- `supabase/migrations`: schema, RLS e gatilhos (21 migrações).
 - `scripts/bootstrap.ts`: criação da operação e primeiro convite. Os scripts `scripts/e2e*.ts` gravam no Supabase de `.env.local`; ver `docs/radar-2.0/OPERACAO.md`.
-- `tests`: 44 arquivos de teste com Vitest. O banco é testado em PGlite; os roteiros E2E ficam em `tests/e2e/roteiros.test.ts`.
+- `tests`: testes com Vitest. O banco é testado em PGlite; os roteiros E2E ficam em `tests/e2e/roteiros.test.ts`.
 - `docs`: documentação de operação, requisitos, anúncios, integrações e contratos entre frentes; `docs/radar-2.0/` tem a documentação do Radar 2.0.
 
 ## Documentação relacionada

@@ -1,5 +1,7 @@
 # Anúncios, atribuição e conversões
 
+> **Atualização 26/12/2026:** documento histórico, com trechos superados. Pausa, reativação e verba agora podem ser feitas pelo app, com autorização em `/anuncios/autorizacoes` (não homologado).
+
 Somente **Google Ads (Busca)** e **Instagram Ads**. Facebook, Messenger, Audience Network e Threads são bloqueados.
 Conferência da documentação em 20/12/2026. Nenhuma chamada real a Google ou Meta foi feita: tudo abaixo está sem teste contra as APIs.
 
@@ -35,8 +37,8 @@ O worker (`npm run worker`) importa métricas (últimos 7 dias, uma vez por dia)
 
 - **Publicação:** exige `ALLOW_LIVE_ADS=true`, conexão `connected`, aprovação de um proprietário ainda ativo para o
   conteúdo atual (hash de canal, nome, conta, verba e rascunho) e clique do proprietário. Sem isso: simulação
-  registrada no histórico. Tudo é criado **pausado**; ativação e mudanças posteriores são feitas no gerenciador da
-  plataforma (o app não sincroniza edições; duplique para um novo rascunho).
+  registrada no histórico. Tudo é criado **pausado**; pausa, reativação e verba podem ser feitas pelo app com autorização;
+  o app não sincroniza edições feitas na plataforma (duplique para um novo rascunho).
 - **Google:** um único mutate atômico, precedido de `validateOnly`. Display e parceiros de pesquisa desligados
   (parceiros de pesquisa podem ser ligados no rascunho). Negativas da campanha são repetidas em cada grupo.
   Lance `manualCpc`. Localização é obrigatória. Declaração fixa: não contém propaganda política da UE.

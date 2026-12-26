@@ -1,5 +1,7 @@
 # Roteiro: Radar 2.0
 
+> **Atualização 26/12/2026:** documento histórico, com trechos superados. PCA, atas e contratos já têm código. Pendências atuais em `../radar-2.1/CONTINUACAO.md`.
+
 Branch `radar-2.0` (local). `main` publica em produção; não enviar sem autorização.
 
 ## Situação em 25/12/2026
@@ -44,7 +46,7 @@ Itens do prompt master sem cobertura completa no código:
 
 - Adaptador de API de anúncios para alterar campanha publicada.
 - Conexão de vídeo.
-- Monitoramento de PCA, atas, contratos e outras fontes de editais.
+- Outras fontes de editais além do PNCP (atas, contratos e PCA já têm código).
 - Coleta de fontes reais de sinais (nenhuma foi coletada).
 - Verificação de alegações de peças criativas além de padrões de texto.
 - Conferência de prefixos de CNAE dos parceiros contra o IBGE.
