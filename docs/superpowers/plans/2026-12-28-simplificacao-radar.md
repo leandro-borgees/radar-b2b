@@ -293,22 +293,30 @@ git add -A
 git commit -m "refactor: ads vira leitura de métrica; intel perde concorrência e calendário"
 ```
 
-### Task 6: Trimar `marketing` (sem agente de tráfego) e confirmar `cadence`
+### Task 6: Trimar `marketing` (sem agente de tráfego), cortar a recomendação de mídia em `ads`, e confirmar `cadence`
+
+> **Escopo ampliado em 29/12/2026.** A 1ª tentativa desta tarefa achou que `marketing/agent.ts` (agente `traffic`) não é código morto: é o motor que roda `/anuncios/recomendacoes` (`runAnalysis()`), a tela de sugestão de mídia pela IA que a Tarefa 5 tinha mantido de propósito (lá, `funnel.ts`, `audience.ts`, `terms.ts`, `proposals.ts`, `recommend.ts`/`analysis.ts` foram mantidos porque alimentam essa tela). Perguntado, o dono decidiu **cortar a recomendação de mídia também**, não só o agente — então esta tarefa agora inclui apagar a tela e os arquivos de `ads` que só existem pra ela, além do que já estava planejado para `marketing`/`cadence`.
 
 **Files:**
+- Delete: `src/app/(app)/anuncios/recomendacoes/` (`page.tsx`, `actions.ts`) — a tela inteira de sugestão de mídia
+- Delete em `src/modules/ads/`: `funnel.ts`, `audience.ts`, `terms.ts`, `proposals.ts`, `recommend.ts`, `analysis.ts` — **conferir primeiro, um por um, se algum é usado por mais alguma coisa além da tela `/anuncios/recomendacoes`** (ex.: o painel de métrica simples que a Tarefa 5 manteve). Se algum tiver outro consumidor legítimo, ele fica (ou só a parte usada por `/anuncios/recomendacoes` sai, mantendo o resto) — não é pra apagar um arquivo usado em outro lugar só porque está nesta lista.
 - Delete em `src/modules/marketing/`: `agent.ts` (agente `traffic`), e qualquer arquivo só usado por ele (mapear no Step 1)
-- Keep: `attribution.ts`, `channels.ts`, `report.ts`, `report-data.ts` (confirmado na Tarefa 3 que não depende de reputation — nada a trimar), `jobs.ts` (sem o job do agente de tráfego)
+- Modify: `src/modules/agents/registry.ts`, `handlers.ts`, `cycle.ts` — remove o registro do agente `traffic` (a Tarefa 5 já tinha removido `ads.change`/`calendar.read`/`competitors.save` das ferramentas; agora o agente inteiro sai, já que não sobra ferramenta nenhuma pra ele)
+- Keep: `src/modules/ads/account.ts`, `adapter.ts` (se ainda existir — conferir, a Tarefa 5 pode já ter removido), `connections.ts`, `oauth.ts`, `google.ts`, `meta.ts`, `http.ts`, `jobs.ts`, `metrics.ts`, `freshness.ts` — o painel de métrica pura, sem sugestão de IA
+- Keep: `src/modules/marketing/attribution.ts`, `channels.ts`, `report.ts`, `report-data.ts` (confirmado na Tarefa 3 que não depende de reputation — nada a trimar), `jobs.ts` (sem o job do agente de tráfego)
 - Modify: `src/worker/tick.ts` (remover o job do agente `traffic` de `marketing`, se registrado à parte)
-- Test: `tests/cadence*.test.ts` — rodar sem alterar; é só confirmação de que `cadence` não quebrou com as remoções das Tarefas 3-4
+- Test: `tests/cadence*.test.ts` — rodar sem alterar; é só confirmação de que `cadence` não quebrou com as remoções das Tarefas 3-5
 
 **Interfaces:** nenhuma nova.
 
-- [ ] **Step 1: Mapear o que `marketing/agent.ts` usa e quem usa `marketing/agent.ts`**
+- [ ] **Step 1: Mapear o que `marketing/agent.ts` usa, quem usa `marketing/agent.ts`, e o que mais (além da tela `/anuncios/recomendacoes`) usa cada arquivo de `ads/` da lista de apagar acima**
 
 Run: `grep -n "from \"@/modules" src/modules/marketing/agent.ts`
 Run: `grep -rln "marketing/agent" src/`
+Run, para cada arquivo de `ads/` da lista: `grep -rln "modules/ads/<nome-sem-extensão>" src/ --include=*.ts --include=*.tsx | grep -v "^src/modules/ads/\|^src/app/(app)/anuncios/recomendacoes/"`
+Expected (último grep): vazio — se não estiver, decida por arquivo (manter o resto, cortar só a parte usada pela tela) em vez de apagar tudo cegamente.
 
-- [ ] **Step 2: Apagar `marketing/agent.ts` e ajustar `jobs.ts`/`tick.ts`**
+- [ ] **Step 2: Apagar a tela `/anuncios/recomendacoes/`, os arquivos de `ads/` confirmados como exclusivos dela, `marketing/agent.ts`, e o registro do agente `traffic` em `agents/{registry,handlers,cycle}.ts`; ajustar `jobs.ts`/`tick.ts`**
 
 - [ ] **Step 3: Rodar a suíte completa de `cadence`**
 
