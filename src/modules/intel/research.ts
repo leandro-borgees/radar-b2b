@@ -76,7 +76,8 @@ export async function runResearch(deps: ResearchDeps, request: string): Promise<
     return { error: result.error };
   }
 
-  const { fresh, duplicates } = await unknown(db, workspaceId, result.items);
+  const monthStart = `${deps.today.slice(0, 7)}-01`;
+  const { fresh, duplicates } = await unknown(db, workspaceId, result.items, monthStart);
   const added = deps.autoSave && fresh.length ? await saveFoundItems(db, workspaceId, fresh) : 0;
   const runId = await log({ status: "done", results: logged(trace, fresh), found: result.items.length, duplicates, added });
   const notice = [result.notice, duplicates && `${duplicates} já registrado(s) antes, não repetido(s).`]
@@ -92,7 +93,7 @@ const logged = (trace: Trace | undefined, items: FoundItem[]) => (trace?.hits ??
 }));
 
 /** Tira o que já virou sinal (mesma chave, ou mesma empresa na mesma página) e marca empresa já cadastrada. */
-async function unknown(db: SupabaseClient, workspaceId: string, items: FoundItem[]) {
+async function unknown(db: SupabaseClient, workspaceId: string, items: FoundItem[], monthStart: string) {
   if (!items.length) return { fresh: [] as FoundItem[], duplicates: 0 };
   const read = async (column: string, values: string[]) => {
     const { data, error } = await db.from("signals").select("company_name,source_url,dedupe_key")
@@ -106,8 +107,13 @@ async function unknown(db: SupabaseClient, workspaceId: string, items: FoundItem
   ]);
   const keys = new Set(byKey.map((s) => s.dedupe_key));
   const pages = new Set(byUrl.map((s) => `${normalizeName(s.company_name)}|${sameUrl(s.source_url ?? "")}`));
+  const { data: sameMonth, error: monthError } = await db.from("signals").select("company_name")
+    .eq("workspace_id", workspaceId).gte("collected_at", `${monthStart}T00:00:00`);
+  if (monthError) throw new Error(monthError.message);
+  const suppressed = new Set((sameMonth as { company_name: string }[]).map((s) => normalizeName(s.company_name)));
   const companies = await loadCandidates({ db, workspaceId, timezone: "", rules: {} });
-  const fresh = items.filter((c) => !keys.has(dedupeKey(c)) && !pages.has(`${normalizeName(c.companyName)}|${sameUrl(c.sourceUrl ?? "")}`))
+  const fresh = items.filter((c) => !keys.has(dedupeKey(c)) && !pages.has(`${normalizeName(c.companyName)}|${sameUrl(c.sourceUrl ?? "")}`)
+      && !suppressed.has(normalizeName(c.companyName)))
     .map((c) => ({ ...c, inCrm: matchCompany({ company: c.companyName }, companies).kind !== "new" }));
   return { fresh, duplicates: items.length - fresh.length };
 }
