@@ -6,7 +6,7 @@ import { requireContext } from "@/lib/auth";
 import { brl, date } from "@/lib/format";
 import { COMMERCIAL } from "@/lib/roles";
 import { commercialMembers } from "@/modules/crm/server";
-import { loadConfirmed, quotePath } from "@/modules/meetings/confirmed";
+import { loadConfirmed, quotePath } from "@/modules/crm/confirmed";
 import { FACT_KINDS } from "@/modules/meetings/extract";
 import { BASIS, followUp, getMeeting, ORIGIN } from "@/modules/meetings/service";
 import { estimateTranscription, transcriptionConfig } from "@/modules/meetings/transcribe";

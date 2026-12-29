@@ -5,7 +5,6 @@ import { createQuoteDraft, loadCatalog } from "@/modules/attendance/service";
 import { recommend } from "@/modules/attendance/rules";
 import { loadCatalog as commercialCatalog } from "@/modules/kits/catalog";
 import { journeys, loadFunnelEvents, stageTimes, TRANSITIONS } from "@/modules/reports/events";
-import { cleanInputs, goalPlan, listScenarios, saveScenario } from "@/modules/reports/scenarios";
 import { rangeOptions, NO_EXTRAS, stockWarnings } from "@/modules/sales/briefing";
 import { freshDb, seedWorkspace } from "./db-harness";
 import { pgClient } from "./pg-client";
@@ -62,18 +61,6 @@ describe("eventos canônicos do funil", () => {
   });
 });
 
-describe("cenários salvos", () => {
-  it("guarda só premissas, recalcula e recusa vazio", async () => {
-    const values = { falta: "100000", ticket: "5000", lead: "30", pedido: "20", dias: "22", outra: "x", kind: "goal" };
-    await saveScenario(db, ws, { name: "Base de novembro", kind: "goal", values, fromHistory: false });
-    const [saved] = (await listScenarios(db, ws))!;
-    expect(saved.inputs).toEqual({ falta: "100000", ticket: "5000", lead: "30", pedido: "20", dias: "22" });
-    expect(goalPlan(saved.inputs)).toEqual({ orders: 20, proposals: 100, leads: 334, leadsPerDay: 16, proposalsPerDay: 5 });
-    expect(goalPlan({})).toHaveProperty("error");
-    expect(cleanInputs("weekly", { close: "25", novo_close: "30", base: "historico" })).toEqual({ close: "25", novo_close: "30" });
-    await expect(saveScenario(db, ws, { name: "Vazio", kind: "goal", values: {}, fromHistory: false })).rejects.toThrow(/premissas/);
-  });
-});
 
 describe("embalagem, serviço e estoque", () => {
   const product = async (name: string, kind: string, stock: number | null) => {

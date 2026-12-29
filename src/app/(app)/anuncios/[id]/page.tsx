@@ -6,13 +6,9 @@ import { flag } from "@/lib/env";
 import { brl, date } from "@/lib/format";
 import { approvalValid, type CampaignRow } from "@/modules/ads/gate";
 import type { PostCheck } from "@/modules/ads/check";
-import { applyPiece, PIECE_KINDS, storageDownload, usableImage } from "@/modules/ads/studio-piece";
-import { adminClient } from "@/lib/supabase/admin";
-import { sha256 } from "@/lib/crypto";
-import { loadAsset } from "@/modules/studio/service";
 import { ALLOWED_POSITIONS } from "@/modules/ads/placements";
 import { googleSpecSchema, instagramSpecSchema, specHash, SUGGESTED_KEYWORDS, validateCampaign, WHATSAPP_BLOCK_REASON } from "@/modules/ads/spec";
-import { approveBudget, duplicateCampaign, publish, recheckRemote, reviewContent, saveCampaign, useImage, usePiece } from "../actions";
+import { approveBudget, duplicateCampaign, publish, recheckRemote, reviewContent, saveCampaign } from "../actions";
 import { CHANNEL, STATUS } from "../labels";
 
 const POSITION: Record<string, string> = { stream: "Feed", story: "Stories", reels: "Reels" };
@@ -103,7 +99,7 @@ function InstagramFields({ spec }: { spec: unknown }) {
 }
 
 export default async function Page({ params, searchParams }: {
-  params: Promise<{ id: string }>; searchParams: Promise<{ ok?: string; erro?: string; peca?: string; grupo?: string; imagem?: string }>;
+  params: Promise<{ id: string }>; searchParams: Promise<{ ok?: string; erro?: string }>;
 }) {
   const { id } = await params;
   const sp = await searchParams;
@@ -111,15 +107,8 @@ export default async function Page({ params, searchParams }: {
   const { data } = await supabase.from("campaigns").select("*").eq("workspace_id", workspace.id).eq("id", id).maybeSingle();
   if (!data) notFound();
   const c = data as CampaignRow;
-  const piecesQuery = supabase.from("creative_assets").select("id,kind,version,body").eq("workspace_id", workspace.id)
-    .in("kind", PIECE_KINDS).in("status", ["approved", "exported"]).eq("is_simulation", false)
-    .order("created_at", { ascending: false }).limit(30);
-  const approvedLog = supabase.from("campaign_changes").select("change").eq("workspace_id", workspace.id).eq("campaign_id", id)
+  const lastApproved = await supabase.from("campaign_changes").select("change").eq("workspace_id", workspace.id).eq("campaign_id", id)
     .contains("change", { type: "budget_approved" }).order("created_at", { ascending: false }).limit(1);
-  const [pieces, lastApproved, chosen] = await Promise.all([
-    piecesQuery, approvedLog, sp.peca && /^[0-9a-f-]{36}$/.test(sp.peca) ? loadAsset(supabase, workspace.id, sp.peca) : null,
-  ]);
-  const group = Math.max(0, (Number(sp.grupo) || 1) - 1);
   const [connections, changes] = await Promise.all([
     supabase.from("connections").select("id,display_name,status").eq("workspace_id", workspace.id)
       .eq("provider", c.channel === "google_search" ? "google_ads" : "instagram_ads").order("display_name"),
@@ -130,20 +119,6 @@ export default async function Page({ params, searchParams }: {
   const editable = (role === "owner" || role === "media") && !c.external_id && c.status !== "publishing";
   const approved = approvalValid(c);
   const hidden = <input type="hidden" name="id" value={c.id} />;
-  const attached = c.channel === "instagram" ? instagramSpecSchema.safeParse(c.spec).data?.studioImage : undefined;
-  const uuid = (v?: string) => (v && /^[0-9a-f-]{36}$/.test(v) ? v : null);
-  const [images, attachedAsset, pickedAsset] = await Promise.all([
-    supabase.from("creative_assets").select("id,version,format,created_at").eq("workspace_id", workspace.id).eq("kind", "image")
-      .in("status", ["approved", "exported"]).order("created_at", { ascending: false }).limit(30),
-    attached ? loadAsset(supabase, workspace.id, attached.assetId) : null,
-    editable && c.channel === "instagram" && uuid(sp.imagem) ? loadAsset(supabase, workspace.id, uuid(sp.imagem)!) : null,
-  ]);
-  // O acesso já passou pela RLS na leitura da peça; o arquivo privado é lido pelo servidor.
-  const attachedUrl = attachedAsset?.storage_path
-    ? (await adminClient().storage.from("private-files").createSignedUrl(attachedAsset.storage_path, 300)).data?.signedUrl : null;
-  const picked = usableImage(pickedAsset) ? pickedAsset : null;
-  const pickedBytes = picked ? await storageDownload(adminClient())(picked.storage_path).catch(() => null) : null;
-  const preview = editable && chosen ? applyPiece(c.channel, c.spec, chosen, group) : null;
   const current = { name: c.name, daily_budget_cents: Number(c.daily_budget_cents), spec: c.spec };
   const snapshot = (lastApproved.data?.[0]?.change as { snapshot?: unknown } | undefined)?.snapshot;
   const remote = (c.effective_config as { postCheck?: PostCheck } | null)?.postCheck;
@@ -197,75 +172,8 @@ export default async function Page({ params, searchParams }: {
             )}
           </div>
         </Card>
-        {editable && (
-          <Card title="Usar peça aprovada do estúdio (texto)">
-            {pieces.data?.length ? (
-              <form className="flex flex-wrap items-end gap-3">
-                <Field label="Peça">
-                  <select name="peca" defaultValue={sp.peca ?? ""} className={inputCls}>
-                    {pieces.data.map((p) => <option key={p.id} value={p.id}>v{p.version} · {String(p.body ?? "").slice(0, 70)}</option>)}
-                  </select>
-                </Field>
-                {c.channel === "google_search" && (
-                  <Field label="Grupo (número)"><input name="grupo" type="number" min={1} defaultValue={group + 1} className={inputCls} /></Field>
-                )}
-                <button className={ghostCls}>Ver antes e depois</button>
-              </form>
-            ) : <p className="text-sm text-stone-600">Nenhuma peça de texto aprovada.</p>}
-            {preview && "error" in preview && <p role="alert" className="mt-2 text-sm text-red-900">{preview.error}</p>}
-            {preview && "spec" in preview && (
-              <form action={usePiece} className="mt-3 space-y-2 text-sm">
-                {hidden}
-                <input type="hidden" name="piece" value={chosen!.id} />
-                <input type="hidden" name="piece_hash" value={sha256(chosen!.body ?? "")} />
-                <input type="hidden" name="hash" value={specHash(c)} />
-                <input type="hidden" name="group" value={group} />
-                <Diff before={current} after={{ ...current, spec: preview.spec }} />
-                <button className={buttonCls}>Aplicar ao rascunho</button>
-              </form>
-            )}
-          </Card>
-        )}
-        {c.channel === "google_search" ? (
-          editable && <Card title="Imagem"><p className="text-sm text-stone-600">O anúncio de pesquisa responsivo do Google, o tipo criado aqui, é só texto: não aceita imagem.</p></Card>
-        ) : (editable || attached) && (
-          <Card title="Imagem do anúncio">
-            {attached && (
-              <figure className="mb-3 text-sm">
-                {attachedUrl ? (
-                  // eslint-disable-next-line @next/next/no-img-element -- URL assinada e temporária
-                  <img src={attachedUrl} alt="Imagem anexada ao anúncio" className="max-h-80 rounded-md" />
-                ) : <p role="alert" className="text-red-900">Não foi possível carregar a imagem anexada.</p>}
-                <figcaption>Imagem do estúdio anexada: versão {attached.version} (arquivo {attached.sha256.slice(0, 8)}). A aprovação da verba cobre este arquivo.
-                  {attachedAsset?.is_simulation && " Ilustração: não é foto do produto."}</figcaption>
-              </figure>
-            )}
-            {editable && (images.data?.length ? (
-              <form className="flex flex-wrap items-end gap-3">
-                <Field label="Imagem aprovada no estúdio">
-                  <select name="imagem" defaultValue={sp.imagem ?? ""} className={inputCls}>
-                    {images.data.map((i) => <option key={i.id} value={i.id}>v{i.version} · {i.format} · {date(i.created_at, workspace.timezone)}</option>)}
-                  </select>
-                </Field>
-                <button className={ghostCls}>Ver prévia</button>
-              </form>
-            ) : <p className="text-sm text-stone-600">Nenhuma imagem aprovada no estúdio.</p>)}
-            {picked && !pickedBytes && <p role="alert" className="mt-2 text-sm text-red-900">Não foi possível ler o arquivo da imagem escolhida.</p>}
-            {picked && pickedBytes && (
-              <form action={useImage} className="mt-3 space-y-2 text-sm">
-                {hidden}
-                <input type="hidden" name="image" value={picked.id} />
-                <input type="hidden" name="sha" value={sha256(pickedBytes)} />
-                <input type="hidden" name="hash" value={specHash(c)} />
-                {/* eslint-disable-next-line @next/next/no-img-element -- prévia dos mesmos bytes que o hash cobre */}
-                <img src={`data:image/png;base64,${Buffer.from(pickedBytes).toString("base64")}`} alt="Prévia da imagem escolhida" className="max-h-80 rounded-md" />
-                {picked.is_simulation && (
-                  <label className="flex gap-2"><input type="checkbox" name="ilustracao" required /> Sei que é uma ilustração (não é foto do produto) e quero usá-la no anúncio</label>
-                )}
-                <button className={buttonCls}>Usar esta imagem</button>
-              </form>
-            )}
-          </Card>
+        {c.channel !== "google_search" && editable && (
+          <Card title="Imagem"><p className="text-sm text-stone-600">A imagem do anúncio é informada por hash ou URL no conteúdo, abaixo.</p></Card>
         )}
         <Card title="Conteúdo">
           <form action={saveCampaign}>

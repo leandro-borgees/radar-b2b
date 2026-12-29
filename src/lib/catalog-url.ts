@@ -10,9 +10,35 @@ export type Variant = { name: string };
 export const parseVariants = (text: string): Variant[] =>
   text.split("\n").map((l) => l.trim()).filter(Boolean).map((name) => ({ name }));
 
+export type CustomField = { key: string; label: string; type: "text" | "number" | "select"; required: boolean; options: string[] };
+
+export type Product = {
+  id: string; slug: string; code: string | null; name: string; description: string | null; material: string | null;
+  variants: Variant[]; engraving_types: string[]; custom_fields: CustomField[]; photos: string[]; min_quantity: number; category_id: string | null;
+};
+export const PRODUCT_COLUMNS = "id,slug,code,name,description,material,variants,engraving_types,custom_fields,photos,min_quantity,category_id";
+
 const slugify = (s: string) =>
   s.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
 export const toSlug = (s: string) => slugify(s).slice(0, 80);
+
+/** Linha: "Rótulo | texto|numero|lista | obrigatorio | opção; opção". */
+export function parseCustomFields(text: string): CustomField[] {
+  const seen = new Set<string>();
+  return text.split("\n").map((l) => l.trim()).filter(Boolean).map((line) => {
+    const [label, type = "texto", required = "", options = ""] = line.split("|").map((p) => p.trim());
+    const key = toSlug(label);
+    if (!key || seen.has(key)) throw new Error(`Campo repetido ou sem nome: "${line}".`);
+    seen.add(key);
+    const kind = type === "lista" ? "select" : type === "numero" || type === "número" ? "number" : "text";
+    const list = options.split(";").map((o) => o.trim()).filter(Boolean);
+    if (kind === "select" && !list.length) throw new Error(`Informe as opções da lista "${label}".`);
+    return { key, label, type: kind, required: /^obrigat/i.test(required), options: list };
+  });
+}
+export const formatCustomFields = (fields: CustomField[]) =>
+  fields.map((f) => [f.label, f.type === "select" ? "lista" : f.type === "number" ? "numero" : "texto",
+    f.required ? "obrigatorio" : "opcional", f.options.join("; ")].join(" | ")).join("\n");
 
 const TRACKING_KEYS = ["utm_source", "utm_medium", "utm_campaign", "utm_content", "utm_term", "campaign_id", "gclid", "gbraid", "wbraid", "fbclid"] as const;
 

@@ -4,7 +4,7 @@ import { Badge, buttonCls, Card, Empty, Field, Flash, ghostCls, inputCls, PageHe
 import { requireContext } from "@/lib/auth";
 import { brl, date, today } from "@/lib/format";
 import { COMMERCIAL } from "@/lib/roles";
-import { catalogUrl } from "@/modules/site/data";
+import { catalogUrl } from "@/lib/catalog-url";
 import { aiConfigured } from "@/modules/ai/client";
 import { aiDeps } from "@/modules/ai/service";
 import { rankWithAi } from "@/modules/kits/ai-ranking";
@@ -12,7 +12,7 @@ import { loadCatalog } from "@/modules/kits/catalog";
 import { buildOptions, evaluateKit, MAX_ITEMS, parseRequest, withAddOns, type Evaluated, type KitRequest } from "@/modules/kits/configure";
 import { loadKitMetrics } from "@/modules/kits/recommendations";
 import { KINDS, kindOf, type KitItem } from "@/modules/kits/rules";
-import { confirmedParams, loadConfirmed } from "@/modules/meetings/confirmed";
+import { confirmedParams, loadConfirmed } from "@/modules/crm/confirmed";
 import type { Kit } from "@/modules/sales/briefing";
 import { createKit, quoteKit, saveKitRecommendation } from "../actions";
 

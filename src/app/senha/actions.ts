@@ -5,9 +5,11 @@ import { appUrl } from "@/lib/env";
 import { done, fail } from "@/lib/flash";
 import { adminClient } from "@/lib/supabase/admin";
 import { userClient } from "@/lib/supabase/server";
-import { clientIp } from "@/modules/site/hosts";
 import { emailSchema, passwordSchema, RECOVERY_COOKIE, RECOVERY_PATH } from "./recovery";
 import { recoverySession } from "./session";
+
+const clientIp = (headers: Headers) =>
+  headers.get("x-forwarded-for")?.split(",")[0].trim() || headers.get("x-real-ip") || "desconhecido";
 
 const SENT = "Se houver uma conta com esse e-mail, enviamos um link para criar uma nova senha. Abra o link neste mesmo navegador.";
 const TOO_MANY = "Muitas tentativas. Aguarde alguns minutos.";

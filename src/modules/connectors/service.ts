@@ -7,7 +7,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { decrypt, sha256 } from "@/lib/crypto";
 import { saveSecret, type Secret } from "@/modules/ads/connections";
 import { fetchAll } from "@/modules/reports/fetch";
-import { missingColumn } from "@/modules/meetings/confirmed";
+import { missingColumn } from "@/modules/crm/confirmed";
 import type { Fetch } from "@/modules/ads/http";
 import {
   cleanText, isGoogleDoc, isTextDocument, isUnsupportedDocument, readMail, TEXT_LIMITS, type Attachment, type MailPart, type TextStatus,

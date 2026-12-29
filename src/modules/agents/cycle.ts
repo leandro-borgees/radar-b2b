@@ -5,7 +5,6 @@
  * As dependências só apontam para tarefas já criadas, então não há como formar ciclo; nenhuma etapa cria outro ciclo.
  */
 import { today } from "@/lib/format";
-import { pendingLeads } from "@/modules/attendance/jobs";
 import { needsEnrichment, unchecked } from "@/modules/contacts/classify";
 import { loadContacts } from "@/modules/contacts/find";
 import { isProtected } from "@/modules/crm/service";
@@ -198,12 +197,6 @@ const dispatch: AgentHandler = {
       sides.push(await node(ctx, cycle, { ...step, input: { ...step.input, optional: true } }, [ctx.taskId]));
       created.push(sides.at(-1)!);
     };
-    // Quem já procurou vem primeiro. Resposta automática ao cliente fica fora do ciclo: segue só a política própria.
-    if (!on.has("attendance")) skipped.push("Qualificar leads novos: agente desligado");
-    else for (const id of await ctx.tool("tasks.read", () => pendingLeads(ctx.db, ctx.workspaceId))) {
-      await side({ key: `qualify:${id}`, dedupeKey: `qualify:${id}`, agent: "attendance", kind: "attendance.qualify",
-        title: "Qualificar lead novo", priority: 75, input: { opportunityId: id } });
-    }
     for (const step of SIDE) {
       if (on.has(step.agent)) await side(step);
       else skipped.push(`${step.title}: agente desligado`);

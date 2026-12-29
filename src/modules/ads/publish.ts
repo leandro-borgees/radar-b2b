@@ -4,7 +4,6 @@ import { getConnection, googleAuth, metaToken } from "./connections";
 import { providerAdapter, type AdAdapter } from "./adapter";
 import { expectedContent, postCheck, preflightAd, reportDivergence, type PostCheck } from "./check";
 import { publishBlockers, type CampaignRow } from "./gate";
-import { imageBytes, pieceBlockers, storageDownload, type Download } from "./studio-piece";
 import { qualitySummary, type Reviewer } from "@/modules/quality/preflight";
 import { guardedFetch } from "@/modules/maintenance/emergency";
 import { campaignOperations, mutate } from "./google";
@@ -16,7 +15,7 @@ import { googleSpecSchema, instagramSpecSchema, specHash, validateCampaign } fro
  * autor); `admin` faz o que o gatilho reserva ao servidor. Cria sempre pausado.
  */
 export async function publishCampaign(db: SupabaseClient, admin: SupabaseClient, workspaceId: string, id: string,
-  opts: { review?: Reviewer; adapter?: AdAdapter; download?: Download } = {}):
+  opts: { review?: Reviewer; adapter?: AdAdapter } = {}):
   Promise<{ ok: boolean; message: string }> {
   const { data, error } = await db.from("campaigns").select("*").eq("workspace_id", workspaceId).eq("id", id).single();
   if (error) throw new Error(error.message);
@@ -31,16 +30,6 @@ export async function publishCampaign(db: SupabaseClient, admin: SupabaseClient,
     liveAds: flag("ALLOW_LIVE_ADS"), connectionStatus: conn?.provider === provider ? conn.status : null,
     approverIsOwner: approver?.role === "owner",
   });
-  blockers.push(...await pieceBlockers(admin, workspaceId, c.spec));
-  const studioImage = c.channel === "instagram" ? instagramSpecSchema.safeParse(c.spec).data?.studioImage : undefined;
-  let image: Uint8Array | undefined;
-  if (studioImage && !blockers.length) {
-    try {
-      image = await imageBytes(admin, workspaceId, studioImage, opts.download ?? storageDownload(admin));
-    } catch (e) {
-      blockers.push(e instanceof Error ? e.message : String(e));
-    }
-  }
   // A IA só é chamada quando nada mais impede a publicação.
   let notes = "";
   if (!validateCampaign(c).length) {
@@ -89,7 +78,7 @@ export async function publishCampaign(db: SupabaseClient, admin: SupabaseClient,
       partial = await publishInstagram(remote, token, {
         accountId: conn.external_account_id, pageId: conn.config.pageId ?? "",
         instagramUserId: conn.config.instagramUserId ?? "", name: c.name,
-        dailyBudgetCents: Number(c.daily_budget_cents), spec: instagramSpecSchema.parse(c.spec), image,
+        dailyBudgetCents: Number(c.daily_budget_cents), spec: instagramSpecSchema.parse(c.spec),
       }, partial, async (p) => { partial = { ...p }; await save({ effective_config: { partial } }); });
       externalId = partial.campaignId!;
       effective = { partial };

@@ -10,7 +10,7 @@ import { inPriorityRegion } from "@/modules/intel/rules";
 import { PROCESS_CATALOG } from "@/modules/processes/catalog";
 import { cancelRun, confirmStep, startProcess } from "@/modules/processes/service";
 import { agentDef } from "@/modules/agents/registry";
-import { missingColumn } from "@/modules/meetings/confirmed";
+import { missingColumn } from "@/modules/crm/confirmed";
 import { fetchAll } from "@/modules/reports/fetch";
 import { outcomeOf } from "@/modules/reports/outcome";
 import { loadPurchases } from "@/modules/retention/service";

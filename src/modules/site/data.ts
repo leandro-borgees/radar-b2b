@@ -1,11 +1,10 @@
 import { cache } from "react";
 import { headers } from "next/headers";
 import { notFound } from "next/navigation";
-import { catalogUrl } from "@/lib/catalog-url";
+import { catalogUrl, PRODUCT_COLUMNS, type Product } from "@/lib/catalog-url";
 import { adminClient } from "@/lib/supabase/admin";
-import type { CustomField, Variant } from "./form";
 
-export { catalogUrl };
+export { catalogUrl, PRODUCT_COLUMNS, type Product };
 
 /** Leituras do site público: cliente admin, sempre filtrando pelo workspace resolvido aqui. */
 export type Brand = { name?: string; color?: string; tagline?: string; intro?: string; logo_path?: string; whatsapp?: string; privacy_url?: string };
@@ -19,11 +18,6 @@ export function privacyUrl(value: unknown): string | undefined {
     return undefined;
   }
 }
-export type Product = {
-  id: string; slug: string; code: string | null; name: string; description: string | null; material: string | null;
-  variants: Variant[]; engraving_types: string[]; custom_fields: CustomField[]; photos: string[]; min_quantity: number; category_id: string | null;
-};
-export const PRODUCT_COLUMNS = "id,slug,code,name,description,material,variants,engraving_types,custom_fields,photos,min_quantity,category_id";
 
 export const getSite = cache(async (slug: string) => {
   if (!/^[a-z0-9-]{2,40}$/.test(slug)) notFound();

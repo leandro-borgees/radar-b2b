@@ -6,7 +6,7 @@ import { requireContext } from "@/lib/auth";
 import { loadContext, purposeOf } from "@/modules/cadence/context";
 import { channelBlock } from "@/modules/cadence/eligibility";
 import { brl, date, today } from "@/lib/format";
-import { confirmedParams, loadConfirmed, quotePath } from "@/modules/meetings/confirmed";
+import { confirmedParams, loadConfirmed, quotePath } from "@/modules/crm/confirmed";
 import { COMMERCIAL } from "@/lib/roles";
 import { uuid } from "@/modules/crm/schemas";
 import { workspaceMembers } from "@/modules/crm/server";

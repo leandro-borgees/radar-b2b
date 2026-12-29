@@ -18,7 +18,7 @@ import { suppress } from "@/modules/contacts/suppression";
 import { zonedToIso, isoToZoned } from "@/modules/crm/util";
 import { isBusinessDay, type Calendar } from "@/modules/scoring/sla";
 import { must } from "./context";
-import { ingestReply } from "@/modules/attendance/email";
+import { ingestReply } from "./email-reply";
 import { fetchReceived, resend, type EmailProvider, type MailEvent, type ReceivedMail } from "./provider";
 import { draftBlock, optOut, registerContact, stopEnrollments, type Draft } from "./service";
 import { loadEmailSettings, type EmailSettings } from "./settings";

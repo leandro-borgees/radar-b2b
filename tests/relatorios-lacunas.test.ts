@@ -4,7 +4,6 @@ import { beforeAll, describe, expect, it } from "vitest";
 import { loadFacts } from "@/modules/learning/data";
 import { group } from "@/modules/learning/stats";
 import { performance } from "@/modules/quality/performance";
-import { areaBottlenecks } from "@/modules/reports/bottlenecks";
 import { journeys, loadFunnelEvents } from "@/modules/reports/events";
 import { loadMoney } from "@/modules/reports/money";
 import { freshDb, seedWorkspace } from "./db-harness";
@@ -64,13 +63,6 @@ describe("funil, dinheiro e gargalo de cotação", () => {
     expect(owner.ai).toEqual({ costMicros: 500, calls: 2, unpriced: 1, tokens: 15, videoMicros: 0 });
     expect(owner.freshness.find((f) => f.label === "Métricas de anúncios")).toMatchObject({ status: "sem dados", asOf: null });
     expect((await loadMoney(db, ws, "commercial_manager", TZ, now)).ai).toBeNull();
-  });
-
-  it("demora de cotação conta quem passou do prazo e ignora quem ainda está nele", async () => {
-    const area = (await areaBottlenecks(db, ws, "owner", TZ, now)).find((a) => a.area === "quote_time")!;
-    // Vendida cotou em 1 dia útil; a parada está atrasada; a de hoje fica fora.
-    expect(area).toMatchObject({ n: 2, state: "small_sample" });
-    expect(area.note).toContain("1 de 2");
   });
 });
 

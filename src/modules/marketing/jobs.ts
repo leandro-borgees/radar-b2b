@@ -1,8 +1,7 @@
 /** Envios por API autorizados por uma pessoa: publicação em rede social e resposta a avaliação do Google. */
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { ModuleJobs } from "@/lib/jobs";
-import { missingTable } from "@/modules/seasonal/due";
-import { runReply } from "@/modules/reputation/google-reviews";
+import { missingTable } from "@/modules/reports/sales";
 import { runDelivery } from "./social-adapter";
 
 /**
@@ -25,6 +24,5 @@ export const jobs: ModuleJobs = {
   schedule: (db) => closeStaleDeliveries(db),
   handlers: {
     "social.publish": (job, db) => runDelivery(job, db),
-    "reputation.reply": (job, db) => runReply(job, db),
   },
 };

@@ -12,7 +12,7 @@ import type { Fetch } from "@/modules/ads/http";
 import { loadCatalog } from "@/modules/kits/catalog";
 import { isOption, productOption } from "@/modules/sales/briefing";
 import { createOptionVersion } from "@/modules/sales/quoting";
-import { loadConfirmed, missingColumn } from "./confirmed";
+import { loadConfirmed, missingColumn } from "@/modules/crm/confirmed";
 import { extract, FACT_KINDS, type Fact, type FactKind } from "./extract";
 import { transcribe, type TranscriptionConfig } from "./transcribe";
 import { AUDIO, audioSeconds, flatten, isUnclear, MAX_AUDIO, parseTranscript, sniffAudio, type AudioMime, type Segment } from "./transcript";

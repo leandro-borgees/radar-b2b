@@ -5,7 +5,7 @@ import { brl, date } from "@/lib/format";
 import { COMMERCIAL } from "@/lib/roles";
 import { COLUMNS, report, UNAVAILABLE, type Briefing, type Material } from "@/modules/materials/service";
 import { TYPES } from "@/modules/materials/templates";
-import { missingTable } from "@/modules/seasonal/service";
+import { missingTable } from "@/modules/reports/sales";
 import { approve, create, test, withdraw } from "./actions";
 
 const STATUS = { draft: "Rascunho", published: "Publicado", superseded: "Substituído", revoked: "Revogado" } as const;

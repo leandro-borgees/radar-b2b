@@ -4,7 +4,7 @@
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { ProviderError } from "@/modules/ads/http";
-import { missingTable } from "@/modules/seasonal/due";
+import { missingTable } from "@/modules/reports/sales";
 
 export const NEEDS_0060 = "Aplique a migração 0060 para publicar por API. Até lá, a publicação é manual.";
 

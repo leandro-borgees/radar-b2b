@@ -5,7 +5,7 @@
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { date } from "@/lib/format";
-import { missingColumn } from "@/modules/meetings/confirmed";
+import { missingColumn } from "@/modules/crm/confirmed";
 
 const must = <T>(r: { data: T; error: { message: string; code?: string } | null }): T => {
   if (r.error) throw new Error(r.error.message);

@@ -8,13 +8,10 @@ import { dailyLimit as aiLimit, tokensUsed } from "@/modules/agents/budget";
 import { loadEmailSettings } from "@/modules/cadence/settings";
 import { overdueReceivables } from "@/modules/production/finance";
 import { waitingLeads } from "@/modules/crm/lead-alert";
-import { loadBriefing } from "@/modules/director/briefing";
 import { ALERT_KIND, HEARTBEAT_ALERT } from "@/modules/health/service";
 import { fetchAll } from "@/modules/reports/fetch";
 import { loadExclusions } from "@/modules/reports/sales";
 import { dailyLimit as whatsappLimit } from "@/modules/whatsapp/context";
-import { readySince } from "@/modules/processes/runs";
-import { slaStatus } from "@/modules/skills/active";
 import { revenueRisk } from "./revenue";
 import { CATEGORIES, type Category } from "./settings";
 
@@ -42,27 +39,6 @@ export async function collect(db: SupabaseClient, ws: string, timeZone: string, 
   const followUps = await rows("tasks", "id", (q) => q.is("done_at", null).neq("kind", ALERT_KIND).lt("due_at", now.toISOString()));
   add("sla_overdue", [...late.map((l) => l.id), ...ids(followUps)],
     `Prazo vencido: ${late.length} primeira(s) resposta(s) e ${followUps.length} tarefa(s)`);
-
-  // SLA da Skill: o da versão que está executando. Sem a migração das Skills, não há o que cobrar.
-  const running = await rows<{ id: string; status: string; created_at: string; depends_on: string[] | null; input: { versionId?: string; dryRun?: boolean } }>("agent_tasks",
-    "id,status,created_at,depends_on,input", (q) => q.in("kind", ["skill.run", "process.skill"]).in("status", ["queued", "running", "waiting_human", "waiting_approval"]));
-  const real = running.filter((t) => !t.input?.dryRun && t.input?.versionId);
-  if (real.length) {
-    const versions = await rows<{ id: string; content: { slaMinutes?: number } }>("skill_versions", "id,content",
-      (q) => q.in("id", [...new Set(real.map((t) => t.input.versionId!))])).catch((e: Error) => {
-        if (/does not exist|schema cache/.test(e.message)) return [];
-        throw e;
-      });
-    const before = [...new Set(real.flatMap((t) => t.depends_on ?? []))];
-    const deps = new Map((before.length ? await rows<{ id: string; status: string; finished_at: string | null }>("agent_tasks", "id,status,finished_at",
-      (q) => q.in("id", before)) : []).map((d) => [d.id, d]));
-    const lateSkills = real.filter((t) => {
-      const minutes = versions.find((v) => v.id === t.input.versionId)?.content.slaMinutes;
-      const since = readySince(t, deps);
-      return !!minutes && since !== null && slaStatus({ status: t.status, created_at: new Date(since) }, minutes, now).late;
-    });
-    add("sla_overdue", ids(lateSkills), `${lateSkills.length} execução(ões) de Skill com SLA estourado`, "/skills");
-  }
 
   const risk = await revenueRisk(db, ws, timeZone, now);
   add("revenue_risk", risk.ids, `Receita em risco: ${risk.expiring.size} proposta(s) vencendo e ${risk.stalled.size} negócio(s) parado(s)`);
@@ -121,12 +97,6 @@ export async function collect(db: SupabaseClient, ws: string, timeZone: string, 
     const weekAgo = new Date(Date.parse(`${day}T00:00:00Z`) - 7 * 86_400_000).toISOString().slice(0, 10);
     const average = (await tokensUsed(db, ws, weekAgo) - spent) / 7;
     if (spent > 3 * average) add("abnormal_cost", [day], "Consumo de IA hoje acima de 3 vezes a média dos últimos 7 dias");
-  }
-  // Lê o briefing já gravado (este ciclo roda a cada minuto). Sem a migração 0032 não há o que avisar.
-  const briefing = await loadBriefing(db, ws, "daily", day).catch(() => null);
-  if (briefing) {
-    add("briefing_ready", [day], "Briefing de hoje pronto");
-    if (briefing.content.goal?.atRisk) add("goal_risk", [day], "Pedidos fechados abaixo do esperado no mês");
   }
   return out;
 }

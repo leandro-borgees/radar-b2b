@@ -1,28 +1,9 @@
 import { z } from "zod";
 import { phoneE164 } from "@/lib/format";
-import { parseVariants, toSlug, type Variant } from "@/lib/catalog-url";
+import { formatCustomFields, parseCustomFields, parseVariants, toSlug, type CustomField, type Variant } from "@/lib/catalog-url";
 
-export type CustomField = { key: string; label: string; type: "text" | "number" | "select"; required: boolean; options: string[] };
-export type { Variant };
-export { parseVariants, toSlug };
-
-/** Linha: "Rótulo | texto|numero|lista | obrigatorio | opção; opção". */
-export function parseCustomFields(text: string): CustomField[] {
-  const seen = new Set<string>();
-  return text.split("\n").map((l) => l.trim()).filter(Boolean).map((line) => {
-    const [label, type = "texto", required = "", options = ""] = line.split("|").map((p) => p.trim());
-    const key = toSlug(label);
-    if (!key || seen.has(key)) throw new Error(`Campo repetido ou sem nome: "${line}".`);
-    seen.add(key);
-    const kind = type === "lista" ? "select" : type === "numero" || type === "número" ? "number" : "text";
-    const list = options.split(";").map((o) => o.trim()).filter(Boolean);
-    if (kind === "select" && !list.length) throw new Error(`Informe as opções da lista "${label}".`);
-    return { key, label, type: kind, required: /^obrigat/i.test(required), options: list };
-  });
-}
-export const formatCustomFields = (fields: CustomField[]) =>
-  fields.map((f) => [f.label, f.type === "select" ? "lista" : f.type === "number" ? "numero" : "texto",
-    f.required ? "obrigatorio" : "opcional", f.options.join("; ")].join(" | ")).join("\n");
+export type { CustomField, Variant };
+export { formatCustomFields, parseCustomFields, parseVariants, toSlug };
 
 function validCheckDigits(d: string) {
   if (/^(\d)\1+$/.test(d)) return false;

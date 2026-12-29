@@ -4,14 +4,13 @@ import { buttonCls, ghostCls, inputCls } from "@/components/ui";
 import { MAP_KEYS } from "@/modules/kits/enrich";
 import { applyImport, previewImport, type ImportState } from "../actions";
 
-export function ImportForm({ driveItem }: { driveItem?: string }) {
+export function ImportForm() {
   const [state, preview, pending] = useActionState<ImportState, FormData>(previewImport, {});
   return (
     <>
       <form action={preview} className="flex flex-wrap gap-2">
-        {driveItem ? <input type="hidden" name="drive_item" value={driveItem} />
-          : <input type="file" name="file" required accept=".csv,.xlsx,text/csv" aria-label="Planilha CSV ou XLSX" />}
-        <button className={ghostCls} disabled={pending}>{pending ? "Lendo…" : driveItem ? "Ver prévia da planilha do Drive" : "Ver prévia"}</button>
+        <input type="file" name="file" required accept=".csv,.xlsx,text/csv" aria-label="Planilha CSV ou XLSX" />
+        <button className={ghostCls} disabled={pending}>{pending ? "Lendo…" : "Ver prévia"}</button>
       </form>
       {state.error && <p role="alert" className="mt-2 text-sm text-red-800">{state.error}</p>}
       {!!state.head?.length && (

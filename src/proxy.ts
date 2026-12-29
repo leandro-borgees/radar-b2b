@@ -1,12 +1,8 @@
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
 import { publishableKey, supabaseUrl } from "@/lib/env";
-import { siteProxy } from "@/modules/site/proxy";
 
 export async function proxy(request: NextRequest) {
-  // Site público e domínio próprio saem antes da sessão.
-  const site = await siteProxy(request);
-  if (site) return site;
   let response = NextResponse.next({ request });
   const supabase = createServerClient(supabaseUrl(), publishableKey(), {
     cookies: {

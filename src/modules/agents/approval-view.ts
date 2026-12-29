@@ -6,7 +6,6 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { brl, date } from "@/lib/format";
 import { stable } from "@/modules/agents/approvals";
 import { CATEGORIES, type Category } from "@/modules/privacy/retention";
-import { estimatedUsd } from "@/modules/studio/video";
 
 export const NONE = "não informado";
 
@@ -85,8 +84,7 @@ export function describeApproval(a: ApprovalData, l: Lookups): ApprovalView {
         video ? ["Duração", `${c.duration} segundos`] : ["Tamanho", text(c.size)], ["Modelo", text(c.model)],
         ...(video ? [["Foto de referência", text(c.referenceUrl)] as [string, string]] : []),
       ],
-      cost: a.amount_cents !== null ? brl(a.amount_cents)
-        : video ? `US$ ${estimatedUsd(c.duration as number).toFixed(2)} (estimativa pelo preço de lista)` : NONE,
+      cost: a.amount_cents !== null ? brl(a.amount_cents) : NONE,
       risk: "Cobrança no provedor, mesmo que o resultado não seja aproveitado.",
       redo: { href: "/estudio", label: "Refazer no Estúdio" },
     };

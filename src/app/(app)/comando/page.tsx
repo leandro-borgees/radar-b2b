@@ -175,8 +175,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ o
                 {todo.data.map((t) => (
                   <li key={t.id} className="flex items-center justify-between gap-2 py-2 text-sm">
                     <span>
-                      {t.dedupe_key?.startsWith("feedback:") ? <Link className="underline" href={`/carteira/feedback/${t.dedupe_key.slice(9)}`}>{t.title}</Link>
-                        : t.opportunity_id ? <Link className="underline" href={`/funil/${t.opportunity_id}`}>{t.title}</Link> : t.title}
+                      {t.opportunity_id ? <Link className="underline" href={`/funil/${t.opportunity_id}`}>{t.title}</Link> : t.title}
                       <span className="block text-stone-600">{t.due_at ? `Prazo: ${date(t.due_at, workspace.timezone)}` : "Sem prazo"}</span>
                     </span>
                     <form action={completeTask}><input type="hidden" name="id" value={t.id} /><button className={ghostCls}>Concluir</button></form>

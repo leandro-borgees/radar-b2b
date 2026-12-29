@@ -13,7 +13,6 @@ import { fetchAll } from "@/modules/reports/fetch";
 import { providerAdapter, reached, type AdAdapter, type RemoteState } from "./adapter";
 import { adText, type PostCheck } from "./check";
 import type { Channel } from "./spec";
-import { pieceBlockers } from "./studio-piece";
 import { checkContent, RULES } from "@/modules/quality/rules";
 import { ProviderError, type Fetch } from "./http";
 import { discard, openUncertain, reconcileAdChange, reserve, RESERVATIONS, settle } from "./reservation";
@@ -186,9 +185,7 @@ async function evaluate(admin: SupabaseClient, ws: string, change: Change, timeZ
     blockers.push("A plataforma diverge do pedido. Confira no gerenciador e refaça a conferência na tela da campanha.");
   }
   if (change.action === "resume") {
-    // Reativar volta a publicar o texto: regra crítica e peça retirada seguram.
-    const studio = await pieceBlockers(admin, ws, full.spec);
-    blockers.push(...studio);
+    // Reativar volta a publicar o texto: regra crítica segura.
     const text = adText(full.channel, full.spec);
     const hard = checkContent(text, { origin: "human", trustedHosts: [] }).filter((f) => f.severity === "hard");
     blockers.push(...hard.map((f) => `${RULES[f.rule][0]}: ${f.fix}`));

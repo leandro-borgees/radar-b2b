@@ -9,13 +9,12 @@ import { sha256 } from "@/lib/crypto";
 import { flag } from "@/lib/env";
 import { ProviderError, type Fetch } from "@/modules/ads/http";
 import { assertNotStopped } from "@/modules/maintenance/emergency";
-import { loadAsset, type AssetRow } from "@/modules/studio/service";
 import { definitelyRefused, errorText, loadDelivery, move, NEEDS_0060, record, type Delivery } from "./deliveries";
 import {
   containerStatus, createContainer, findPost, pageToken, permalink, postToPage, publishContainer, socialConnection, userToken,
   type SocialConnection,
 } from "./meta-social";
-import { approvedAsset, PUBLISH_CHANNELS, type PublishChannel } from "./publications";
+import { approvedAsset, loadAsset, PUBLISH_CHANNELS, type AssetRow, type PublishChannel } from "./publications";
 
 export const API_CHANNELS = ["facebook", "instagram"] as const;
 export type ApiChannel = (typeof API_CHANNELS)[number];

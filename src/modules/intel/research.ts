@@ -3,7 +3,6 @@
  * Sem a migração 0021 a pesquisa paga é bloqueada. A cota atômica fica em ./quota (SearchDeps.quota).
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { promptGuidance } from "@/modules/learning/texts";
 import { loadCandidates } from "@/modules/radar/ingest";
 import { matchCompany, normalizeName } from "@/modules/radar/match";
 import { searchSignals, type FoundItem, type SearchDeps } from "@/modules/signals/ai-search";
@@ -54,8 +53,7 @@ export async function runResearch(deps: ResearchDeps, request: string): Promise<
     return { error: "Cota diária de pesquisas atingida. Tente amanhã." };
   }
 
-  const result = await searchSignals(deps.search, query, deps.today, deps.profile,
-    await promptGuidance(db, workspaceId, "signals"));
+  const result = await searchSignals(deps.search, query, deps.today, deps.profile, "");
   // Sem chamada à API (sem chave, pedido curto) não há o que registrar.
   const trace = result.trace;
   const log = async (patch: Record<string, unknown>) => {

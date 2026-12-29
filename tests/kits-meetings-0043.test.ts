@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { loadCatalog } from "@/modules/kits/catalog";
 import { buildOptions, evaluateKit, parseRequest, withAddOns, type KitRequest } from "@/modules/kits/configure";
 import { convertRecommendation, loadKitMetrics } from "@/modules/kits/recommendations";
-import { confirmedParams, loadConfirmed, quotePath } from "@/modules/meetings/confirmed";
+import { confirmedParams, loadConfirmed, quotePath } from "@/modules/crm/confirmed";
 import { applyReview, attachAudio, createMeeting, extractFacts, getMeeting, quoteDraft } from "@/modules/meetings/service";
 import { estimateTranscription } from "@/modules/meetings/transcribe";
 import { audioSeconds } from "@/modules/meetings/transcript";

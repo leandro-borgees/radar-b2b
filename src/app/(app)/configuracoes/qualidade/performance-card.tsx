@@ -1,5 +1,5 @@
 import { Card, Table } from "@/components/ui";
-import { MIN_SAMPLE } from "@/modules/learning/stats";
+const MIN_SAMPLE = 30;
 import { PERFORMANCE_DAYS, type Performance } from "@/modules/quality/performance";
 
 type Row = Performance["skills"][number] & { calls?: number };

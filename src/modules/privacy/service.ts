@@ -4,15 +4,12 @@
  * Nada aqui roda sozinho: a retenção só lista candidatos para revisão.
  * Exige cliente service_role; workspaceId resolvido no servidor.
  */
-import { revoke as revokeMeeting } from "@/modules/meetings/service";
-import { anonymizeLandingEvents } from "@/modules/site/landing";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { phoneE164 } from "@/lib/format";
 import { hasSuppression, suppress, suppressionValues } from "@/modules/contacts/suppression";
 import { DECLINED } from "@/modules/sales/proposal-public";
 import { chunks, fetchAll } from "@/modules/reports/fetch";
 import { removeAttachments } from "./retention";
-import { removeContent } from "@/modules/reputation/service";
 
 export const ANONYMOUS = "Titular anonimizado";
 export const REMOVED = "[removido]";
@@ -308,7 +305,6 @@ export async function anonymizeSubject(
       ...(String(q.document ?? "").replace(/\D/g, "").length === 14 ? {} : { document: null }),
     });
   }
-  await anonymizeLandingEvents(db, ws, d.quoteRequests.map((q) => q.id as string));
   // Repetição (ex.: apelido lembrado depois): o cadastro já não tem nome, só os apelidos valem.
   const name = c.name === ANONYMOUS ? "" : c.name.trim();
   const aliases = (options.aliases ?? []).map((a) => a.trim()).filter((a) => a.length > 1);
@@ -366,7 +362,6 @@ export async function anonymizeSubject(
   }
   // Reuniões: mesma revogação da tela (texto, áudio e memória). Dos itens do Google fica só o identificador.
   for (const m of d.meetings) {
-    await revokeMeeting(db, ws, String(m.id));
     await patch("meetings", [m.id], { title: REMOVED, purpose: REMOVED });
   }
   // Tarefas e lembretes criados a partir desses itens levam o título deles.
@@ -389,7 +384,6 @@ export async function anonymizeSubject(
     for (const part of chunks(ids(d.companyMemory) as string[])) ok(await db.from("company_memory").delete().eq("workspace_id", ws).in("id", part));
   }
   await patch("kit_recommendations", ids(d.kitRecommendations), { brief: {} });
-  await removeContent(db, ws, ids(d.feedback) as string[]);
   // Antes de apagar o contato: se falhar aqui, ele ainda identifica o que falta.
   await scrubMentions(db, ws, c, d.sharedPhone);
   if (c.company_id) ok(await db.from("reactivation_drafts").delete().eq("workspace_id", ws).eq("company_id", c.company_id));

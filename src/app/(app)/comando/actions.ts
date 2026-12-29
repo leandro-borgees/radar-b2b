@@ -11,7 +11,6 @@ import { setDailyLimit } from "@/modules/agents/budget";
 import { rejectApproval } from "@/modules/agents/rejection";
 import { cancelTask, createTask } from "@/modules/agents/runtime";
 import { CHANNEL_LABEL, type Channel } from "@/modules/maintenance/emergency";
-import { resumeDecided } from "@/modules/processes/service";
 import { applyEmergency, type ResumeCounts } from "@/modules/maintenance/resume";
 
 const back = (form: FormData) => (form.get("back") === "aprovacoes" ? "/comando/aprovacoes" : "/comando");
@@ -32,9 +31,6 @@ export async function decide(form: FormData) {
       { id, hash, reason: String(form.get("reason") ?? ""), correction: decision === "correct" });
     if (problem) return fail(path, problem);
   }
-  // Etapa de processo anda já, sem esperar o agendador (que repete se isto falhar).
-  try { await resumeDecided(adminClient(), workspace.id); }
-  catch (e) { console.error(e); }
   revalidatePath(path);
   done(path, decision === "approve" ? "Aprovação registrada." : decision === "correct" ? "Correção pedida; o pedido foi reprovado." : "Pedido reprovado.");
 }
