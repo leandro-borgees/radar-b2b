@@ -25,7 +25,7 @@ export default async function Page() {
       <div className="grid gap-3 sm:grid-cols-2">
         {items.map(([path, title, hint]) => (
           <Card key={path}><Link className="font-medium underline" href={`/configuracoes/${path}`}>{title}</Link>
-            <p className="text-sm text-stone-600">{hint}</p></Card>
+            <p className="text-sm text-muted">{hint}</p></Card>
         ))}
       </div>
     </>

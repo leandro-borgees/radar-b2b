@@ -25,7 +25,7 @@ export default async function Pending({ searchParams }: { searchParams: Promise<
       {canWrite && (
         <div className="mb-4">
           <Card title="Importar dados (CSV ou XLSX)">
-            <p className="mb-2 text-sm text-stone-600">Atualiza produtos existentes pelo código. Célula vazia não altera nada. Faixas no formato 50:12,00; 100:10,50.{" "}
+            <p className="mb-2 text-sm text-muted">Atualiza produtos existentes pelo código. Célula vazia não altera nada. Faixas no formato 50:12,00; 100:10,50.{" "}
               <a className="underline" download="modelo-catalogo.csv" href={`data:text/csv;charset=utf-8,${encodeURIComponent(IMPORT_HEADER)}`}>Baixar modelo</a></p>
             <ImportForm />
           </Card>

@@ -22,7 +22,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ o
     <>
       <PageHeader title="Tarefas em segundo plano" hint={`Falhas e pendências (até ${LIMIT} de cada)`}><Back /></PageHeader>
       <Flash params={params} />
-      <p className="mb-4 text-sm text-stone-600">
+      <p className="mb-4 text-sm text-muted">
         Reprocessar executa o job assim que possível: uma mensagem agendada sai agora, não no horário original.
         Cancelar descarta só este job; não altera sequências nem conversões, e o sistema pode criar um novo depois.
         Conversões não têm reprocessamento manual, para evitar duplicidade: o agendador repete as que são seguras.
@@ -32,7 +32,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ o
           <Table head={["Tarefa", "Situação", "Tentativas", "Criada", "Execução", "Último erro", "Ações"]}>
             {rows.map((job) => (
               <tr key={job.id}>
-                <td>{KIND_LABEL[job.kind] ?? job.kind} <span className="text-xs text-stone-500">{job.id.slice(0, 8)}</span></td>
+                <td>{KIND_LABEL[job.kind] ?? job.kind} <span className="text-xs text-muted">{job.id.slice(0, 8)}</span></td>
                 <td>{job.status === "failed" ? <Badge tone="bad">Falhou</Badge> : <Badge tone="warn">Pendente</Badge>}</td>
                 <td>{job.attempts}/{job.max_attempts}</td>
                 <td className="whitespace-nowrap">{date(job.created_at, workspace.timezone)}</td>

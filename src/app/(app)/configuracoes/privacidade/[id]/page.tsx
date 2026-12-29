@@ -41,14 +41,14 @@ export default async function Page({ params, searchParams }: {
             O primeiro nome e os apelidos só são procurados no que está ligado a ele. Links de proposta e arte em aberto são revogados.
             O e-mail e o telefone continuam na lista de supressão para não haver nova abordagem.</p>
           <p className="text-sm font-medium">Não é alcançado:</p>
-          <ul className="mb-3 list-disc pl-5 text-sm text-stone-600">{NOT_COVERED.map((t) => <li key={t}>{t}</li>)}</ul>
+          <ul className="mb-3 list-disc pl-5 text-sm text-muted">{NOT_COVERED.map((t) => <li key={t}>{t}</li>)}</ul>
           {!preview ? (
             <Link className={ghostCls} href={`/configuracoes/privacidade/${c.id}?previa=1`}>Ver o que será alterado</Link>
           ) : (<>
             <p className="text-sm font-medium">Será alterado ou apagado:</p>
             <p className="text-sm break-words">{preview.contact.join(" · ")}</p>
             <ul className="mb-2 list-disc pl-5 text-sm">{preview.rows.map((r) => <li key={r.label}>{r.label}: {r.count}</li>)}</ul>
-            <p className="mb-3 text-sm text-stone-600">Anexos ligados: {preview.attachments} (só são apagados se você marcar a opção).
+            <p className="mb-3 text-sm text-muted">Anexos ligados: {preview.attachments} (só são apagados se você marcar a opção).
               Apelidos informados abaixo podem alcançar outros textos e decisões além desta contagem.</p>
             <form action={anonymize} className="flex flex-wrap items-end gap-2">
               <input type="hidden" name="id" value={c.id} />

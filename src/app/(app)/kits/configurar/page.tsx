@@ -80,10 +80,10 @@ export default async function Configure({ searchParams }: { searchParams: Promis
       <p className="text-sm">Custo interno {brl(e.option.costCents)} · margem {pct(e.option.marginBps)} (mínimo {pct(e.option.requiredBps)})</p>
       <p className="text-sm">Previsão pelo prazo cadastrado: {date(e.option.deliveryEstimate)} ({e.option.leadDays} dias)</p>
       {!!e.unknowns.length && <p className="my-1 text-sm"><Badge tone="warn">Não prometer ao cliente</Badge> {e.unknowns.join("; ")}</p>}
-      <p className="text-sm text-stone-600">Classificação: {e.criteria.join(" · ")}</p>
+      <p className="text-sm text-muted">Classificação: {e.criteria.join(" · ")}</p>
       {!!e.overBudgetCents && <p className="text-sm"><Badge tone="bad">Acima do orçamento</Badge> {brl(e.overBudgetCents)} no total</p>}
       {!!e.option.reasons.length && <p className="my-1 text-sm"><Badge tone="warn">Exige aprovação da gestão</Badge> {e.option.reasons.join("; ")}</p>}
-      {!!e.notes.length && <ul className="mt-1 list-disc pl-5 text-sm text-stone-600">{e.notes.map((n) => <li key={n}>{n}</li>)}</ul>}
+      {!!e.notes.length && <ul className="mt-1 list-disc pl-5 text-sm text-muted">{e.notes.map((n) => <li key={n}>{n}</li>)}</ul>}
       <p className="mt-2 text-sm"><Link className="underline" href={adjust(e.items)}>Ajustar itens</Link></p>
       <form className="mt-2 flex flex-wrap gap-2">
         <input type="hidden" name="query" value={query} />{hidden(e.items)}
@@ -116,7 +116,7 @@ export default async function Configure({ searchParams }: { searchParams: Promis
         return (
           <li key={i.product_id} className="flex items-center gap-2">
             {photo ? <img src={catalogUrl(photo)} alt="" className="h-12 w-12 rounded border object-cover" />
-              : <span className="flex h-12 w-12 items-center justify-center rounded border border-dashed text-center text-xs text-stone-500">sem foto</span>}
+              : <span className="flex h-12 w-12 items-center justify-center rounded border border-dashed text-center text-xs text-muted">sem foto</span>}
             <span>{i.per_kit} × {nameOf(i.product_id)}</span>
           </li>
         );
@@ -196,7 +196,7 @@ export default async function Configure({ searchParams }: { searchParams: Promis
                   <li key={index}><strong>{built.options[index].label}: {built.options[index].option.title}</strong>{reason && `. ${reason}`}</li>
                 ))}
               </ol>
-              <p className="mt-2 text-sm text-stone-600">Opinião para apoiar a escolha. Itens, preços, custos, prazos e a classificação continuam sendo os do motor.</p>
+              <p className="mt-2 text-sm text-muted">Opinião para apoiar a escolha. Itens, preços, custos, prazos e a classificação continuam sendo os do motor.</p>
             </Card>
           ))}
           {columns.length > 1 && (

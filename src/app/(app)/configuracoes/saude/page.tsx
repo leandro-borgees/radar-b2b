@@ -47,7 +47,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ o
           {!alerts.data?.length ? <Empty>Nenhum alerta aberto.</Empty> : (
             <ul className="space-y-2 text-sm">{alerts.data.map((a) => (
               <li key={a.id} className="flex flex-wrap items-center justify-between gap-2">
-                <span>{a.title} <span className="text-stone-600">({date(a.created_at, workspace.timezone)})</span></span>
+                <span>{a.title} <span className="text-muted">({date(a.created_at, workspace.timezone)})</span></span>
                 <form action={resolveAlert}><input type="hidden" name="id" value={a.id} /><button className={ghostCls}>Marcar como visto</button></form>
               </li>
             ))}</ul>

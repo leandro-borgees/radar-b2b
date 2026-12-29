@@ -45,7 +45,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ o
                   const s = inviteState(i);
                   return (
                     <li key={i.id} className="flex flex-wrap items-center gap-2">
-                      <span className="break-all">{i.email}</span><span className="text-stone-600">{ROLE_LABEL[i.role as Role]} · até {date(i.expires_at, workspace.timezone)}</span>
+                      <span className="break-all">{i.email}</span><span className="text-muted">{ROLE_LABEL[i.role as Role]} · até {date(i.expires_at, workspace.timezone)}</span>
                       <Badge>{STATE[s]}</Badge>
                       {s === "pending" && <form action={revokeInvite}><input type="hidden" name="id" value={i.id} /><button className={ghostCls}>Revogar</button></form>}
                     </li>);
@@ -57,7 +57,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ o
         <Card title="Parceiros fabricantes">
           {!partners.data?.length && <Empty>Nenhum parceiro cadastrado.</Empty>}
           {[...(partners.data ?? []), null].map((p) => (
-            <form key={p?.id ?? "novo"} action={savePartner} className="mt-3 grid gap-2 border-t border-stone-100 pt-3">
+            <form key={p?.id ?? "novo"} action={savePartner} className="mt-3 grid gap-2 border-t border-line pt-3">
               {p && <input type="hidden" name="id" value={p.id} />}
               <Field label={p ? "Parceiro" : "Novo parceiro"}><input className={inputCls} name="name" defaultValue={p?.name} required /></Field>
               <Field label="Observações"><input className={inputCls} name="notes" defaultValue={p?.notes ?? ""} /></Field>
