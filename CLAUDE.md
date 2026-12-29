@@ -12,7 +12,7 @@ Confira com `git log` antes de confiar nisto.
 
 - `main` e produção: 3.7, migrações até a 0059.
 - Branch `radar-4.0`: código da 3.8, **só local** (sem push, sem deploy). Migrações 0060 a 0063 **não aplicadas**.
-- Nenhum provedor homologado; não há staging nem backup restaurado.
+- Nenhum provedor homologado; não há staging.
 - Onde paramos e o que falta: `docs/radar-4.0/CONTINUACAO.md`.
 
 ## Comandos
@@ -50,7 +50,7 @@ Só diga que passou o que foi rodado depois da última mudança. PGlite e Supaba
 ## Limites de operação
 
 - Só com pedido do dono: aplicar migração, fazer deploy, push para `main`, enviar mensagem real, publicar conteúdo, veicular anúncio, mudar verba ou preço, conceder acesso ou criar recurso pago.
-- Migração de produção também exige backup restaurado, salvo decisão explícita do dono.
+- Decisão do dono (28/12/2026): não haverá teste de restauração de backup; não listar isso como pendência nem condição para migrar.
 - O Supabase em uso tem dados reais: nunca seed fictício, `truncate`, reset ou restore destrutivo. Teste de banco que o dono pedir lá roda dentro de um bloco `DO` terminado em `RAISE EXCEPTION`, para desfazer tudo.
 - Nunca `reset` destrutivo, force push ou merge destrutivo.
 - Segredos ficam no painel ou cofre; nunca em chat, log, commit ou relatório.

@@ -34,4 +34,4 @@ Duas revisões independentes, somente leitura; os achados delas foram corrigidos
 Efeitos novos desligados por flag; nada aplicado ou publicado; sem Opus; pedido reaberto segue no mês original.
 
 ## Bloqueios
-Sem staging, sem backup restaurado, sem contas/credenciais de teste exercitadas, sem amostra de empresas. Lista única do dono em [ATIVACAO](ATIVACAO.md).
+Sem staging, sem contas/credenciais de teste exercitadas, sem amostra de empresas. Lista única do dono em [ATIVACAO](ATIVACAO.md).

@@ -61,4 +61,4 @@ O total de linhas coincidir com 46 é acaso: não são as 46 parciais item a ite
 Gestão de campanha externa vinculada; avaliação apagada no Google; margem por produto no briefing/kit; comparação de kits na página pública; medição de imagem; itens de Q22 em [REGULARIZACAO](REGULARIZACAO_2.2.md); estados de conexão da seção 10 só em parte: as telas mostram configurado/não configurado, conectada/com erro e, na equipe, revogado; não há TESTE OK, HOMOLOGADO, DEGRADADO, BLOQUEADO, REVOGADO por conexão, LIVE AUTORIZADO nem a última verificação nesse formato.
 
 ## Fora do código
-N2–N5 sem evidência; ciclos A/B/C e roteiros não executados; 0026–0059 entraram em produção sem backup restaurado nem staging.
+N2–N5 sem evidência; ciclos A/B/C e roteiros não executados; 0026–0059 entraram em produção sem staging.

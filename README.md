@@ -17,7 +17,7 @@ A operação é descrita em `docs/contratos.md`. Integrações e limites de cada
 
 Documentação da 3.8/3.9/4.0 (branch `radar-4.0`, não publicada): [continuação e índice](docs/radar-4.0/CONTINUACAO.md), [ativação](docs/radar-4.0/ATIVACAO.md), [conformidade](docs/radar-4.0/CONFORMIDADE.md) e [homologação](docs/radar-4.0/HOMOLOGACAO.md). O parágrafo abaixo é anterior.
 
-**Estado atual (26/12/2026):** a `main` e a produção estão na 3.7, com migrações até a 0059. O branch `radar-4.0` **não está publicado** e traz as migrações 0060 a 0063, **não aplicadas**. **Nenhum provedor foi homologado**, não há staging nem backup restaurado. Detalhes em [docs/radar-4.0/](docs/radar-4.0/).
+**Estado atual (26/12/2026):** a `main` e a produção estão na 3.7, com migrações até a 0059. O branch `radar-4.0` **não está publicado** e traz as migrações 0060 a 0063, **não aplicadas**. **Nenhum provedor foi homologado**, não há staging. Detalhes em [docs/radar-4.0/](docs/radar-4.0/).
 
 Comece por `docs/radar-2.2/`: `ATIVACAO.md`, `MATRIZ_FUNCIONAL.md`, `HOMOLOGACAO.md`, `OPERACAO.md`, `INTEGRACOES.md`, `SEGURANCA.md`, `BACKUP_RESTORE.md`, `APRENDIZADO.md`, `CONTINUACAO.md` e `EXECUCAO.md`. Histórico em `docs/radar-2.1/` e `docs/radar-2.0/`.
 

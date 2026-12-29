@@ -4,7 +4,7 @@
 | Bloco | Estado | Nesta iniciativa | Falta |
 |---|---|---|---|
 | Q22-01 emergência | código feito | sem a tabela de emergência, nenhum efeito externo sai; job com efeito espera sem gastar tentativa | exercitar em staging |
-| Q22-02 backup/staging/storage | **BLOQUEADO EXTERNO** | produção conferida só por leitura | [BACKUP_RESTORE](BACKUP_RESTORE.md) |
+| Q22-02 staging/storage | **BLOQUEADO EXTERNO** | produção conferida só por leitura | staging; restauração de backup fora do escopo (decisão do dono) |
 | Q22-03 worker/monitor | PARCIAL | concorrência no processo (`WORKER_CONCURRENCY`, padrão 3, máx. 8); mesmo workspace+canal em série | medir (NÃO TESTADO); concorrência multiworker real; agregação de logs e correlation ID (código); `monitor.yml` ainda trata `degraded` como aviso; teste de alerta |
 | Q22-04 verba | código da 3.x | — | N2/N3 |
 | Q22-05 segurança/privacidade | PARCIAL | advisors revisados ([SEGURANCA](SEGURANCA_PRIVACIDADE.md)) | prévia da anonimização e rotação do token do webchat (código); Auth/SMTP/senha vazada (dono) |
@@ -28,4 +28,4 @@
 | R07.3 | emergência fecha na dúvida |
 
 ## H01–H28
-Nenhum executado nesta iniciativa: todos **BLOQUEADO EXTERNO** (falta staging, conta, amostra ou autorização; ver a coluna de bloqueio na 2.2). O "SIMULADO" da [HOMOLOGACAO 2.2](../radar-2.2/HOMOLOGACAO.md) é apenas teste local (N1). Gate de produção: **não liberado** (sem backup restaurado nem staging).
+Nenhum executado nesta iniciativa: todos **BLOQUEADO EXTERNO** (falta staging, conta, amostra ou autorização; ver a coluna de bloqueio na 2.2). O "SIMULADO" da [HOMOLOGACAO 2.2](../radar-2.2/HOMOLOGACAO.md) é apenas teste local (N1). Gate de produção: **não liberado** (sem staging).

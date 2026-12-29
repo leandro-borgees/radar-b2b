@@ -15,10 +15,10 @@ Publicação Facebook/Instagram e avaliações Google por API (OFF); rascunho Gm
 - Sem a tabela de emergência, efeitos externos não saem.
 - Worker executa até 3 jobs ao mesmo tempo (`WORKER_CONCURRENCY`).
 - Experimento em rascunho só inicia com aprovação do dono, já pelo código publicado (a 0061 impõe também no banco).
-- Com a 0063: mídia aprovada ou agendada fica retida até revisão ([BACKUP_RESTORE](BACKUP_RESTORE.md)).
+- Com a 0063: mídia aprovada ou agendada fica retida até revisão ([MIGRACOES](MIGRACOES.md)).
 
 ## Limitações
 Rascunho sem anexos/thread; diretor não inicia processos; campanha externa não se vincula; comparação de kits fora da página pública; margem por produto fora do briefing/estimativa; pós-execução não consulta provedor nem custo; avaliação apagada não detectada; envio incerto conferido à mão; imagem sem medição; origem por item e imposto calculado ausentes; importação de preço sem validar piso.
 
 ## Rollback
-Código: voltar ao deploy anterior. Banco: nada a reverter hoje (nenhuma migration nova aplicada); se forem aplicadas, a reversão de cada uma está em [BACKUP_RESTORE](BACKUP_RESTORE.md).
+Código: voltar ao deploy anterior. Banco: nada a reverter hoje (nenhuma migration nova aplicada); se forem aplicadas, a reversão de cada uma está em [MIGRACOES](MIGRACOES.md).

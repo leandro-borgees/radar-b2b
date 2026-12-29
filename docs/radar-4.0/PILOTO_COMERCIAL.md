@@ -1,6 +1,6 @@
 # Piloto comercial
 
-**Não iniciado.** Nenhum dado, taxa ou resultado real. Depende dos itens 1–3 e 7 de [ATIVACAO](ATIVACAO.md).
+**Não iniciado.** Nenhum dado, taxa ou resultado real. Depende dos itens 1, 2 e 6 de [ATIVACAO](ATIVACAO.md).
 
 | Etapa | Entra quando | Faz | Sai quando |
 |---|---|---|---|

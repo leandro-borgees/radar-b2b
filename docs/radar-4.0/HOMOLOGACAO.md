@@ -6,7 +6,6 @@
 | ID | Roteiro | Estado | Precisa de |
 |---|---|---|---|
 | H4-01 | Auth, RLS, Storage reais | BLOQUEADO EXTERNO | Supabase de staging |
-| H4-02 | Backup/restore | BLOQUEADO EXTERNO | projeto isolado |
 | H4-03 | Pesquisa Anthropic | BLOQUEADO EXTERNO | chave e teto |
 | H4-04 | Amostra 30–50 | BLOQUEADO EXTERNO | amostra autorizada |
 | H4-05 | PNCP/parcerias/concorrência | BLOQUEADO EXTERNO | autorização para ligar o agente em app publicado |

@@ -1,0 +1,64 @@
+RADAR B2B
+
+
+O QUE É
+
+O Radar B2B é uma plataforma comercial para gráficas e empresas de brindes
+personalizados. Ele reúne num só lugar o caminho inteiro de uma venda:
+
+- descobrir eventos e as empresas que participam deles;
+- procurar empresas com chance de comprar brindes;
+- receber pedidos pelo site e por anúncios;
+- atender, qualificar e fazer o orçamento;
+- aprovar proposta e arte;
+- acompanhar produção, entrega, pagamento e margem;
+- voltar a falar com quem já comprou.
+
+A inteligência artificial ajuda a pesquisar, organizar e preparar o trabalho.
+O que sai para fora (mensagem, publicação, anúncio, gasto) depende de
+autorização.
+
+
+COMO SURGIU A IDEIA
+
+A ideia nasceu da vontade de ajudar a empresa do meu avô a conseguir mais
+clientes e crescer, e também da vontade de empreender: montar um sistema que
+fizesse isso acontecer.
+
+O desafio no ramo de brindes é manter um fluxo constante de clientes, porque as
+oportunidades estão espalhadas: feiras, festas, aniversários, inaugurações,
+lançamentos, campanhas e compras públicas. Quem chega cedo e com a oferta certa
+tem mais chance de vender.
+
+A primeira versão foi planejada em dezembro de 2026, tendo a Geobrindes como
+primeira operação (no sistema, Ageu Brindes, de Barueri/SP) e a Print Show como
+parceira inicial de produção, com a carteira de clientes dela protegida.
+
+Desde o começo o Radar foi pensado para servir também outras empresas do ramo,
+cada uma com sua marca, catálogo, site e equipe.
+
+Depois, o foco cresceu: além de procurar eventos, montar uma estrutura capaz de
+achar outras chances de venda, com busca inteligente e integração com Google Ads
+e Meta Ads. Hoje uma única pessoa opera o sistema, então a proposta é que ele
+faça o trabalho que normalmente exigiria uma equipe.
+
+
+O QUE QUEREMOS ALCANÇAR
+
+1. Um fluxo contínuo e previsível de oportunidades de venda.
+2. Chegar a R$ 100 mil por mês em pedidos fechados. É uma meta, não uma
+   promessa.
+3. Atender primeiro São Paulo, com prioridade para a zona leste, sem deixar de
+   lado as outras zonas e a Grande São Paulo.
+4. Poupar o tempo de quem opera, que decide o que importa e trata as exceções.
+5. Medir o resultado real: vendas, margem, custo para conquistar um cliente e
+   tempo economizado.
+6. No futuro, atender várias empresas na mesma plataforma.
+
+
+ONDE ESTAMOS (28/12/2026)
+
+A versão 3.7 está publicada. A versão 3.8 está programada e testada só
+localmente, ainda não publicada. Nenhuma integração externa foi homologada em
+uso real, a ativação comercial não começou e ainda não há resultado de vendas
+medido.
