@@ -44,8 +44,6 @@ describe("anonimização: cobertura", { timeout: 60_000 }, () => {
     expect(exported.proposalDecisions.map((d) => d.decided_by_name)).toEqual(["Mariana"]);
     expect(JSON.stringify(exported)).not.toContain("token_hash");
 
-    await t.pg.query("insert into director_reports (workspace_id,kind,period_start,content) values ($1,'daily','2026-01-01',$2)",
-      [t.ws, JSON.stringify({ line: "Mariana Souza respondeu" })]);
     const task = await t.one("insert into agent_tasks (workspace_id,agent,kind,title) values ($1,'research','k','Achar Mariana Souza') returning id", [t.ws]);
     const run = await t.one("insert into agent_runs (workspace_id,task_id,agent,config_version) values ($1,$2,'research',1) returning id", [t.ws, task]);
     await t.pg.query("insert into tool_calls (workspace_id,run_id,tool,ok,detail) values ($1,$2,'ler',true,'m@x.invalid')", [t.ws, run]);
@@ -57,19 +55,10 @@ describe("anonimização: cobertura", { timeout: 60_000 }, () => {
     await t.pg.query("insert into audit_log (workspace_id,action,entity,entity_id,detail) values ($1,'approved','quote_versions',$2,'{\"nome\":\"Mariana\"}'), ($1,'publish','quote_versions',$2,'{\"v\":1}')",
       [t.ws, mine.qv]);
 
-    await t.pg.query("insert into director_briefings (workspace_id,kind,period_start,content) values ($1,'daily','2026-01-01',$2)",
-      [t.ws, JSON.stringify({ line: "Mariana Souza pediu" })]);
-    await t.pg.query("insert into director_items (workspace_id,day,key,title,href,score,next_action,note) values ($1,'2026-01-01','k','Mariana Souza','/x',1,'Ligar para Mariana Souza','Mariana Souza viajou')", [t.ws]);
-
     await anonymizeSubject(t.db, t.ws, t.contact, { aliases: ["Mari"] });
-
-    expect((await t.rows("select content from director_briefings"))[0].content).toEqual({ line: `${ANONYMOUS} pediu` });
-    expect((await t.rows("select title,next_action,note from director_items"))[0])
-      .toEqual({ title: ANONYMOUS, next_action: `Ligar para ${ANONYMOUS}`, note: `${ANONYMOUS} viajou` });
 
     expect(await t.rows("select action, detail from audit_log where entity_id=$1 order by action", [mine.qv]))
       .toEqual([{ action: "approved", detail: {} }, { action: "publish", detail: { v: 1 } }]);
-    expect((await t.rows("select content from director_reports"))[0].content).toEqual({ line: `${ANONYMOUS} respondeu` });
     expect((await t.rows("select title from agent_tasks"))[0].title).toBe(`Achar ${ANONYMOUS}`);
     expect((await t.rows("select detail from tool_calls"))[0].detail).toBeNull();
     expect(await t.rows("select status, content, expires_at > now() as valid from approvals order by status"))

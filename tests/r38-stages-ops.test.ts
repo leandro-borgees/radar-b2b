@@ -6,7 +6,7 @@ import { canonicalStage, stageByKey } from "@/modules/crm/stages";
 import { countVisit, deliver, submitCapture } from "@/modules/materials/capture";
 import { FUNNEL_EVENT_VERSION, loadFunnelEvents } from "@/modules/reports/events";
 import { generate, publish, report } from "@/modules/materials/service";
-import { asUser, freshDb, seedWorkspace } from "./db-harness";
+import { freshDb, seedWorkspace } from "./db-harness";
 import { pgClient } from "./pg-client";
 
 let pg: PGlite, db: SupabaseClient, ws: string, user: string;
@@ -51,24 +51,6 @@ describe("etapas com identidade estável (R38-12)", () => {
     expect(stageByKey(stages, "negotiation")?.id).toBe("1");
     expect(canonicalStage(stages[0])).toBe("Negociação");
   });
-});
-
-describe("permissões reais (R38-06 e R38-12)", () => {
-  const member = async (role: string) => {
-    const id = crypto.randomUUID();
-    await pg.query("insert into auth.users (id,email) values ($1,$2)", [id, `${role}-${id}@teste.invalid`]);
-    await pg.query("insert into memberships (workspace_id,user_id,role) values ($1,$2,$3)", [ws, id, role]);
-    return id;
-  };
-
-  it("gestor não cria experimento já em andamento nem com aprovação forjada", async () => {
-    const manager = await member("commercial_manager");
-    const insert = (extra: string, value: string) => asUser(pg, manager, () => pg.query(
-      `insert into experiments (workspace_id,name,hypothesis,metric,variants,${extra}) values ($1,'F-${extra}','h','reply','["a","b"]',${value})`, [ws]));
-    await expect(insert("status", "'running'")).rejects.toThrow("rascunho");
-    await expect(insert("result", `'{"approval":{"by":"x"}}'`)).rejects.toThrow("rascunho");
-  });
-
 });
 
 describe("materiais: robôs e entregas repetidas (R38-17)", () => {

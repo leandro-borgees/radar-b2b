@@ -476,7 +476,8 @@ async function scrubMentions(db: SupabaseClient, ws: string, c: Contact, sharedP
     for (const part of tally ? [] : chunks(cited)) ok(await db.from("google_writes").delete().eq("workspace_id", ws).in("id", part));
   }
   await rewrite("agent_memory", "value");
-  await rewrite("director_reports", "content");
+  // Relatório do diretor (0032): sem a tabela, não há o que apagar.
+  if (await hasTable(db, "director_reports")) await rewrite("director_reports", "content");
   // Cenários salvos (0045): o nome é digitado por pessoa.
   if (await hasTable(db, "simulator_scenarios")) await rewrite("simulator_scenarios", "name");
   // Briefing e plano do diretor (0032). Sem as tabelas, não há o que apagar.

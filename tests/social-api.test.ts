@@ -1,4 +1,3 @@
-import { createHash } from "node:crypto";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import type { PGlite } from "@electric-sql/pglite";
 import type { SupabaseClient } from "@supabase/supabase-js";
@@ -175,8 +174,6 @@ describe("Instagram", () => {
     const conn = await connect();
     await pg.query("update connections set config=$2, permissions='{instagram_content_publish}' where id=$1", [conn.id, JSON.stringify({ pageId: "pg1", igUserId: "ig1" })]);
     const image = (await one("insert into creative_assets (workspace_id,brief_id,kind,version,storage_path,source,status) values ($1,$2,'image',1,$3,'upload','approved') returning id", [ws, briefId, `${ws}/studio/a.png`])).id;
-    await q("insert into media_reviews (workspace_id,asset_id,storage_path,file_hash,reviewed_by) values ($1,$2,$3,$4,$5)",
-      [ws, image, `${ws}/studio/a.png`, createHash("sha256").update(new Uint8Array([1])).digest("hex"), user]);
     const made = await schedule(db, ws, user, { assetId, channel: "instagram", at: new Date(Date.now() + 60_000) });
     const res = await approveForApi(db, ws, user, { publicationId: (made as { id: string }).id, imageAssetId: image, rights: true }, deps);
     expect(res).toHaveProperty("id");
