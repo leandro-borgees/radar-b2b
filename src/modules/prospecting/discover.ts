@@ -7,12 +7,14 @@ export type Target = { id: string; cnae: string; uf: string; city: string; prior
 const PRIORITY_SCORE: Record<Target["priority"], number> = { A: 100, B: 60, C: 30 };
 
 export async function discoverDaily(db: SupabaseClient, workspaceId: string, targets: Target[],
-  dailyCap = 30, deps: Deps = {}): Promise<{ created: number; errors: string[] }> {
+  dailyCap = 30, deps: Deps = {}): Promise<{ created: number; errors: string[]; attempted: string[] }> {
   let created = 0;
   const errors: string[] = [];
+  const attempted: string[] = [];
 
   for (const t of targets) {
     if (created >= dailyCap) break;
+    attempted.push(t.id);
     try {
       const code = await cityCode(t.uf, t.city, deps);
       const page = await search({ uf: t.uf, cnae: t.cnae, cityCode: code }, deps);
@@ -41,5 +43,5 @@ export async function discoverDaily(db: SupabaseClient, workspaceId: string, tar
     }
   }
 
-  return { created, errors };
+  return { created, errors, attempted };
 }
