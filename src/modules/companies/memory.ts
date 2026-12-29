@@ -199,12 +199,6 @@ export async function loadMemory(db: SupabaseClient, ws: string, companyId: stri
     && ![...(c.email ? suppressionValues("email", c.email) : []), ...(c.phone ? suppressionValues("phone", c.phone) : [])].some((v) => suppressed.has(v)));
   const attachments = await by<{ file_name: string; created_at: string; opportunity_id: string }>(
     "attachments", "file_name,created_at,opportunity_id", "created_at", "opportunity_id", oppIds);
-  // Documentos de contas conectadas: o RLS só mostra à gestão.
-  const linked = await db.from("connector_items").select("title,occurred_at,synced_at,erased_at,removed_at")
-    .eq("workspace_id", ws).eq("company_id", companyId).eq("kind", "file").order("synced_at", { ascending: false }).limit(100);
-  if (linked.error && !missingTable(linked.error)) throw new Error(linked.error.message);
-  const documents = ((linked.data ?? []) as { title: string; occurred_at: string | null; synced_at: string; erased_at: string | null; removed_at: string | null }[])
-    .filter((d) => !d.erased_at && !d.removed_at);
   const [events, versions, conversations, valid] = await Promise.all([
     by<{ id: string; name: string; starts_on: string | null; url: string | null }>("events", "id,name,starts_on,url", "starts_on", "id", parts.map((p) => p.event_id)),
     by<{ quote_id: string; version: number; status: string; total_cents: number; created_at: string;
@@ -226,7 +220,6 @@ export async function loadMemory(db: SupabaseClient, ws: string, companyId: stri
     ...quotes.flatMap((q) => versions.filter((v) => v.quote_id === q.id && v.status !== "draft").map((v) => ({
       at: day(v.created_at), label: `Proposta nº ${q.number} v${v.version} (${v.status}) · ${brl(Number(v.total_cents))}`, href: `/cotacoes/${q.id}` }))),
     ...attachments.map((a) => ({ at: day(a.created_at), label: `Documento anexado: ${a.file_name}`, href: `/funil/${a.opportunity_id}` })),
-    ...documents.map((d) => ({ at: day(d.occurred_at ?? d.synced_at), label: `Documento conectado: ${d.title}`, href: null })),
     ...authorized.map((c) => ({ at: day(c.created_at), label: `Contato: ${c.name}${c.job_title ? ` (${c.job_title})` : ""}`, href: null })),
     ...conversations.map((c) => ({ at: day(c.created_at), label: "Conversa no atendimento", href: `/whatsapp/${c.id}` })),
   ].sort((a, b) => b.at.localeCompare(a.at)).slice(0, 80);
