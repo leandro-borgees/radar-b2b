@@ -69,7 +69,6 @@ export function describeApproval(a: ApprovalData, l: Lookups): ApprovalView {
       cost: action === "set_budget" ? `nova verba de ${money(c.newDailyBudgetCents)} por dia` : action === "resume" ? `até ${current} por dia` : "sem custo novo",
       risk: action === "pause" ? "Reduz gasto; os anúncios deixam de veicular."
         : action === "resume" ? "A campanha volta a gastar dinheiro real." : "Muda quanto dinheiro real é gasto por dia.",
-      redo: { href: "/anuncios/autorizacoes", label: "Refazer em Autorizações de mídia" },
     };
   }
 

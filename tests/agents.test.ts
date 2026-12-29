@@ -100,7 +100,7 @@ describe("runtime dos agentes", () => {
 describe("autonomia e aprovações", () => {
   it("externo exige execução; alterar registros exige execução ou pedido direto", () => {
     const base = { disabled_tools: [] as string[] };
-    expect(denial("traffic", "ads.change", { ...base, autonomy: "draft", manual: true })).toMatch(/externa/);
+    expect(denial("creative", "media.generate", { ...base, autonomy: "draft", manual: true })).toMatch(/externa/);
     expect(denial("research", "companies.write", { ...base, autonomy: "suggest", manual: false })).toMatch(/Autonomia/);
     expect(denial("research", "companies.write", { ...base, autonomy: "suggest", manual: true })).toBeNull();
     expect(denial("research", "signals.save", { disabled_tools: ["signals.save"], autonomy: "execute", manual: true })).toMatch(/desativada/);

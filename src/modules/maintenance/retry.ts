@@ -4,7 +4,6 @@ import { mask } from "@/modules/ai/mask";
 import { CLEANUP_KIND } from "./jobs";
 
 export const KIND_LABEL: Record<string, string> = {
-  "ads.conversion": "Envio de conversão",
   "ads.import": "Importação de métricas de anúncios",
   "radar.collect": "Coleta do radar de eventos",
   whatsapp_scheduled_send: "Mensagem agendada no WhatsApp",
@@ -60,7 +59,5 @@ export async function retryBlock(db: SupabaseClient, workspaceId: string,
     // Mensagem já aceita é segura: o executor apenas avança a sequência, sem reenviar.
     return m && uncertain(m) ? UNSURE : null;
   }
-  // Conversões: o agendador já reenfileira as elegíveis; um reenvio manual poderia correr em paralelo.
-  if (job.kind === "ads.conversion") return "Conversões são repetidas automaticamente pelo agendador quando é seguro.";
   return "Este tipo de job não pode ser reprocessado.";
 }
