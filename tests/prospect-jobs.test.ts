@@ -17,7 +17,7 @@ describe("job de captação automática", () => {
             select: () => ({
               eq: () => ({
                 eq: () => ({
-                  order: () => Promise.resolve({ data: [{ id: "t1", cnae: "6201501", uf: "SP", city: "São Paulo", priority: "A", weight: 10 }], error: null }),
+                  order: () => Promise.resolve({ data: [{ id: "t1", cnae: "6201501", uf: "SP", city: "São Paulo", priority: "A", weight: 10, segment: "Tecnologia" }], error: null }),
                 }),
               }),
             }),
