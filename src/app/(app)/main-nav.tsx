@@ -3,12 +3,21 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useRef, useState } from "react";
-import { ghostCls } from "@/components/ui";
+import { IconFunnel, IconMore, IconPhone, IconToday, NAV_ICON } from "@/components/icons";
 
-type Group = { label: string; items: { href: string; label: string }[] };
+type Item = { href: string; label: string };
+type Group = { label: string; items: Item[] };
 
-/** No desktop é a coluna de sempre; no celular, um botão abre os grupos. */
-export function MainNav({ groups }: { groups: Group[] }) {
+const MOBILE_SHORTCUTS: Item[] = [
+  { href: "/hoje", label: "Hoje" },
+  { href: "/vendas", label: "Fila" },
+  { href: "/funil", label: "Funil" },
+  { href: "/whatsapp", label: "WhatsApp" },
+];
+const MOBILE_ICON = { "/hoje": IconToday, "/vendas": IconPhone, "/funil": IconFunnel, "/whatsapp": NAV_ICON["/whatsapp"] };
+
+/** No desktop é a sidebar agrupada; no celular, barra inferior fixa + "Mais" com os 6 grupos. */
+export function MainNav({ groups, signOutAction }: { groups: Group[]; signOutAction: () => void }) {
   const pathname = usePathname();
   const button = useRef<HTMLButtonElement>(null);
   const [menu, setMenu] = useState({ pathname, open: false });
@@ -20,28 +29,70 @@ export function MainNav({ groups }: { groups: Group[] }) {
   const active = groups.flatMap((g) => g.items.map((n) => n.href)).filter(current).sort((a, b) => b.length - a.length)[0];
 
   return (
-    <div className="mt-4" onKeyDown={(e) => {
-      if (e.key !== "Escape" || !menu.open) return;
-      setOpen(false);
-      button.current?.focus();
-    }}>
-      <button ref={button} type="button" className={`${ghostCls} w-full md:hidden`} aria-expanded={menu.open}
-        aria-controls="menu-principal" onClick={() => setOpen(!menu.open)}>
-        {menu.open ? "Fechar menu" : "Menu"}
-      </button>
-      <nav id="menu-principal" aria-label="Principal" className={`${menu.open ? "mt-2 flex" : "hidden"} flex-col gap-1 md:mt-0 md:flex`}>
+    <>
+      {/* Desktop: sidebar agrupada, sempre visível. */}
+      <nav aria-label="Principal" className="mt-4 hidden flex-col gap-1 md:flex">
         {groups.map((g) => (
           <div key={g.label} role="group" aria-label={g.label} className="mb-2 flex flex-col gap-1">
-            <p aria-hidden="true" className="px-3 pt-1 text-xs font-medium uppercase tracking-wide text-stone-500">{g.label}</p>
-            {g.items.map((n) => (
-              <Link key={n.href} href={n.href} aria-current={n.href === active ? "page" : undefined} onClick={() => setOpen(false)}
-                className="rounded-md px-3 py-2.5 text-sm hover:bg-stone-100 max-md:aria-[current=page]:bg-stone-100 max-md:aria-[current=page]:font-medium md:whitespace-nowrap md:py-1.5">
-                {n.label}
-              </Link>
-            ))}
+            <p aria-hidden="true" className="px-3 pt-2 text-[11px] font-bold uppercase tracking-wider text-ink2">{g.label}</p>
+            {g.items.map((n) => {
+              const Icon = NAV_ICON[n.href];
+              const isActive = n.href === active;
+              return (
+                <Link key={n.href} href={n.href} aria-current={isActive ? "page" : undefined}
+                  className={`flex items-center gap-2.5 whitespace-nowrap rounded-control px-3 py-2 text-sm font-medium ${isActive ? "bg-green-soft text-green-ink" : "text-ink2 hover:bg-bg2"}`}>
+                  {Icon && <Icon className={isActive ? "text-green" : "text-faint"} />}
+                  {n.label}
+                </Link>
+              );
+            })}
           </div>
         ))}
       </nav>
-    </div>
+
+      {/* Mobile: barra inferior fixa com 5 atalhos fixos, "Mais" abre os grupos completos. */}
+      <nav aria-label="Principal" className="fixed inset-x-0 bottom-0 z-40 grid grid-cols-5 border-t border-line bg-surface/95 px-1 py-1.5 backdrop-blur md:hidden"
+        style={{ paddingBottom: "calc(.375rem + env(safe-area-inset-bottom))" }}>
+        {MOBILE_SHORTCUTS.map((n) => {
+          const Icon = MOBILE_ICON[n.href as keyof typeof MOBILE_ICON];
+          const isActive = n.href === active;
+          return (
+            <Link key={n.href} href={n.href} aria-current={isActive ? "page" : undefined}
+              className={`flex flex-col items-center gap-0.5 rounded-control px-1 py-1.5 text-[11px] font-semibold ${isActive ? "text-green-ink" : "text-muted"}`}>
+              <Icon className={isActive ? "text-green" : undefined} />
+              {n.label}
+            </Link>
+          );
+        })}
+        <button ref={button} type="button" aria-expanded={menu.open} aria-controls="menu-mais"
+          onClick={() => setOpen(!menu.open)} className="flex flex-col items-center gap-0.5 rounded-control px-1 py-1.5 text-[11px] font-semibold text-muted">
+          <IconMore />
+          Mais
+        </button>
+      </nav>
+
+      {menu.open && (
+        <div id="menu-mais" role="dialog" aria-modal="true" aria-label="Mais telas" className="fixed inset-0 z-50 flex items-end bg-ink/30 md:hidden"
+          onClick={() => setOpen(false)} onKeyDown={(e) => { if (e.key === "Escape") { setOpen(false); button.current?.focus(); } }}>
+          <div className="max-h-[75vh] w-full overflow-y-auto rounded-t-card border-t border-line bg-surface p-4 pb-8" onClick={(e) => e.stopPropagation()}>
+            <button type="button" onClick={() => setOpen(false)} className="mb-3 ml-auto block text-sm font-semibold text-ink2">Fechar</button>
+            {groups.map((g) => (
+              <div key={g.label} className="mb-3">
+                <p className="px-1 pb-1 text-[11px] font-bold uppercase tracking-wider text-ink2">{g.label}</p>
+                {g.items.map((n) => (
+                  <Link key={n.href} href={n.href} onClick={() => setOpen(false)}
+                    className="flex items-center gap-2.5 rounded-control px-3 py-2.5 text-sm font-medium text-ink2 hover:bg-bg2">
+                    {n.label}
+                  </Link>
+                ))}
+              </div>
+            ))}
+            <form action={signOutAction} className="border-t border-line pt-3">
+              <button type="submit" className="w-full rounded-control px-3 py-2.5 text-left text-sm font-medium text-ink2 hover:bg-bg2">Sair</button>
+            </form>
+          </div>
+        </div>
+      )}
+    </>
   );
 }

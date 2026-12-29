@@ -85,7 +85,7 @@ export default async function flows({ fake, go, js, size, cdp, report, fail, APP
   try {
     for (const path of ["/configuracoes/provedores", "/configuracoes/auditoria"]) {
       await go(path);
-      await expect(`vendedor não abre ${path}`, has("This page could not be found"));
+      await expect(`vendedor não abre ${path}`, has("Página não encontrada"));
     }
   } finally {
     await role("owner");
@@ -102,7 +102,7 @@ export default async function flows({ fake, go, js, size, cdp, report, fail, APP
       await role(who);
       for (const path of pages) {
         await go(path);
-        await expect(`${who} não abre ${path}`, has("This page could not be found"));
+        await expect(`${who} não abre ${path}`, has("Página não encontrada"));
       }
     }
     await role("production");

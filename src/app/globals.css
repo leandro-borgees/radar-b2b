@@ -1,5 +1,45 @@
 @import "tailwindcss";
 
+/*
+ * Identidade única do painel (redesenho visual, LOTE 1): fundo quente, verde profundo só
+ * como ação/acento (teto ~10% da tela), âmbar com parcimônia. Valores do pacote de mockups
+ * (docs/superpowers/plans/2026-12-29-redesenho-visual-lote-0.md).
+ */
+@theme {
+  --color-bg: #F5F1E8;
+  --color-bg2: #EFE9DC;
+  --color-surface: #FFFDF7;
+  --color-surface2: #FBF8F0;
+  --color-ink: #18221C;
+  --color-ink2: #3D4A41;
+  --color-muted: #6B776D;
+  --color-faint: #98A29A;
+  --color-line: #E2DAC9;
+  --color-line2: #D5CBB4;
+  --color-green: #0B5B43;
+  --color-green-deep: #073F30;
+  --color-green-soft: #E1EFE6;
+  --color-green-ink: #0A4A37;
+  --color-amber: #B95E0B;
+  --color-amber-soft: #F8EAD8;
+  --color-amber-ink: #7A4A12;
+  --color-red: #B42318;
+  --color-red-soft: #FBE9E6;
+  --color-blue: #175CD3;
+  --color-blue-soft: #E6EEFB;
+
+  --radius-card: 18px;
+  --radius-control: 10px;
+
+  --shadow-card: 0 1px 2px rgba(24, 34, 28, .05), 0 8px 24px -18px rgba(24, 34, 28, .35);
+  --shadow-card-lg: 0 24px 60px -24px rgba(24, 34, 28, .45);
+
+  --font-sans: var(--font-inter), -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif;
+}
+
+body { background: var(--color-bg); color: var(--color-ink); }
+.num { font-variant-numeric: tabular-nums; }
+
 /* Foco sempre visível, inclusive nos subcampos de data. */
-:focus-visible, input:focus-within { outline: 2px solid #065f46; outline-offset: 2px; }
+:focus-visible, input:focus-within { outline: 2px solid var(--color-green); outline-offset: 2px; }
 main:focus { outline: none; }

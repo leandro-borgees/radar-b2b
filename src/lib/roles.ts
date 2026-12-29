@@ -20,6 +20,7 @@ export const NAV_GROUPS: { label: string; items: { href: string; label: string; 
     { href: "/radar", label: "Radar de eventos", roles: COMMERCIAL },
     { href: "/sinais", label: "Sinais", roles: COMMERCIAL },
     { href: "/empresas/localizar", label: "Localizar empresas", roles: COMMERCIAL },
+    { href: "/empresas/prospectar", label: "Para prospectar", roles: COMMERCIAL },
   ] },
   { label: "Comercial", items: [
     { href: "/hoje", label: "Central comercial", roles: COMMERCIAL },

@@ -1,8 +1,10 @@
 import Link from "next/link";
+import { IconBell } from "@/components/icons";
 import { ghostCls } from "@/components/ui";
 import { requireContext } from "@/lib/auth";
-import { COMMERCIAL, NAV_GROUPS, ROLE_LABEL } from "@/lib/roles";
+import { COMMERCIAL, NAV, NAV_GROUPS, ROLE_LABEL } from "@/lib/roles";
 import { signOut } from "../login/actions";
+import { GlobalSearch } from "./global-search";
 import { LeadAlert } from "./lead-alert";
 import { MainNav } from "./main-nav";
 
@@ -14,25 +16,50 @@ export default async function AppLayout({ children }: { children: React.ReactNod
       .eq("kind", "system_alert").is("done_at", null)).count ?? 0 : 0;
   const groups = NAV_GROUPS.map((g) => ({ ...g, items: g.items.filter((n) => n.roles.includes(role)) }))
     .filter((g) => g.items.length);
+  const groupsForNav = groups.map((g) => ({ label: g.label, items: g.items.map(({ href, label }) => ({ href, label })) }));
+  const searchEntries = NAV.filter((n) => n.roles.includes(role)).map(({ href, label }) => ({ href, label }));
+
   return (
-    <div className="min-h-screen md:flex">
-      <a href="#conteudo" className="sr-only focus:not-sr-only focus:absolute focus:left-2 focus:top-2 focus:z-50 focus:rounded-md focus:bg-white focus:px-3 focus:py-2">Pular para o conteúdo</a>
-      <aside className="border-b border-stone-200 bg-white p-4 md:w-60 md:shrink-0 md:border-b-0 md:border-r">
-        <p className="font-semibold">{workspace.name}</p>
-        <p className="text-xs text-stone-600">{ROLE_LABEL[role]}</p>
-        <Link href="/operacoes" className="mt-1 inline-block text-sm underline">Trocar empresa</Link>
-        <MainNav groups={groups.map((g) => ({ label: g.label, items: g.items.map(({ href, label }) => ({ href, label })) }))} />
-        <form action={signOut} className="mt-4"><button className={ghostCls}>Sair</button></form>
+    <div className="min-h-screen bg-bg md:flex">
+      <a href="#conteudo" className="sr-only focus:not-sr-only focus:absolute focus:left-2 focus:top-2 focus:z-50 focus:rounded-control focus:bg-surface focus:px-3 focus:py-2">Pular para o conteúdo</a>
+      <aside className="border-b border-line bg-surface2 p-4 md:sticky md:top-0 md:h-screen md:w-60 md:shrink-0 md:overflow-y-auto md:border-b-0 md:border-r">
+        <div className="flex items-center gap-2.5 pb-3">
+          <span aria-hidden="true" className="grid h-8 w-8 place-items-center rounded-control bg-green text-sm font-extrabold text-white">R</span>
+          <div className="leading-tight">
+            <b className="block text-[15px] font-bold tracking-tight text-ink">Radar B2B</b>
+            <span className="text-xs text-ink2">Brindes que vendem</span>
+          </div>
+        </div>
+        <Link href="/operacoes" className="mb-1 flex w-full items-center gap-2 rounded-control border border-line bg-surface px-3 py-2 text-left text-sm hover:border-line2">
+          <span className="leading-tight">
+            <b className="block text-[13.5px] font-semibold text-ink">{workspace.name}</b>
+            <span className="text-xs text-muted">{ROLE_LABEL[role]} · trocar empresa</span>
+          </span>
+        </Link>
+        <MainNav groups={groupsForNav} signOutAction={signOut} />
+        <form action={signOut} className="mt-4 hidden md:block"><button className={ghostCls}>Sair</button></form>
       </aside>
-      <main id="conteudo" tabIndex={-1} className="min-w-0 flex-1 p-4 md:p-8">
-        {COMMERCIAL.includes(role) && <LeadAlert />}
-        {alerts > 0 && (
-          <p role="status" className="mb-4 rounded-md bg-amber-50 p-3 text-sm text-amber-900">
-            {alerts} alerta(s) do sistema. <Link className="underline" href="/configuracoes/saude">Ver saúde do sistema</Link>
-          </p>
-        )}
-        {children}
-      </main>
+      <div className="min-w-0 flex-1">
+        <header className="sticky top-0 z-30 flex items-center gap-3 border-b border-line bg-bg/90 px-5 py-3 backdrop-blur">
+          <GlobalSearch entries={searchEntries} />
+          <div className="ml-auto flex items-center gap-2.5">
+            {alerts > 0 && (
+              <Link href="/configuracoes/saude" aria-label={`${alerts} alerta(s) do sistema`}
+                className="relative grid h-9 w-9 place-items-center rounded-full border border-line bg-surface text-ink2 hover:border-line2">
+                <IconBell />
+                <span aria-hidden="true" className="absolute right-2 top-2 h-2 w-2 rounded-full border-2 border-surface bg-amber" />
+              </Link>
+            )}
+            <span aria-hidden="true" className="grid h-8 w-8 place-items-center rounded-full bg-green-deep text-xs font-bold text-[#F3EFE2]">
+              {ROLE_LABEL[role].slice(0, 2).toUpperCase()}
+            </span>
+          </div>
+        </header>
+        <main id="conteudo" tabIndex={-1} className="mx-auto max-w-[1240px] min-w-0 p-5 pb-24 md:p-8 md:pb-8">
+          {COMMERCIAL.includes(role) && <LeadAlert />}
+          {children}
+        </main>
+      </div>
     </div>
   );
 }
