@@ -1,9 +1,6 @@
 import type { PGlite } from "@electric-sql/pglite";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { json } from "@/modules/ads/http";
-import type { AdAdapter } from "@/modules/ads/adapter";
-import { executeAdChange, requestAdChange, type Change } from "@/modules/ads/executor";
 import { tick } from "@/worker/tick";
 import type { Job } from "@/lib/jobs";
 import { sendDraft } from "@/modules/cadence/send";
@@ -232,33 +229,6 @@ describe("anúncios e pesquisa paga", () => {
     await guarded("https://googleads.googleapis.com/v1/customers/1/googleAds:search", { method: "POST" });
     await expect(guarded("https://graph.facebook.com/v1/1", { method: "POST" })).rejects.toMatchObject({ status: 423 });
     expect(f).toHaveBeenCalledTimes(2);
-  });
-
-  it("ligada depois da leitura remota: a mudança é recusada (failed, não incerta) e nada é escrito", async () => {
-    const one = async (sql: string, p: unknown[]) => (await q<{ id: string }>(`${sql} returning id`, p))[0].id;
-    const conn = await one("insert into connections (workspace_id, provider, external_account_id, display_name, status) values ($1,'google_ads','1','C','connected')", [ws]);
-    const campaign = await one("insert into campaigns (workspace_id, channel, name, connection_id, daily_budget_cents, external_id, status) values ($1,'google_search','C',$2,2000,'11','paused')", [ws, conn]);
-    const authorization = await one(`insert into ad_authorizations (workspace_id, connection_id, actions, max_daily_budget_cents, max_changes_per_day, expires_at, created_by)
-      values ($1,$2,'{set_budget}',7000,10,now() + interval '1 day',$3)`, [ws, conn, user]);
-    const change: Change = { authorizationId: authorization, campaignId: campaign, action: "set_budget", newDailyBudgetCents: 3000 };
-    const request = await requestAdChange(db, ws, change, "America/Sao_Paulo");
-    await pg.query("update approvals set status='approved' where id=$1", [request.approvalId]);
-    const f = vi.fn(async () => new Response("{}"));
-    const guarded = guardedFetch(db, ws, "ads", f as unknown as typeof fetch);
-    const adapter: AdAdapter = {
-      read: async () => { await stop("ads"); return { status: "paused", budgetCents: 2000, blockers: [] }; },
-      write: async () => { await json(guarded, "https://googleads.googleapis.com/v1/customers/1/googleAds:mutate", { method: "POST" }); },
-    };
-    const result = await executeAdChange(db, ws, request.approvalId!, change, { timeZone: "America/Sao_Paulo", liveAds: true, adapter });
-    expect(result.status).toBe("failed");
-    expect(f).not.toHaveBeenCalled();
-  });
-
-  it("conversão é cancelada na reivindicação (o agendador recria depois)", async () => {
-    await stop("ads");
-    const conversion = await job("ads.conversion", { id: "x" });
-    expect(await holdIfPaused(db, conversion)).toBe(true);
-    expect((await jobRow(conversion.id)).status).toBe("cancelled");
   });
 
   it("pesquisa paga não chama o provedor", async () => {

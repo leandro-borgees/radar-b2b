@@ -1,10 +1,8 @@
-/** R3-03 (desfazer verba, pausa, público, janela, frescor, 429, campanhas de fora) e R3-04 (calendário, marca, custo). */
+/** R3-03 (pausa, público, janela, frescor, 429) e R3-04 (calendário, marca, custo). */
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import type { PGlite } from "@electric-sql/pglite";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import type { AdAdapter } from "@/modules/ads/adapter";
 import { proposeAudience } from "@/modules/ads/audience";
-import { executeAdChange, requestAdChange, requestBudgetUndo, type Change } from "@/modules/ads/executor";
 import { loadFreshness } from "@/modules/ads/freshness";
 import { diagnose } from "@/modules/ads/funnel";
 import { json, waiting } from "@/modules/ads/http";
@@ -14,10 +12,8 @@ import { createItem, setOwner, suggestEditorial } from "@/modules/marketing/edit
 import { freshDb, seedWorkspace } from "./db-harness";
 import { pgClient } from "./pg-client";
 
-const TZ = "America/Sao_Paulo";
 let pg: PGlite, db: SupabaseClient, n = 0;
 beforeAll(async () => { pg = await freshDb(); db = pgClient(pg); waiting.sleep = async () => {}; });
-const id = async (sql: string, p: unknown[]) => (await pg.query<{ id: string }>(`${sql} returning id`, p)).rows[0].id;
 
 describe("429 e quota", () => {
   const reply = (status: number, body: unknown = {}, headers?: Record<string, string>) => new Response(JSON.stringify(body), { status, headers });
@@ -34,64 +30,6 @@ describe("429 e quota", () => {
     const f = vi.fn<typeof fetch>().mockResolvedValue(reply(429, {}, { "retry-after": "3600" }));
     await expect(json(f, "https://x.invalid", {}, { read: true })).rejects.toMatchObject({ status: 429 });
     expect(f).toHaveBeenCalledTimes(1);
-  });
-});
-
-/** Uma campanha de R$ 20 com autorização de até R$ 70 e plataforma falsa. */
-async function scene() {
-  const slug = `undo${++n}`;
-  const { ws, user } = await seedWorkspace(pg, slug);
-  const conn = await id("insert into connections (workspace_id, provider, external_account_id, display_name, status) values ($1,'google_ads',$2,'Conta','connected')", [ws, slug]);
-  const campaign = await id("insert into campaigns (workspace_id, channel, name, connection_id, daily_budget_cents, external_id, status) values ($1,'google_search','C',$2,2000,$3,'active')", [ws, conn, `9${n}`]);
-  const auth = await id(`insert into ad_authorizations (workspace_id, connection_id, actions, max_daily_budget_cents, max_changes_per_day, expires_at, created_by)
-    values ($1,$2,'{set_budget,pause}',7000,10,now() + interval '1 day',$3)`, [ws, conn, user]);
-  let remote = 2000;
-  const write = vi.fn<AdAdapter["write"]>(async (_t, d) => { remote = d.newDailyBudgetCents!; });
-  const adapter: AdAdapter = { read: async () => ({ status: "active", budgetCents: remote, blockers: [] }), write };
-  const approve = (approvalId: string) => pg.query("update approvals set status = 'approved' where id = $1", [approvalId]);
-  const run = (approvalId: string, c: Change) => executeAdChange(db, ws, approvalId, c, { timeZone: TZ, liveAds: true, adapter });
-  const budget = async (cents: number) => {
-    const c: Change = { authorizationId: auth, campaignId: campaign, action: "set_budget", newDailyBudgetCents: cents };
-    const r = await requestAdChange(db, ws, c, TZ);
-    await approve(r.approvalId!);
-    expect((await run(r.approvalId!, c)).status).toBe("applied");
-    return (await pg.query<{ id: string }>("select id from ad_budget_reservations where approval_id = $1", [r.approvalId])).rows[0].id;
-  };
-  const undo = (reservation: string) => requestBudgetUndo(db, ws, reservation, auth, TZ);
-  const undoChange = async (approvalId: string) =>
-    (await pg.query<{ content: Change }>("select content from approvals where id = $1", [approvalId])).rows[0].content;
-  return { ws, auth, campaign, write, approve, run, budget, undo, undoChange, drift: (v: number) => { remote = v; }, remote: () => remote };
-}
-
-describe("desfazer mudança de verba", () => {
-  it("volta ao valor anterior só com aprovação", async () => {
-    const s = await scene(), r = await s.budget(3000);
-    const req = await s.undo(r);
-    expect(req.blockers).toEqual([]);
-    const c = await s.undoChange(req.approvalId!);
-    expect(c.newDailyBudgetCents).toBe(2000);
-    expect((await s.run(req.approvalId!, c)).status).toBe("blocked");
-    expect(s.remote()).toBe(3000);
-    await s.approve(req.approvalId!);
-    expect((await s.run(req.approvalId!, c)).status).toBe("applied");
-    expect(s.remote()).toBe(2000);
-  });
-  it("não passa do limite autorizado nem desfaz mudança antiga", async () => {
-    const s = await scene(), first = await s.budget(5000);
-    await s.budget(1500);
-    expect((await s.undo(first)).blockers[0]).toContain("mudou depois");
-    const last = (await pg.query<{ id: string }>("select id from ad_budget_reservations where workspace_id = $1 order by attempted_at desc limit 1", [s.ws])).rows[0].id;
-    await pg.query("update ad_authorizations set max_daily_budget_cents = 4000 where id = $1", [s.auth]);
-    expect((await s.undo(last)).blockers).toContain("Verba acima do limite autorizado.");
-  });
-  it("não envia se a plataforma mudou por fora", async () => {
-    const s = await scene(), r = await s.budget(3000);
-    const req = await s.undo(r);
-    await s.approve(req.approvalId!);
-    s.drift(4500);
-    const result = await s.run(req.approvalId!, await s.undoChange(req.approvalId!));
-    expect(result.blockers.join(" ")).toContain("mudou depois");
-    expect(s.write).toHaveBeenCalledTimes(1);
   });
 });
 

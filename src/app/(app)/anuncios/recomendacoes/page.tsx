@@ -3,7 +3,6 @@ import { Badge, buttonCls, Card, Empty, Field, Flash, ghostCls, inputCls, PageHe
 import { requireContext } from "@/lib/auth";
 import { date } from "@/lib/format";
 import { LIMITS } from "@/modules/ads/recommend";
-import { requestChange } from "../autorizacoes/actions";
 import { analyzeAudience, importTerms, runAnalysis, setStatus } from "./actions";
 
 const SIZE = 20;
@@ -31,15 +30,8 @@ export default async function Page({ searchParams }: {
   if (sp.tipo) query = query.eq("kind", sp.tipo);
   const { data, error } = await query;
   if (error) throw new Error(error.message);
-  const [auths, meta] = await Promise.all([
-    supabase.from("ad_authorizations").select("id,campaign_id,connection_id,actions,expires_at,revoked_at")
-      .eq("workspace_id", workspace.id).is("revoked_at", null).gt("expires_at", new Date().toISOString()).limit(100),
-    supabase.from("connections").select("id,display_name").eq("workspace_id", workspace.id)
-      .eq("provider", "instagram_ads").eq("status", "connected"),
-  ]);
-  const campaigns = await supabase.from("campaigns").select("id,connection_id").eq("workspace_id", workspace.id);
-  const pauseAuths = (campaign: string) => (auths.data ?? []).filter((a) => (a.actions as string[]).includes("pause")
-    && a.connection_id === campaigns.data?.find((c) => c.id === campaign)?.connection_id && (!a.campaign_id || a.campaign_id === campaign));
+  const meta = await supabase.from("connections").select("id,display_name").eq("workspace_id", workspace.id)
+    .eq("provider", "instagram_ads").eq("status", "connected");
   const base = `/anuncios/recomendacoes?${new URLSearchParams({ situacao: status, tipo: sp.tipo ?? "" })}`;
 
   return (
@@ -52,9 +44,8 @@ export default async function Page({ searchParams }: {
         Mínimos: {LIMITS.termClicks} cliques por termo, {LIMITS.pageClicks} cliques por campanha, {LIMITS.creativeImpressions} impressões por anúncio.
       </p>
       <p className="mb-3 text-sm text-stone-600">
-        Aceitar não muda nada na plataforma: verba vai por <Link className="underline" href="/anuncios/autorizacoes">Autorizações</Link>;
-        texto, palavra, lance e público, em um rascunho novo ou no gerenciador. Público só é sugerido pela consulta por idade na Meta
-        (cliques não são pedidos); no Google e por região ainda falta dado.
+        Aceitar não muda nada na plataforma: verba, texto, palavra, lance e público são ajustados no gerenciador.
+        Público só é sugerido pela consulta por idade na Meta (cliques não são pedidos); no Google e por região ainda falta dado.
         Sem métricas reais com o mínimo abaixo, nenhuma proposta é feita.
       </p>
       {editor && <form action={runAnalysis} className="mb-4"><button className={buttonCls}>Analisar agora</button></form>}
@@ -99,16 +90,6 @@ export default async function Page({ searchParams }: {
                 <summary className="cursor-pointer">Evidência</summary>
                 <ul>{Object.entries(evidence).map(([k, v]) => <li key={k}>{k}: {String(v)}</li>)}</ul>
               </details>
-              {r.kind === "audience" && r.campaign_id && <p className="mt-2 text-sm"><Link className="underline" href={`/anuncios/${r.campaign_id}`}>Abrir a campanha para duplicar e testar</Link></p>}
-              {editor && r.kind === "pause" && r.campaign_id && ["open", "accepted"].includes(r.status) && (
-                pauseAuths(r.campaign_id).length ? (
-                  <form action={requestChange} className="mt-2 flex flex-wrap gap-2">
-                    <input type="hidden" name="campaign" value={r.campaign_id} /><input type="hidden" name="action" value="pause" />
-                    <input type="hidden" name="authorization" value={pauseAuths(r.campaign_id)[0].id} />
-                    <button className={ghostCls}>Pedir aprovação da pausa</button>
-                  </form>
-                ) : <p className="mt-2 text-sm text-stone-600">Para pedir a pausa, crie uma <Link className="underline" href="/anuncios/autorizacoes">autorização</Link> que inclua pausar.</p>
-              )}
               {editor && r.status !== "applied" && (
                 <form action={setStatus} className="mt-2 flex flex-wrap gap-2">
                   <input type="hidden" name="id" value={r.id} />

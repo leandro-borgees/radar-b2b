@@ -15,7 +15,7 @@ export async function pausedWorkspaces(db: SupabaseClient): Promise<Set<string>>
 }
 
 const AUTOMATIC = new Set([
-  "whatsapp_sequence_step", "ads.conversion", "ads.import", "signals.pncp", "radar.collect",
+  "whatsapp_sequence_step", "ads.import", "signals.pncp", "radar.collect",
   "intel.collect", "intel.refresh", "scoring.recalculate", "maintenance.orphan_files", "connector.sync",
 ]);
 
@@ -30,18 +30,17 @@ export const isAutomatic = (job: Pick<Job, "kind" | "payload">) =>
  */
 export const JOB_CHANNEL: Record<string, Channel | null> = {
   whatsapp_sequence_step: "whatsapp", whatsapp_scheduled_send: "whatsapp", "cadence.send": "email",
-  "ads.conversion": "ads", "studio.image": "media",
+  "studio.image": "media",
   "social.publish": "integrations", "reputation.reply": "integrations",
   // Só o pedido novo é pago; acompanhar o que já foi pedido é leitura (conferido em runVideoJob).
   "studio.video": null,
   "ads.import": null, "agent.run": null, "cadence.advance": null, "contacts.find": null, "intel.collect": null,
   "intel.refresh": null, "maintenance.orphan_files": null, "radar.collect": null, "scoring.recalculate": null,
   "connector.sync": null, "meeting.transcribe": "media",
-  "ads.reconcile": null, // só lê o provedor
   "signals.pncp": null, "tenders.pncp": null, "tenders.pncp.extras": null,
 };
 /** Periódicos que o agendador recria: são cancelados em vez de retidos, para não se acumularem. */
-export const RECREATED = new Set(["cadence.send", "ads.conversion"]);
+export const RECREATED = new Set(["cadence.send"]);
 
 export const jobChannel = (job: Pick<Job, "kind" | "payload">): Channel | null => {
   if (job.kind === "studio.video") return job.payload?.poll ? null : "media";

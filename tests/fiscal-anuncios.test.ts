@@ -2,15 +2,8 @@
 import type { PGlite } from "@electric-sql/pglite";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
-import { contentLines, providerAdapter, type AdAdapter, type RemoteState } from "@/modules/ads/adapter";
 import { analyze, saveRecommendations } from "@/modules/ads/analysis";
-import { expectedContent, mergeCheck, postCheck, preflightAd, reportDivergence } from "@/modules/ads/check";
-import { publishCampaign } from "@/modules/ads/publish";
 import { propose } from "@/modules/ads/proposals";
-import { requestAdChange } from "@/modules/ads/executor";
-import { initialSpec } from "@/modules/ads/form";
-import { encrypt } from "@/lib/crypto";
-import { specHash } from "@/modules/ads/spec";
 import type { AiDeps } from "@/modules/ai/client";
 import { decide, preflight, preflightContent, type Reviewer } from "@/modules/quality/preflight";
 import { forReview, semanticReview } from "@/modules/quality/semantic";
@@ -29,9 +22,6 @@ beforeAll(async () => {
   db = pgClient(pg);
 }, 60_000);
 
-const ig = (over: Record<string, unknown> = {}) => ({
-  ...initialSpec("instagram"), linkUrl: "https://exemplo.com.br", primaryText: "Garrafas para eventos", imageHash: "abc", ...over,
-});
 const says = (excerpt: string): Reviewer => async () => ({ status: "achados", issues: [{ excerpt, reason: "conferir" }] });
 const ai = (body: unknown, status = 200) => {
   const fetch = vi.fn(async () => new Response(JSON.stringify(body), { status }));
@@ -83,113 +73,13 @@ describe("fiscal do conteúdo publicado", () => {
     }
   });
 
-  it("anúncio com link perigoso não chega ao provedor", async () => {
-    const conn = await one("insert into connections (workspace_id, provider, external_account_id, display_name, status) values ($1,'instagram_ads','1','c','connected') returning id", [ws]);
-    const draft = { channel: "instagram", name: "Ruim", connection_id: conn.id, daily_budget_cents: 1000, spec: ig({ primaryText: "Clique em javascript:alert(1)" }) };
-    const c = await one("insert into campaigns (workspace_id, channel, name, connection_id, daily_budget_cents, spec) values ($1,'instagram','Ruim',$2,1000,$3) returning id",
-      [ws, conn.id, JSON.stringify(draft.spec)]);
-    await pg.query("update campaigns set status='approved', approved_hash=$2, approved_by=$3, approved_at=now() where id=$1", [c.id, specHash(draft), user]);
-    vi.stubEnv("ALLOW_LIVE_ADS", "true");
-    const net = vi.fn();
-    vi.stubGlobal("fetch", net);
-    const out = await publishCampaign(db, db, ws, c.id);
-    expect(out).toMatchObject({ ok: false });
-    expect(out.message).toContain("Bloqueado pelo fiscal");
-    expect(net).not.toHaveBeenCalled();
-    expect((await preflightAd(db, ws, { id: c.id, channel: "instagram", spec: ig() })).allowed).toBe(true);
-  });
-});
-
-describe("conferência pós-envio", () => {
-  const adapter = (state: Partial<RemoteState> | Error): AdAdapter => ({
-    read: async () => {
-      if (state instanceof Error) throw state;
-      return { status: "paused", budgetCents: 1000, blockers: [], ...state };
-    },
-    write: async () => { throw new Error("nunca escreve"); },
-  });
-  const check = (state: Partial<RemoteState> | Error, status: "paused" | null = "paused") =>
-    postCheck(adapter(state), { connectionId: "c", externalId: "1" }, { status, dailyBudgetCents: 1000 });
-
-  it("confere, acusa divergência e admite não conferido", async () => {
-    expect((await check({})).status).toBe("conferido");
-    expect((await check({ status: "active" })).status).toBe("divergente");
-    expect((await check({ status: "active" }, null)).status).toBe("conferido");
-    expect((await check({ budgetCents: 9000 })).status).toBe("divergente");
-    expect((await check({ budgetCents: null })).status).toBe("nao_conferido");
-    expect((await check(new Error("500"))).status).toBe("nao_conferido");
-  });
-
-  it("divergência vira achado crítico e uma tarefa só", async () => {
-    const bad = await check({ budgetCents: 9000 });
-    const id = crypto.randomUUID();
-    await reportDivergence(db, ws, id, bad);
-    await reportDivergence(db, ws, id, bad);
-    expect(await one("select severity, result from quality_findings where subject_id = $1", [id])).toEqual({ severity: "hard", result: "BLOQUEADO" });
-    expect((await pg.query("select 1 from tasks where dedupe_key like $1", [`post-check:${id}:%`])).rows).toHaveLength(1);
-  });
-});
-
-describe("publicação, conferência e nova ação", () => {
-  const spec = { geoTargetIds: ["1001773"], cpcBidCents: 100, adGroups: [{ name: "g", keywords: ["brindes"], finalUrl: "https://x.teste.invalid",
-    headlines: ["um", "dois", "três"], descriptions: ["desc um", "desc dois"] }] };
-
-  async function published(name: string, state: Partial<RemoteState> | Error) {
-    const conn = await one("insert into connections (workspace_id, provider, external_account_id, display_name, status, config) values ($1,'google_ads',$2,'g','connected','{\"currency\":\"BRL\"}') returning id",
-      [ws, String(name.length * 1000 + name.charCodeAt(0))]);
-    await pg.query("insert into connection_secrets (connection_id, ciphertext) values ($1,$2)",
-      [conn.id, encrypt(JSON.stringify({ refreshToken: "r" }))]);
-    const draft = { channel: "google_search", name, connection_id: conn.id, daily_budget_cents: 1000, spec };
-    const c = await one("insert into campaigns (workspace_id, channel, name, connection_id, daily_budget_cents, spec) values ($1,'google_search',$2,$3,1000,$4) returning id",
-      [ws, name, conn.id, JSON.stringify(spec)]);
-    await pg.query("update campaigns set status='approved', approved_hash=$2, approved_by=$3, approved_at=now() where id=$1", [c.id, specHash(draft), user]);
-    vi.stubEnv("ALLOW_LIVE_ADS", "true");
-    vi.stubEnv("GOOGLE_OAUTH_CLIENT_ID", "id");
-    vi.stubEnv("GOOGLE_OAUTH_CLIENT_SECRET", "s");
-    vi.stubEnv("GOOGLE_ADS_DEVELOPER_TOKEN", "d");
-    const net = vi.fn(async (url: string | URL | Request) => Response.json(String(url).includes("oauth2")
-      ? { access_token: "t" } : { mutateOperationResponses: [{ campaignResult: { resourceName: "customers/1/campaigns/55" } }] }));
-    vi.stubGlobal("fetch", net);
-    const adapter: AdAdapter = {
-      read: async () => { if (state instanceof Error) throw state; return { status: "paused", budgetCents: 1000, blockers: [], ...state }; },
-      write: async () => {},
-    };
-    const out = await publishCampaign(db, db, ws, c.id, { adapter });
-    const row = (await pg.query<{ status: string; external_id: string; connection_id: string; effective_config: Record<string, unknown> }>(
-      "select status, external_id, connection_id, effective_config from campaigns where id=$1", [c.id])).rows[0];
-    return { id: c.id, conn: conn.id, out, row, net };
-  }
-
-  it("leitura remota que falha não desfaz a criação: não conferido", async () => {
-    const t = await published("sem-leitura", new Error("503"));
-    expect(t.out.message).toContain("não conferido");
-    expect(t.row).toMatchObject({ status: "paused", external_id: "55" });
-    expect(t.row.effective_config).toMatchObject({ resourceNames: expect.any(Array), postCheck: { status: "nao_conferido" } });
-  });
-
-  it("divergência e texto crítico seguram reativar e mudar verba, nunca pausar", async () => {
-    const t = await published("divergente", { budgetCents: 9000 });
-    expect(t.out.message).toContain("DIVERGENTE");
-    const auth = await one("insert into ad_authorizations (workspace_id, connection_id, actions, max_daily_budget_cents, max_changes_per_day, expires_at, created_by) values ($1,$2,'{set_budget,pause,resume}',100000,9,now() + interval '1 day',$3) returning id",
-      [ws, t.conn, user]);
-    const ask = (action: "pause" | "resume" | "set_budget") => requestAdChange(db, ws,
-      { authorizationId: auth.id, campaignId: t.id, action, newDailyBudgetCents: action === "set_budget" ? 2000 : null }, "America/Sao_Paulo");
-    t.net.mockClear();
-    expect((await ask("set_budget")).blockers.join()).toContain("diverge");
-    expect((await ask("resume")).blockers.join()).toContain("diverge");
-    expect((await ask("pause")).blockers).toEqual([]);
-    await pg.query("update campaigns set effective_config = null, spec = $2 where id = $1",
-      [t.id, JSON.stringify({ ...spec, adGroups: [{ ...spec.adGroups[0], headlines: ["javascript:x", "dois", "três"] }] })]);
-    expect((await ask("resume")).blockers.join()).toContain("Link perigoso");
-    expect(t.net).not.toHaveBeenCalled();
-  });
 });
 
 describe("propostas", () => {
   const metric = (o: Record<string, unknown> = {}) => ({ channel: "google_search", campaign_external_id: "1", creative_key: "", day: "2026-01-01",
     currency: "BRL", source: "api", cost_cents: 5000, impressions: 5000, clicks: 200, ...o });
   const campaign = { external_id: "1", channel: "google_search" as const, daily_budget_cents: 5000, name: "C",
-    spec: { ...initialSpec("google_search"), cpcBidCents: 100 } };
+    spec: { cpcBidCents: 100 } };
   const other = { external_id: "2", channel: "google_search" as const, daily_budget_cents: 5000, name: "D", spec: {} };
   const term = { campaign_external_id: "1", term: "copo térmico", cost_cents: 100, clicks: 12, conversions: 1, source: "api" };
   const run = (o: Partial<Parameters<typeof propose>[0]>) =>
@@ -219,49 +109,6 @@ describe("propostas", () => {
     expect(list.map((r) => r.kind)).toContain("ab_test");
     await saveRecommendations(db, ws, list);
     expect((await saveRecommendations(db, ws, list)).created).toBe(0);
-  });
-});
-
-
-describe("texto remoto", () => {
-  const spec = ig();
-  const expected = expectedContent("instagram", spec);
-  const run = (content?: AdAdapter["content"]) => postCheck(
-    { read: async () => ({ status: "paused", budgetCents: 1000, blockers: [] }), write: async () => {}, content },
-    { connectionId: "c", externalId: "1" }, { status: "paused", dailyBudgetCents: 1000, content: expected });
-
-  it("diferente diverge; ilegível é não conferido e não apaga divergência de texto", async () => {
-    const changed = await run(async () => ({ groups: { "": contentLines([["texto", "Outro"], ["destino", spec.linkUrl as string]]) } }));
-    expect(changed).toMatchObject({ status: "divergente", textDiverged: true });
-    for (const unread of [await run(), await run(async () => null), await run(async () => { throw new Error("403"); })]) {
-      expect(unread).toMatchObject({ status: "nao_conferido", partial: true });
-      expect(mergeCheck(changed, unread)).toBeNull();
-      expect(mergeCheck({ status: "divergente", detail: "verba", at: "" }, unread)).toBe(unread);
-    }
-    expect((await run(async () => expected)).status).toBe("conferido");
-  });
-});
-
-describe("leitura dos textos nas plataformas", () => {
-  it("monta o conteúdo a partir das respostas do Google e da Meta", async () => {
-    vi.stubEnv("GOOGLE_OAUTH_CLIENT_ID", "id");
-    vi.stubEnv("GOOGLE_OAUTH_CLIENT_SECRET", "s");
-    vi.stubEnv("GOOGLE_ADS_DEVELOPER_TOKEN", "d");
-    const connect = async (provider: string, secret: object) => {
-      const c = await one("insert into connections (workspace_id, provider, external_account_id, display_name, status, config) values ($1,$2,'4242','r','connected','{\"currency\":\"BRL\"}') returning id", [ws, provider]);
-      await pg.query("insert into connection_secrets (connection_id, ciphertext) values ($1,$2)", [c.id, encrypt(JSON.stringify(secret))]);
-      return { connectionId: c.id, externalId: "55" };
-    };
-    const google = await connect("google_ads", { refreshToken: "r" });
-    const meta = await connect("instagram_ads", { access_token: "t" });
-    const f = vi.fn(async (url: string | URL | Request) => Response.json(
-      String(url).includes("oauth2") ? { access_token: "t" }
-        : String(url).includes("googleAds:search") ? { results: [{ adGroup: { name: "g" }, adGroupAd: { ad: { finalUrls: ["https://x.invalid/"],
-          responsiveSearchAd: { headlines: [{ text: "um" }], descriptions: [{ text: "d" }] } } } }] }
-          : { data: [{ status: "PAUSED", creative: { object_story_spec: { link_data: { message: "m", link: "https://x.invalid", image_hash: "H" } } } }] }));
-    const adapter = providerAdapter(db, ws, f as never);
-    expect(await adapter.content!(google)).toEqual({ groups: { g: ["descrição: d", "destino: https://x.invalid", "título: um"] } });
-    expect(await adapter.content!(meta)).toEqual({ groups: { "": ["destino: https://x.invalid", "texto: m"] }, imageHash: "H" });
   });
 });
 

@@ -95,7 +95,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ d
       ) : <Empty>Sem campanhas com métricas ou leads no período. Importe métricas em Desempenho e conversões.</Empty>}
       <p className="mt-4 text-sm text-stone-600">
         Mínimos por etapa: {FUNNEL.impressions} impressões, {FUNNEL.clicks} cliques, {FUNNEL.leads} leads, {FUNNEL.qualified} qualificados, {FUNNEL.quoted} orçamentos maduros ({FUNNEL.maturityDays} dias).
-        Mudanças de verba ou status continuam só em <Link className="underline" href="/anuncios/autorizacoes">Autorizações</Link>.
+        Mudanças de verba ou campanha são feitas no gerenciador da plataforma.
       </p>
     </>
   );

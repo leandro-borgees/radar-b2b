@@ -76,8 +76,8 @@ export function providerViews(env: Env, connections: SavedConnection[], failed?:
     "/anuncios/conexoes", "Contas de anúncios e verificação de saúde");
 
   const meta = absent("META_APP_ID", "META_APP_SECRET", "APP_ENCRYPTION_KEY");
-  add("meta_ads", "Meta (anúncios e leads)", oauth("instagram_ads", meta), meta,
-    [...account("instagram_ads"), ...ads, ...(env.META_LEADS_VERIFY_TOKEN ? [] : ["META_LEADS_VERIFY_TOKEN ausente: sem leads de formulário"])],
+  add("meta_ads", "Meta (anúncios)", oauth("instagram_ads", meta), meta,
+    [...account("instagram_ads"), ...ads],
     "/anuncios/conexoes", "Contas de anúncios e verificação de saúde");
 
   const runway = [...(env.VIDEO_PROVIDER === "runway" ? [] : ["VIDEO_PROVIDER"]), ...absent("RUNWAYML_API_SECRET")];

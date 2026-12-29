@@ -7,7 +7,7 @@ import "./e2e-guard"; // precisa ser o primeiro import
 import { randomBytes } from "node:crypto";
 import { admin, cleanup, findGeobrindes, must, results, scenario } from "./e2e-lib";
 import { setupOp, type Op } from "./e2e-setup";
-import { campaigns, radar } from "./e2e-modules";
+import { radar } from "./e2e-modules";
 
 async function runScenarios(runId: string) {
   let a!: Op;
@@ -16,7 +16,6 @@ async function runScenarios(runId: string) {
   });
   if (!a) return;
   await scenario("cenário 2 (radar)", () => radar(a));
-  await scenario("cenário 4 (campanhas)", () => campaigns(a));
 }
 
 async function main() {

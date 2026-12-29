@@ -1,11 +1,8 @@
-/** Cenários 2 (radar) e 4 (campanhas). Rodam na operação A. */
-import { approvalValid, type CampaignRow } from "@/modules/ads/gate";
-import { publishCampaign } from "@/modules/ads/publish";
-import { SUGGESTED_KEYWORDS, specHash, validateCampaign, type Channel } from "@/modules/ads/spec";
+/** Cenário 2 (radar). Roda na operação A. */
 import { approachBy } from "@/modules/radar/deadline";
 import { ingest, type Scope } from "@/modules/radar/ingest";
-import { admin, check, count, eq, noRows, ok, raised, rows, wrote } from "./e2e-lib";
-import { digits, oneRow, type Op } from "./e2e-setup";
+import { admin, check, count, eq, ok, rows, wrote } from "./e2e-lib";
+import { oneRow, type Op } from "./e2e-setup";
 
 export async function radar(op: Op) {
   const { owner, sales } = op.u;
@@ -72,70 +69,4 @@ export async function radar(op: Op) {
     ok((await radarOpps()).every((o) => o.approach_by === want), `prazo não virou ${want}`);
     eq(await totals(), before, "contagens");
   });
-}
-
-export async function campaigns(op: Op) {
-  const { owner, media, cm } = op.u;
-  const ws = op.ws;
-  const specs: Record<Channel, Record<string, unknown>> = {
-    google_search: { geoTargetIds: ["2076"], languageId: "1014", cpcBidCents: 200, adGroups: [{
-      name: "Grupo E2E", keywords: SUGGESTED_KEYWORDS, finalUrl: "https://example.invalid/oferta",
-      headlines: ["Garrafas para eventos", "Brindes em atacado", "Peça sua cotação"],
-      descriptions: ["Personalização para o seu evento.", "Orçamento sem compromisso."] }] },
-    instagram: { destination: "website", linkUrl: "https://example.invalid/oferta", primaryText: "Brindes para eventos",
-      headline: "Cotação", imageHash: "e2ehash", countries: ["BR"], ageMin: 18, ageMax: 65,
-      publisher_platforms: ["instagram"], instagram_positions: ["stream", "story"] },
-  };
-
-  for (const channel of ["google_search", "instagram"] as const) {
-    const t = (name: string) => `4 [${channel}] ${name}`;
-    // "connected" sem token: o único bloqueio restante deve ser ALLOW_LIVE_ADS.
-    const connection = await wrote(admin.from("connections").insert({
-      workspace_id: ws, provider: channel === "google_search" ? "google_ads" : "instagram_ads",
-      external_account_id: digits(), display_name: `Conta E2E ${channel}`, status: "connected",
-    }).select("id"));
-    const row = { channel, name: `Campanha ${channel} ${op.runId}`, connection_id: connection.id, daily_budget_cents: 5000, spec: specs[channel] };
-    const { id } = await wrote(media.db.from("campaigns").insert({ ...row, workspace_id: ws, spec_hash: specHash(row) }).select("id"));
-    const load = () => oneRow<CampaignRow>("campaigns", { id });
-    const currentHash = async () => specHash(await load());
-    const approve = (hash: string, db = owner.db, by = owner.id) => db.from("campaigns")
-      .update({ spec_hash: hash, approved_hash: hash, approved_by: by, approved_at: new Date().toISOString(), status: "approved" })
-      .eq("workspace_id", ws).eq("id", id).select("id");
-    await check(t("rascunho válido"), async () => eq(validateCampaign(await load()), []));
-    await check(t("mídia não aprova verba"), async () => raised(approve(await currentHash(), media.db, media.id), "Somente o proprietário aprova verba"));
-    await check(t("gestão comercial não aprova verba"), async () => noRows(approve(await currentHash(), cm.db, cm.id)));
-    await check(t("owner aprova"), async () => { await wrote(approve(await currentHash())); ok(approvalValid(await load()), "aprovação inválida"); });
-    await check(t("simulação sem ALLOW_LIVE_ADS, nada publicado"), async () => {
-      const result = await publishCampaign(owner.db, admin, ws, id);
-      ok(!result.ok && result.message.startsWith("SIMULAÇÃO") && result.message.includes("ALLOW_LIVE_ADS"), result.message);
-      const after = await load();
-      eq([after.external_id, after.status], [null, "approved"]);
-      eq(await count(admin, "campaign_changes", { workspace_id: ws, campaign_id: id }), 1, "registro da simulação");
-    });
-    await check(t("mídia não marca como ativa"), async () => raised(
-      media.db.from("campaigns").update({ status: "active" }).eq("id", id).select("id"), "Publicação é feita pelo servidor"));
-    await check(t("mídia não grava ID externo (0005)"), () => raised(
-      media.db.from("campaigns").update({ external_id: "123" }).eq("id", id).select("id"), "gravados pelo servidor"));
-    for (const [what, patch] of [["verba", { daily_budget_cents: 9000 }], ["nome (0005)", { name: `Renomeada ${op.runId}` }]] as const) {
-      await check(t(`alterar ${what} invalida a aprovação`), async () => {
-        await wrote(approve(await currentHash()));
-        await wrote(media.db.from("campaigns").update(patch).eq("id", id).select("id"));
-        const after = await load();
-        eq([after.status, after.approved_hash, approvalValid(after)], ["draft", null, false]);
-      });
-    }
-    if (channel === "instagram") {
-      await check(t("posicionamento fora do Instagram é bloqueado"), async () => {
-        const spec = { ...specs.instagram, publisher_platforms: ["instagram", "facebook"], facebook_positions: ["feed"] };
-        await wrote(media.db.from("campaigns").update({ spec }).eq("id", id).select("id"));
-        const problems = validateCampaign(await load()).join(" ");
-        ok(problems.includes("exatamente Instagram") && problems.includes("facebook_positions"), problems);
-        // Mesmo com o hash aprovado por fora da tela, a publicação continua bloqueada.
-        await wrote(approve(await currentHash()));
-        const result = await publishCampaign(owner.db, admin, ws, id);
-        ok(!result.ok && result.message.includes("exatamente Instagram"), result.message);
-        eq((await load()).external_id, null);
-      });
-    }
-  }
 }
