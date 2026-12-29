@@ -50,7 +50,7 @@ export default async function Page({ searchParams }: {
                 {account === null ? "Sem integração" : account ? "Conta conectada" : "Conta não conectada"}
                 {" · "}Custo mensal: {config && Number(config.monthly_cost_cents) > 0 ? brl(config.monthly_cost_cents) : "não informado"}
               </p>
-              <p className="mb-2 text-sm text-stone-600">Entrada: {config?.entry_method ?? def.entry}</p>
+              <p className="mb-2 text-sm text-muted">Entrada: {config?.entry_method ?? def.entry}</p>
               <p className="mb-2 flex flex-wrap gap-3 text-sm">
                 <Link className="underline" href={def.href}>Registrar no Radar</Link>
                 {link && <a className="underline" href={link} target="_blank" rel="noreferrer">Abrir site oficial</a>}
@@ -101,7 +101,7 @@ export default async function Page({ searchParams }: {
               <ul className="space-y-1 text-sm">
                 {touches.data.map((t) => <li key={t.id}>{date(t.occurred_at, workspace.timezone)} · {channelDef(t.channel)?.label ?? t.channel}</li>)}
               </ul>
-            ) : <p className="text-sm text-stone-600">Nenhuma interação registrada.</p>}
+            ) : <p className="text-sm text-muted">Nenhuma interação registrada.</p>}
           </Card>
         </div>
       )}

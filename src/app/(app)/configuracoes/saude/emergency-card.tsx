@@ -10,7 +10,7 @@ export function EmergencyCard({ state, held }: { state: { available: boolean; ch
     <Card title="Pausa de emergência">
       {!state.available ? <p className="text-sm">Indisponível: aplique a migração 0026 no banco.</p> : (
         <>
-          <p className="mb-2 text-sm text-stone-600">
+          <p className="mb-2 text-sm text-muted">
             Bloqueia todo envio e alteração externa, inclusive o que for pedido à mão. Leituras, rascunhos e avisos ao dono continuam.
           </p>
           <p className="mb-2 text-sm font-medium">

@@ -99,8 +99,8 @@ export default async function Page({ params, searchParams }: { params: Promise<{
                 {messages.map((m) => {
                   const media = m.media as { kind?: string; filename?: string; file?: { filename?: string } } | null;
                   return (
-                    <li key={m.id} className={"rounded-md p-3 text-sm " + (m.direction === "in" ? "bg-stone-100" : m.direction === "note" ? "bg-amber-50" : "bg-emerald-50")}>
-                      <p className="text-xs text-stone-600">
+                    <li key={m.id} className={"rounded-card p-3 text-sm " + (m.direction === "in" ? "bg-bg2" : m.direction === "note" ? "bg-amber-50" : "bg-green-soft")}>
+                      <p className="text-xs text-muted">
                         {DIRECTION[m.direction]} · {date(m.created_at, workspace.timezone)}
                         {m.direction === "out" && ` · ${STATUS[m.status]}`}
                       </p>
@@ -142,7 +142,7 @@ export default async function Page({ params, searchParams }: { params: Promise<{
               {model ? (
                 <>
                   <input type="hidden" name="templateId" value={model.id} />
-                  <p className="whitespace-pre-wrap rounded-md border border-stone-200 p-2 text-sm">Prévia: {model.body}</p>
+                  <p className="whitespace-pre-wrap rounded-md border border-line p-2 text-sm">Prévia: {model.body}</p>
                   <Field label="Parâmetros, um por linha, na ordem {{1}}, {{2}}"><textarea name="params" rows={3} className={inputCls} /></Field>
                 </>
               ) : (
@@ -205,7 +205,7 @@ export default async function Page({ params, searchParams }: { params: Promise<{
           </Card>
           {contact && (
             <Card title="Permissão de contato">
-              <p className="mb-2 text-sm text-stone-600">{contact.permission_source ?? "Sem registro de origem."}</p>
+              <p className="mb-2 text-sm text-muted">{contact.permission_source ?? "Sem registro de origem."}</p>
               <form action={setPermission} className="space-y-2">
                 {hidden}
                 <select name="permission" defaultValue={contact.whatsapp_permission} aria-label="Permissão" className={inputCls}>

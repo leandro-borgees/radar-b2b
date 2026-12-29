@@ -81,7 +81,7 @@ export default async function Kits({ searchParams }: { searchParams: Promise<Par
                 {v?.viable && !!unknowns(items, products).length && (
                   <p className="mt-1 text-sm"><Badge tone="warn">Não prometer</Badge> {unknowns(items, products).join("; ")}</p>
                 )}
-                {commercial && !quantity && <p className="mt-2 text-sm text-stone-600">Informe o número de kits para ver preço e viabilidade.</p>}
+                {commercial && !quantity && <p className="mt-2 text-sm text-muted">Informe o número de kits para ver preço e viabilidade.</p>}
                 {v && (v.viable ? (
                   <p className="mt-2 text-sm">{unknowns(items, products).length ? <Badge tone="warn">Viável, com dados a confirmar</Badge> : <Badge tone="good">Viável</Badge>} {brl(v.unitCents!)} por kit, {brl(v.unitCents! * quantity)} no total, {v.lead} dias</p>
                 ) : (

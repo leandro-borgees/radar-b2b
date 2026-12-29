@@ -68,7 +68,7 @@ export default async function Page({ params, searchParams }: {
       <div className="space-y-4">
         <Card title="Situação">
           <p className="text-sm"><Badge tone={TASK_TONE[task.status]}>{TASK_STATUS[task.status]}</Badge> · {task.attempts} tentativa(s)</p>
-          <p className="mt-1 text-sm text-stone-600">
+          <p className="mt-1 text-sm text-muted">
             Criada em {date(task.created_at, workspace.timezone)}
             {task.started_at && ` · iniciada em ${date(task.started_at, workspace.timezone)}`}
             {task.finished_at && ` · encerrada em ${date(task.finished_at, workspace.timezone)}`}
@@ -87,7 +87,7 @@ export default async function Page({ params, searchParams }: {
               <input type="hidden" name="action" value="reject" />
               <div className="min-w-56 flex-1"><Field label="Motivo para reprovar"><input className={inputCls} name="note" required maxLength={500} /></Field></div>
               <button className={ghostCls}>Reprovar resultado</button>
-              <p className="w-full text-xs text-stone-500">Reprovar não desfaz registros já criados.</p>
+              <p className="w-full text-xs text-muted">Reprovar não desfaz registros já criados.</p>
             </form>
           )}
         </Card>
@@ -96,7 +96,7 @@ export default async function Page({ params, searchParams }: {
           <Card title="Resultado">
             <details>
               <summary className="cursor-pointer text-sm underline">Ver dados do resultado</summary>
-              <pre className="mt-2 max-h-96 overflow-auto whitespace-pre-wrap break-words rounded-md bg-stone-50 p-2 text-xs">{JSON.stringify(task.output, null, 2)}</pre>
+              <pre className="mt-2 max-h-96 overflow-auto whitespace-pre-wrap break-words rounded-md bg-bg2 p-2 text-xs">{JSON.stringify(task.output, null, 2)}</pre>
             </details>
           </Card>
         )}
@@ -108,14 +108,14 @@ export default async function Page({ params, searchParams }: {
           return (
             <Card key={run.id} title={`${date(run.started_at, workspace.timezone)} · ${RUN_STATUS[run.status] ?? run.status}`}>
               <p className="text-sm">{run.source === "ai" ? "Com IA" : "Por regras (sem resposta de IA)"} · configuração v{run.config_version}</p>
-              <p className="text-sm text-stone-600">
+              <p className="text-sm text-muted">
                 Provedor: {run.provider ?? "não informado"} · Modelo: {run.model ?? "não informado"} · Tokens: {run.tokens.toLocaleString("pt-BR")} ·
                 Custo estimado: {run.cost_micros === null ? "não informado" : usd(Number(run.cost_micros))}
               </p>
               {run.summary && <p className="mt-2 text-sm">{run.summary}</p>}
               {run.error && <p className="mt-2 break-words text-sm text-red-900">{run.error}</p>}
               <h3 className="mt-3 text-sm font-medium">Evidências</h3>
-              {!run.evidence.length ? <p className="text-sm text-stone-600">Nenhuma registrada.</p> : (
+              {!run.evidence.length ? <p className="text-sm text-muted">Nenhuma registrada.</p> : (
                 <ul className="list-disc pl-5 text-sm">
                   {run.evidence.map((e, i) => (
                     <li key={i} className="break-words">
@@ -126,7 +126,7 @@ export default async function Page({ params, searchParams }: {
                 </ul>
               )}
               <h3 className="mt-3 text-sm font-medium">Ferramentas usadas</h3>
-              {!list.length ? <p className="text-sm text-stone-600">Nenhuma.</p> : (
+              {!list.length ? <p className="text-sm text-muted">Nenhuma.</p> : (
                 <ul className="text-sm">
                   {list.map((c, i) => (
                     <li key={i} className="break-words">{toolName(c.tool)}: {c.ok ? "ok" : "recusada ou com erro"}{c.detail && ` (${c.detail})`}</li>

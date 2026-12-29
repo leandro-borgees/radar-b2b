@@ -37,11 +37,11 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ o
             </div>
           )}
           <p className="mt-3 text-sm">Envio real: <Badge tone={flag("ALLOW_LIVE_SEND") ? "good" : "warn"}>{flag("ALLOW_LIVE_SEND") ? "habilitado" : "desligado (tudo é simulado)"}</Badge></p>
-          <p className="text-sm text-stone-600">Webhook: /api/webhooks/whatsapp. Segredos do app e token de verificação ficam no servidor.</p>
+          <p className="text-sm text-muted">Webhook: /api/webhooks/whatsapp. Segredos do app e token de verificação ficam no servidor.</p>
         </Card>
         {owner ? (
           <Card title="Conectar número">
-            <p className="mb-3 text-sm text-stone-600">
+            <p className="mb-3 text-sm text-muted">
               Use um token de sistema com as permissões whatsapp_business_management e whatsapp_business_messaging ({API_VERSION}).
               O cadastro incorporado (Embedded Signup) ainda não está disponível.
             </p>

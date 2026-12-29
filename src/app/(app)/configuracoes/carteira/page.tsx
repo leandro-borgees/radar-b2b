@@ -68,9 +68,9 @@ export default async function Page({ searchParams }: { searchParams: Promise<Rec
       </form>
       {accounts.error ? <Empty>Não foi possível carregar a carteira.</Empty> : !rows.length ? <Empty>Nenhuma conta protegida encontrada.</Empty> : (
         <ul className="space-y-2">{rows.map((a) => (
-          <li key={a.id} className="rounded-lg border border-stone-200 bg-white p-3 text-sm">
+          <li key={a.id} className="rounded-lg border border-line bg-surface p-3 text-sm">
             <p className="font-medium">{a.company_name} <Badge tone={a.active ? "warn" : "neutral"}>{a.active ? "Ativa" : "Inativa"}</Badge></p>
-            <p className="text-stone-600">{[a.document, a.domain, a.aliases.join(", ")].filter(Boolean).join(" · ")}</p>
+            <p className="text-muted">{[a.document, a.domain, a.aliases.join(", ")].filter(Boolean).join(" · ")}</p>
             <details><summary className="cursor-pointer">Editar</summary>
               <AccountForm a={a} partners={partners.data ?? []} />
               <form action={setProtectedActive} className="mt-2"><input type="hidden" name="id" value={a.id} /><input type="hidden" name="active" value={a.active ? "0" : "1"} />
@@ -95,11 +95,11 @@ export default async function Page({ searchParams }: { searchParams: Promise<Rec
             </form>
           ))}
           <h3 className="mt-4 text-sm font-medium">Exceções vigentes</h3>
-          {!exceptions.data?.length ? <p className="text-sm text-stone-600">Nenhuma.</p> : (
+          {!exceptions.data?.length ? <p className="text-sm text-muted">Nenhuma.</p> : (
             <ul className="space-y-2 text-sm">{exceptions.data.map((e) => (
-              <li key={e.id} className="border-t border-stone-100 pt-2">
+              <li key={e.id} className="border-t border-line pt-2">
                 <p><strong>{(e.companies as unknown as { name: string } | null)?.name}</strong> até {date(e.expires_at, workspace.timezone)}</p>
-                <p className="text-stone-600">{e.justification}</p>
+                <p className="text-muted">{e.justification}</p>
                 <form action={endException}><input type="hidden" name="id" value={e.id} /><button className={ghostCls}>Encerrar agora</button></form>
               </li>))}</ul>
           )}

@@ -9,7 +9,7 @@ export function ImportForm() {
   return (
     <>
       <form action={preview} className="flex flex-wrap gap-2">
-        <input type="file" name="file" required accept=".csv,.xlsx,text/csv" aria-label="Planilha CSV ou XLSX" />
+        <input type="file" name="file" required accept=".csv,.xlsx,text/csv" aria-label="Planilha CSV ou XLSX" className="w-full min-w-0 sm:w-auto" />
         <button className={ghostCls} disabled={pending}>{pending ? "Lendo…" : "Ver prévia"}</button>
       </form>
       {state.error && <p role="alert" className="mt-2 text-sm text-red-800">{state.error}</p>}

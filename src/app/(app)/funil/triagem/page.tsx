@@ -19,7 +19,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ o
           {data.map((o) => (
             <Card key={o.id} title={o.title}>
               <p className="text-sm">{(o.companies as unknown as { name: string } | null)?.name} · {date(o.created_at, workspace.timezone)}</p>
-              <p className="mb-3 text-sm text-stone-600">{o.signal_reason}</p>
+              <p className="mb-3 text-sm text-muted">{o.signal_reason}</p>
               <form action={decideTriage} className="space-y-2">
                 <input type="hidden" name="id" value={o.id} />
                 <Field label="Justificativa"><textarea className={inputCls} name="justification" minLength={10} required /></Field>

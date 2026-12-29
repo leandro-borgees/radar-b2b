@@ -39,7 +39,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<Rec
           ))}
         </Card>
         <Card title="Retenção">
-          <p className="mb-3 text-sm text-stone-600">Desligada por padrão. Ligada, apenas lista contatos sem movimento para você revisar: nada é apagado sozinho.</p>
+          <p className="mb-3 text-sm text-muted">Desligada por padrão. Ligada, apenas lista contatos sem movimento para você revisar: nada é apagado sozinho.</p>
           <form action={saveRetention} className="flex flex-wrap items-end gap-2">
             <Field label="Revisar após (meses; 0 desliga)">
               <input className={inputCls} type="number" name="months" min={0} max={120} defaultValue={months ?? 0} />
@@ -54,7 +54,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<Rec
           {review && <Pagination page={page} hasNext={review.hasNext} base="/configuracoes/privacidade" />}
         </Card>
         <Card title="Conversões enviadas a anúncios">
-          <p className="mb-3 text-sm text-stone-600">Contato descadastrado ou na lista de supressão nunca é informado à plataforma de anúncios.</p>
+          <p className="mb-3 text-sm text-muted">Contato descadastrado ou na lista de supressão nunca é informado à plataforma de anúncios.</p>
           <form action={saveAdsConsent} className="space-y-2">
             <label className="flex gap-2 text-sm"><input type="checkbox" name="required"
               defaultChecked={(settings.data?.channels as { privacy?: { ads_require_marketing?: boolean } } | null)?.privacy?.ads_require_marketing === true} />
@@ -63,7 +63,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<Rec
           </form>
         </Card>
         <Card title="Expurgo de registros">
-          <p className="mb-3 text-sm text-stone-600">Desligado por padrão. Com um prazo definido, você gera uma prévia, confere e aprova: só então
+          <p className="mb-3 text-sm text-muted">Desligado por padrão. Com um prazo definido, você gera uma prévia, confere e aprova: só então
             os registros da prévia são tratados, e a ação fica na auditoria. Supressões e vendas ganhas não entram; cópias em backups e
             provedores externos não são alcançadas.</p>
           <form action={savePurgePolicy} className="space-y-2">
@@ -73,17 +73,17 @@ export default async function Page({ searchParams }: { searchParams: Promise<Rec
                 <input className={inputCls + " !w-20 shrink-0"} type="number" name={k} min={0} max={120} defaultValue={policy[k] ?? 0} />
               </label>
             ))}
-            <p className="text-xs text-stone-500">Valores em meses; 0 desliga.</p>
+            <p className="text-xs text-muted">Valores em meses; 0 desliga.</p>
             <button className={buttonCls}>Salvar prazos</button>
           </form>
           <form action={previewExpiry} className="mt-3"><button className={ghostCls}>Gerar prévia (não apaga nada)</button></form>
           {pending && preview && (
-            <section aria-label="Prévia do expurgo" className="mt-4 border-t border-stone-200 pt-3">
+            <section aria-label="Prévia do expurgo" className="mt-4 border-t border-line pt-3">
               <ul className="space-y-1 text-sm">{CATEGORY_KEYS.filter((k) => preview.ids[k]?.length).map((k) => (
                 <li key={k}>
                   <details>
                     <summary><strong>{preview.ids[k]!.length}</strong> · {CATEGORIES[k]} · anteriores a {preview.cutoffs[k]?.slice(0, 10)}</summary>
-                    <p className="break-all text-xs text-stone-500">{preview.ids[k]!.join(", ")}</p>
+                    <p className="break-all text-xs text-muted">{preview.ids[k]!.join(", ")}</p>
                   </details>
                 </li>
               ))}</ul>

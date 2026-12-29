@@ -126,12 +126,12 @@ export default async function Page({ searchParams }: { searchParams: Promise<Par
       </form>
 
       {status === "new" && rows.length > 0 && (
-        <details className="mb-4 rounded-lg border border-stone-200 bg-white p-3">
+        <details className="mb-4 rounded-lg border border-line bg-surface p-3">
           <summary className="cursor-pointer text-sm font-medium">Aceitar em lote</summary>
           <div className="mt-3 space-y-4">
             <form id="batch" action={acceptSelected}>
               <button className={buttonCls}>Aceitar os marcados</button>
-              <span className="ml-2 text-sm text-stone-600">Marque as caixas na lista (até 20).</span>
+              <span className="ml-2 text-sm text-muted">Marque as caixas na lista (até 20).</span>
             </form>
             <form action={acceptByCriteria} className="flex flex-wrap items-end gap-3 text-sm">
               <Field label="Prioridade mínima"><input className={inputCls} type="number" name="min_priority" min={1} max={100} required /></Field>
@@ -157,7 +157,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<Par
             const late = d.deadlineOn && day > d.deadlineOn;
             const doubt = s.status === "needs_review" ? [...s.history].reverse().find((h) => h.action === "needs_review")?.note : null;
             return (
-              <li key={s.id} className="rounded-lg border border-stone-200 bg-white p-3">
+              <li key={s.id} className="rounded-lg border border-line bg-surface p-3">
                 <div className="flex flex-wrap items-center gap-2">
                   {s.status === "new" && <input type="checkbox" form="batch" name="ids" value={s.id} aria-label={`Marcar ${s.company_name}`} />}
                   <p className="font-medium">{s.company_name}</p>
@@ -167,8 +167,8 @@ export default async function Page({ searchParams }: { searchParams: Promise<Par
                 </div>
                 <p className="mt-1 text-sm">{s.description}</p>
                 {doubt && <p className="mt-1 text-sm text-amber-900">Revisar: {doubt}</p>}
-                {s.status === "dismissed" && <p className="mt-1 text-sm text-stone-600">Motivo do descarte: {s.dismiss_reason ?? NA}</p>}
-                <div className="mt-2 grid gap-x-4 gap-y-1 text-sm text-stone-600 sm:grid-cols-2">
+                {s.status === "dismissed" && <p className="mt-1 text-sm text-muted">Motivo do descarte: {s.dismiss_reason ?? NA}</p>}
+                <div className="mt-2 grid gap-x-4 gap-y-1 text-sm text-muted sm:grid-cols-2">
                   <div>Fonte: {s.source_url ? <a className="underline" href={s.source_url} target="_blank" rel="noreferrer">{s.source_name}</a> : `${s.source_name} (sem link)`}</div>
                   <div>Confiança: {s.confidence === null ? NA : `${s.confidence}/100`}{s.score !== null && ` · nota ${s.score}`}</div>
                   <div>Ocorre em: {s.occurs_on ? date(s.occurs_on) : NA}</div>
@@ -183,8 +183,8 @@ export default async function Page({ searchParams }: { searchParams: Promise<Par
                   <div>CNPJ: {s.company_document ?? NA} · site: {s.company_domain ?? NA}</div>
                   <div>Evidência: {s.evidence ?? NA}</div>
                 </div>
-                {s.kind === "public_purchase" && <p className="mt-1 text-xs text-stone-600">Edital aberto não é venda confirmada.</p>}
-                {d.deadlineOn && d.assumed.length > 0 && <p className="mt-1 text-xs text-stone-600">Prazo calculado com dias padrão em {d.assumed.length} etapa(s); ajuste em Configurações &gt; Operação.</p>}
+                {s.kind === "public_purchase" && <p className="mt-1 text-xs text-muted">Edital aberto não é venda confirmada.</p>}
+                {d.deadlineOn && d.assumed.length > 0 && <p className="mt-1 text-xs text-muted">Prazo calculado com dias padrão em {d.assumed.length} etapa(s); ajuste em Configurações &gt; Operação.</p>}
                 <div className="mt-2 flex flex-wrap items-center gap-2">
                   {open && <form action={accept}><input type="hidden" name="id" value={s.id} /><button className={buttonCls}>Aceitar</button></form>}
                   {s.status === "needs_review" && (
@@ -212,7 +212,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<Par
                       event: (s.company_id && eventByCompanyId.get(s.company_id)) || null })} />
                 )}
                 {s.history.length > 0 && (
-                  <details className="mt-2 text-xs text-stone-600">
+                  <details className="mt-2 text-xs text-muted">
                     <summary className="cursor-pointer">Histórico</summary>
                     <ul>{s.history.map((h, i) => <li key={i}>{date(h.at, tz)}: {HISTORY[h.action] ?? h.action}{h.note && ` (${h.note})`}</li>)}</ul>
                   </details>
@@ -228,10 +228,10 @@ export default async function Page({ searchParams }: { searchParams: Promise<Par
         <SmartSearch />
         <Card title="Importar planilha (CSV ou XLSX)">
           <form action={importSignals} className="flex flex-wrap items-end gap-3">
-            <Field label="Arquivo (até 500 linhas, 1 MB)"><input className={inputCls} type="file" name="file" required accept=".csv,.xlsx" /></Field>
+            <Field label="Arquivo (até 500 linhas, 1 MB)"><input className={inputCls + " min-w-0"} type="file" name="file" required accept=".csv,.xlsx" /></Field>
             <button className={buttonCls}>Importar</button>
           </form>
-          <p className="mt-2 text-sm text-stone-600">
+          <p className="mt-2 text-sm text-muted">
             Colunas: Empresa e Descrição (obrigatórias); Tipo, Data, Cidade, Fonte, Link, Evidência, CNPJ, Site, Publicado.
           </p>
         </Card>

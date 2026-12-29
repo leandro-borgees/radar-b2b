@@ -12,7 +12,7 @@ export const Tabs = () => (
 
 export function EventPicker({ events }: { events: { id: string; name: string; edition: string }[] }) {
   return (
-    <fieldset className="space-y-3 rounded-md border border-stone-200 p-3">
+    <fieldset className="space-y-3 rounded-md border border-line p-3">
       <legend className="px-1 text-sm font-medium">Evento</legend>
       <Field label="Evento já cadastrado">
         <select name="event_id" className={inputCls} defaultValue="">

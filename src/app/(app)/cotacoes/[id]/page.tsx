@@ -116,7 +116,7 @@ export default async function Quote({ params, searchParams }: { params: Promise<
             <fieldset disabled={!draft} className="min-w-0 space-y-4">
               {/* A chave acompanha o item gravado: linha que muda de posição não leva o vínculo de outra. */}
               {Array.from({ length: rows }, (_, i) => (
-                <div key={`${i}:${JSON.stringify(items[i] ?? null)}`} className="grid grid-cols-1 gap-2 border-b border-stone-100 pb-2 sm:grid-cols-6">
+                <div key={`${i}:${JSON.stringify(items[i] ?? null)}`} className="grid grid-cols-1 gap-2 border-b border-line pb-2 sm:grid-cols-6">
                   {items[i]?.product_id && <input type="hidden" name={`item_product_${i}`} value={items[i].product_id} />}
                   <input className={`${inputCls} sm:col-span-2`} name={`item_desc_${i}`} defaultValue={items[i]?.description} placeholder="Item" aria-label={`Item ${i + 1}`} />
                   <input className={inputCls} name={`item_variant_${i}`} defaultValue={items[i]?.variant} placeholder="Variante" aria-label="Variante" />
@@ -150,7 +150,7 @@ export default async function Quote({ params, searchParams }: { params: Promise<
             {draft && <button className={buttonCls}>Salvar rascunho</button>}
           </form>
           {draft && (
-            <div className="mt-3 flex flex-wrap items-center gap-3 border-t border-stone-200 pt-3">
+            <div className="mt-3 flex flex-wrap items-center gap-3 border-t border-line pt-3">
               {manager && current.needs_margin_approval && !current.margin_approved_by && (role === "owner" || (!belowFloor && rule?.approver !== "owner")) && (
                 <ExceptionForm approve={approveMargin} suggest={suggestMarginException}
                   hidden={{ quote_id: id, version_id: current.id, fingerprint: fingerprint(current, costs) }} />
@@ -206,7 +206,7 @@ export default async function Quote({ params, searchParams }: { params: Promise<
                 <Field label="Instruções (o parceiro vê)"><input className={inputCls} name="instructions" /></Field>
                 <button className={buttonCls}>Criar ordem de produção</button>
               </form>
-            ) : <p className="text-sm text-stone-600">A ordem é criada pela gestão após proposta e arte aprovadas.</p>}
+            ) : <p className="text-sm text-muted">A ordem é criada pela gestão após proposta e arte aprovadas.</p>}
         </Card>
 
         {(manager || role === "finance") && (

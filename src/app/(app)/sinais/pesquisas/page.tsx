@@ -55,9 +55,9 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ o
           {queries.length ? (
             <>
               <ul className="list-disc pl-5 text-sm">{queries.map((q) => <li key={q}>{q}</li>)}</ul>
-              <p className="mt-2 text-sm text-stone-600">Use na busca inteligente ou peça ao Radar IA.</p>
+              <p className="mt-2 text-sm text-muted">Use na busca inteligente ou peça ao Radar IA.</p>
             </>
-          ) : <p className="text-sm text-stone-600">Cadastre segmentos e regiões em Configurações do Radar.</p>}
+          ) : <p className="text-sm text-muted">Cadastre segmentos e regiões em Configurações do Radar.</p>}
         </Card>
         <Card title="Desempenho por fonte">
           {!metrics.length ? <Empty>Nenhum sinal registrado.</Empty> : (
@@ -66,7 +66,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ o
                 <thead><tr>{COLS.map((c) => <th key={c} scope="col" className="p-2 font-medium">{c}</th>)}</tr></thead>
                 <tbody>
                   {metrics.map((m) => (
-                    <tr key={m.source} className="border-t border-stone-200">
+                    <tr key={m.source} className="border-t border-line">
                       <th scope="row" className="p-2 font-normal">{m.source}</th>
                       {[m.signals, m.companies, m.accepted, m.dismissed, m.contacts, m.opportunities, m.sales].map((v, i) => <td key={i} className="p-2">{v}</td>)}
                     </tr>
@@ -82,7 +82,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ o
               {suggestions.map((s) => (
                 <li key={s.domain} className="flex flex-wrap items-center gap-3">
                   <a className="underline" href={s.url} target="_blank" rel="noreferrer">{s.domain}</a>
-                  <span className="text-stone-600">{s.kind} · {s.uses} achado(s)</span>
+                  <span className="text-muted">{s.kind} · {s.uses} achado(s)</span>
                   {canAdd && (
                     <form action={suggestSource}>
                       <input type="hidden" name="url" value={s.url} />
@@ -95,17 +95,17 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ o
           </Card>
         )}
         <Card title="Histórico">
-          {runs.error ? <p className="text-sm text-stone-600">{NO_HISTORY}</p> : !history.length ? <Empty>Nenhuma pesquisa registrada.</Empty> : (
+          {runs.error ? <p className="text-sm text-muted">{NO_HISTORY}</p> : !history.length ? <Empty>Nenhuma pesquisa registrada.</Empty> : (
             <ul className="space-y-3 text-sm">
               {history.map((r) => (
-                <li key={r.id} className="rounded-md border border-stone-200 p-3">
+                <li key={r.id} className="rounded-md border border-line p-3">
                   <p className="font-medium">{r.request}</p>
-                  <p className="text-stone-600">
+                  <p className="text-muted">
                     {date(r.created_at, workspace.timezone)} · {r.status === "error" ? `falhou: ${r.error}` : `${r.found} achado(s), ${r.added} salvo(s), ${r.duplicates} repetido(s)`}
                     {" · "}{r.searches} busca(s), {r.tokens} tokens{r.cost_micros === null ? "" : ` · custo estimado US$ ${(r.cost_micros / 1e6).toFixed(3)}`}
                   </p>
                   <details className="mt-1">
-                    <summary className="cursor-pointer text-stone-600">Consultas e resultados ({r.results.length})</summary>
+                    <summary className="cursor-pointer text-muted">Consultas e resultados ({r.results.length})</summary>
                     {r.queries.length > 0 && <p className="my-1">Consultas: {r.queries.join("; ")}</p>}
                     <ul className="list-disc pl-5">
                       {r.results.map((h) => (
@@ -113,7 +113,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ o
                           <a className="underline" href={h.url} target="_blank" rel="noreferrer">{h.title || h.url}</a>
                           {h.publishedOn && ` (${date(h.publishedOn)})`}
                           {h.companies?.length ? ` · ${h.companies.join(", ")}` : ""}
-                          {h.quotes[0] && <span className="block text-stone-600">&quot;{h.quotes[0]}&quot;</span>}
+                          {h.quotes[0] && <span className="block text-muted">&quot;{h.quotes[0]}&quot;</span>}
                         </li>
                       ))}
                     </ul>

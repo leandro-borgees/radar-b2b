@@ -162,7 +162,7 @@ async function main() {
         const text = document.body.innerText;
         return { path: location.pathname, title: (document.querySelector('h1')?.textContent || text.slice(0, 60)).trim(),
           error: /Não foi possível carregar|Application error|Internal Server Error|Algo deu errado/.test(text),
-          missing: /This page could not be found/.test(text),
+          missing: /Página não encontrada/.test(text),
           wide: document.documentElement.scrollWidth - vw, offenders: out.slice(0, 4).map(name), clipped: clipped.slice(0, 3).map(name),
           links: [...document.querySelectorAll('a[href^="/"]')].map((a) => a.getAttribute('href')) };
       })()`);

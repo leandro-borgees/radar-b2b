@@ -57,7 +57,7 @@ export default async function QuoteArt({ params, searchParams }: { params: Promi
       </div>
       <div className="mt-4">
         <Card title="Simulações (mockups)">
-          <p className="mb-3 text-sm text-stone-600">{MOCKUP_WARNING} Não é foto de produto entregue nem substitui a arte aprovada.</p>
+          <p className="mb-3 text-sm text-muted">{MOCKUP_WARNING} Não é foto de produto entregue nem substitui a arte aprovada.</p>
           {!!mockups?.length && (
             <ul className="mb-4 space-y-1 text-sm">
               {mockups.map((m) => (

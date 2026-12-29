@@ -81,18 +81,18 @@ export default async function Page({ searchParams }: { searchParams: Promise<Rec
               {stages.filter((s) => !stage || s.id === stage).map((s) => {
                 const cards = rows.filter((r) => r.stage_id === s.id);
                 return (
-                  <section key={s.id} className="w-72 shrink-0 snap-start rounded-lg bg-stone-100 p-2" aria-label={s.name}>
+                  <section key={s.id} className="w-72 shrink-0 snap-start rounded-lg bg-bg2 p-2" aria-label={s.name}>
                     <h2 className="mb-2 text-sm font-medium">{s.name} ({cards.length})</h2>
                     <ul className="space-y-2">{cards.map((r) => (
-                      <li key={r.id} className="space-y-1 rounded-md border border-stone-200 bg-white p-3 text-sm">
+                      <li key={r.id} className="space-y-1 rounded-md border border-line bg-surface p-3 text-sm">
                         <Link className="font-medium underline" href={`/funil/${r.id}`}>{r.title}</Link>
                         <p>{r.companies?.name ?? "Sem empresa"}</p>
-                        <p className="break-all text-xs text-stone-600">{owner(r.owner_id)}</p>
+                        <p className="break-all text-xs text-muted">{owner(r.owner_id)}</p>
                         {r.needs_triage && <Badge tone="warn">Triagem</Badge>}
                         {r.next_action_at && <Badge tone={late(r) ? "bad" : "neutral"}>Retorno {date(r.next_action_at, workspace.timezone)}</Badge>}
                         <StageMove action={moveOpportunity} id={r.id} current={r.stage_id} stages={stages} back={view("kanban")} />
                       </li>))}</ul>
-                    {!cards.length && <p className="text-xs text-stone-600">Vazia</p>}
+                    {!cards.length && <p className="text-xs text-muted">Vazia</p>}
                   </section>
                 );
               })}
@@ -115,7 +115,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<Rec
           </>
         )}
       <div className="mt-6"><Card title="Nova oportunidade sem empresa">
-        <p className="mb-3 text-sm text-stone-600">Para prospectar uma empresa, crie a oportunidade pela página dela.</p>
+        <p className="mb-3 text-sm text-muted">Para prospectar uma empresa, crie a oportunidade pela página dela.</p>
         <OpportunityForm action={newOpportunity} />
       </Card></div>
     </>

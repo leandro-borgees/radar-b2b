@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { buttonCls, inputCls } from "@/components/ui";
 import { saveSignalPhone } from "./actions";
 
@@ -10,10 +10,15 @@ export function SignalContact(props: { signalId: string; phone: string | null; s
   // `savedPhone` é o telefone já validado (phoneE164) e persistido pelo servidor — só ele habilita o link.
   const [savedPhone, setSavedPhone] = useState(props.phone);
   const [draft, setDraft] = useState(props.suggested);
-  // `revalidatePath` na action refaz esta prop com o valor normalizado; sincroniza o estado salvo quando ela mudar.
-  useEffect(() => { setSavedPhone(props.phone); setPhoneInput(props.phone ?? ""); }, [props.phone]);
+  // `revalidatePath` na action refaz esta prop com o valor normalizado; sincroniza o estado salvo durante a renderização quando ela mudar (sem efeito).
+  const [prevPhone, setPrevPhone] = useState(props.phone);
+  if (prevPhone !== props.phone) {
+    setPrevPhone(props.phone);
+    setSavedPhone(props.phone);
+    setPhoneInput(props.phone ?? "");
+  }
   return (
-    <div className="mt-2 space-y-2 rounded-md border border-stone-200 p-2">
+    <div className="mt-2 space-y-2 rounded-md border border-line p-2">
       <form action={saveSignalPhone} className="flex flex-wrap items-center gap-2">
         <input type="hidden" name="id" value={props.signalId} />
         <input className={inputCls + " !w-44"} name="phone" value={phoneInput} onChange={(e) => setPhoneInput(e.target.value)}
@@ -26,7 +31,7 @@ export function SignalContact(props: { signalId: string; phone: string | null; s
           href={`https://wa.me/${savedPhone}?text=${encodeURIComponent(draft)}`}>
           Entrar em contato (WhatsApp)
         </a>
-      ) : <p className="text-sm text-stone-600">Salve um telefone para abrir o WhatsApp.</p>}
+      ) : <p className="text-sm text-muted">Salve um telefone para abrir o WhatsApp.</p>}
     </div>
   );
 }

@@ -41,7 +41,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ o
         <Table head={["Nome", "Tipo", "Prévia", "Situação", ""]}>
           {rows.slice(0, SIZE).map((t) => (
             <tr key={t.id}>
-              <td>{t.name}<br /><span className="text-xs text-stone-600">{t.language} · {t.category}</span></td>
+              <td>{t.name}<br /><span className="text-xs text-muted">{t.language} · {t.category}</span></td>
               <td>{t.kind === "quick_reply" ? "Resposta rápida" : "Modelo da Meta"}</td>
               <td className="max-w-sm whitespace-pre-wrap">{renderTemplate(t.body, ["Maria", "exemplo 2", "exemplo 3"])}</td>
               <td>

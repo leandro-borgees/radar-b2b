@@ -31,7 +31,7 @@ export function SourceForm({ source = {} }: { source?: Source }) {
         <Field label="Configuração (JSON)">
           <textarea className={inputCls + " font-mono"} rows={5} name="config" defaultValue={JSON.stringify(config, null, 2)} />
         </Field>
-        <pre className="mt-1 whitespace-pre-wrap break-all text-xs text-stone-600">{EXAMPLE}</pre>
+        <pre className="mt-1 whitespace-pre-wrap break-all text-xs text-muted">{EXAMPLE}</pre>
       </div>
       <label className="flex gap-2 text-sm sm:col-span-2">
         <input type="checkbox" name="collection_allowed" defaultChecked={source.collection_allowed} />

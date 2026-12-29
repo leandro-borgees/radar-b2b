@@ -9,7 +9,7 @@ export function SiteProfile({ website, saved, canEdit }: { website: string; save
   const draft = result && "profile" in result ? result : null;
   return (
     <Card title="Perfil do negócio para a IA">
-      <p className="mb-3 text-sm text-stone-600">
+      <p className="mb-3 text-sm text-muted">
         A IA lê o site {website ? <strong>{website}</strong> : "informado em Marca (preencha e salve primeiro)"} e resume o que a operação vende,
         para quem e em quais ocasiões. O texto salvo orienta a busca inteligente e a sugestão de produtos.
       </p>
@@ -19,7 +19,7 @@ export function SiteProfile({ website, saved, canEdit }: { website: string; save
         </form>
       )}
       {result && "error" in result && <p role="alert" className="mb-3 rounded-md bg-amber-50 p-3 text-sm text-amber-900">{result.error}</p>}
-      {draft && <p role="status" className="mb-3 text-sm text-emerald-900">{draft.pages} página(s) lida(s). Revise o texto e salve.</p>}
+      {draft && <p role="status" className="mb-3 text-sm text-green-ink">{draft.pages} página(s) lida(s). Revise o texto e salve.</p>}
       <form action={saveProfile} className="grid gap-3">
         <Field label="Perfil">
           <textarea key={state.run} className={inputCls} name="ai_profile" rows={8} maxLength={2000} readOnly={!canEdit}

@@ -71,7 +71,7 @@ export default async function Page({ searchParams }: {
       <Pagination page={page} hasNext={data.length > SIZE} base={base} />
       <div className="mt-6">
         <Card title="Campanhas criadas fora do Radar">
-          <p className="mb-2 text-sm text-stone-600">Somente leitura, consultadas na hora. Não entram nos limites de verba nem podem ser alteradas por aqui.</p>
+          <p className="mb-2 text-sm text-muted">Somente leitura, consultadas na hora. Não entram nos limites de verba nem podem ser alteradas por aqui.</p>
           {accounts.length ? (
             <form className="flex flex-wrap gap-2">
               <select name="externas" defaultValue={sp.externas} aria-label="Conta" className={inputCls + " md:w-64"}>

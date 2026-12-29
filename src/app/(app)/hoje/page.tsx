@@ -69,9 +69,9 @@ export default async function Page({ searchParams }: { searchParams: Promise<Rec
       <details className="mb-4">
         <summary className="cursor-pointer text-sm font-medium">Indicadores dos últimos 30 dias</summary>
         <dl className="mt-2 grid grid-cols-2 gap-2 text-sm sm:grid-cols-4">
-          {stats.map(([label, v]) => <div key={label} className="rounded-md border border-stone-200 bg-white p-2"><dt className="text-xs text-stone-600">{label}</dt><dd className="font-medium">{v}</dd></div>)}
+          {stats.map(([label, v]) => <div key={label} className="rounded-control border border-line bg-surface p-2"><dt className="text-xs text-muted">{label}</dt><dd className="num font-medium text-ink">{v}</dd></div>)}
         </dl>
-        {report.can.finance && report.result.withoutCost > 0 && <p className="mt-1 text-xs text-stone-600">{report.result.withoutCost} venda(s) sem custo lançado ficam fora da margem.</p>}
+        {report.can.finance && report.result.withoutCost > 0 && <p className="mt-1 text-xs text-muted">{report.result.withoutCost} venda(s) sem custo lançado ficam fora da margem.</p>}
       </details>
       <form className="mb-4 grid gap-2 sm:grid-cols-3 lg:grid-cols-7">
         <input className={inputCls} name="q" defaultValue={sp.q} placeholder="Buscar empresa ou título" aria-label="Buscar" />
@@ -118,7 +118,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<Rec
           {item.alerts.map((a) => <Badge key={a} tone="warn">{ALERTS[a]}</Badge>)}
         </p>
         <p className="text-sm"><Link className="underline" href={`/funil/${o.id}`}>{o.title}</Link> · {o.stage_name} · {owner(o.owner_id)}</p>
-        <p className="break-words text-sm text-stone-600">{o.signal_reason}</p>
+        <p className="break-words text-sm text-muted">{o.signal_reason}</p>
         <p className="text-sm">Próximo passo: {o.next_action ?? "não informado"}{item.dueAt && ` · prazo ${date(item.dueAt, tz)}`}</p>
         {o.score_detail?.blocks?.length ? <p className="text-sm text-amber-900">Bloqueios: {o.score_detail.blocks.join("; ")}.</p> : null}
         {o.priority_reason && <p className="text-sm">Motivo da prioridade: {o.priority_reason}</p>}
