@@ -5,6 +5,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { loadCandidates } from "@/modules/radar/ingest";
 import { matchCompany, normalizeName } from "@/modules/radar/match";
+import { fetchAll } from "@/modules/reports/fetch";
 import { searchSignals, type FoundItem, type SearchDeps } from "@/modules/signals/ai-search";
 import { storeSignals } from "@/modules/signals/service";
 import { dedupeKey } from "@/modules/signals/signal";
@@ -107,10 +108,10 @@ async function unknown(db: SupabaseClient, workspaceId: string, items: FoundItem
   ]);
   const keys = new Set(byKey.map((s) => s.dedupe_key));
   const pages = new Set(byUrl.map((s) => `${normalizeName(s.company_name)}|${sameUrl(s.source_url ?? "")}`));
-  const { data: sameMonth, error: monthError } = await db.from("signals").select("company_name")
-    .eq("workspace_id", workspaceId).gte("collected_at", `${monthStart}T00:00:00`);
-  if (monthError) throw new Error(monthError.message);
-  const suppressed = new Set((sameMonth as { company_name: string }[]).map((s) => normalizeName(s.company_name)));
+  // Suprime pelo mês sem exceção para status: sinal já descartado também não deve reaparecer no mesmo mês.
+  const sameMonth = await fetchAll<{ company_name: string }>((a, b) => db.from("signals").select("company_name")
+    .eq("workspace_id", workspaceId).gte("collected_at", `${monthStart}T00:00:00`).order("company_name").range(a, b) as never);
+  const suppressed = new Set(sameMonth.map((s) => normalizeName(s.company_name)));
   const companies = await loadCandidates({ db, workspaceId, timezone: "", rules: {} });
   const fresh = items.filter((c) => !keys.has(dedupeKey(c)) && !pages.has(`${normalizeName(c.companyName)}|${sameUrl(c.sourceUrl ?? "")}`)
       && !suppressed.has(normalizeName(c.companyName)))

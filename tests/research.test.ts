@@ -88,6 +88,13 @@ describe("motor de pesquisa", () => {
       "clínicas com inauguração na zona leste");
     expect(await next).toMatchObject({ added: 1, duplicates: 0 });
   });
+  it("sinal descartado no mesmo mês ainda suprime a empresa", async () => {
+    const { db, saved } = fakeDb({ signals: [{
+      company_name: "Clínica Sol", dedupe_key: "outro-fato-qualquer", collected_at: "2026-12-01T00:00:00Z", status: "dismissed",
+    }] });
+    expect(await run(db)).toMatchObject({ added: 0, duplicates: 1, items: [] });
+    expect(saved.signals).toHaveLength(1);
+  });
   it("sem a migração 0021 a pesquisa paga é bloqueada", async () => {
     const stream = vi.fn();
     const { db, saved } = fakeDb({ migrated: false });
