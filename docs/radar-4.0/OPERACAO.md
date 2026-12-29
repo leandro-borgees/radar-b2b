@@ -16,8 +16,8 @@ Base de rotina, pausa e incidentes: [OPERACAO 2.2](../radar-2.2/OPERACAO.md). Di
 ## Parar
 | Quero parar | Como |
 |---|---|
-| Automações de uma operação | sem tela de pausa geral desde o corte (ver pendência 7 em `CONTINUACAO.md`). **WhatsApp agendado à mão ainda sai** |
-| Efeitos externos por canal (inclui WhatsApp agendado) | a parada de emergência (tabela `emergency_stops`) continua sendo respeitada pelo worker e pelos envios, mas **nenhuma tela a grava mais** (era `/comando`, removida); ver pendência 7. Publicação social e resposta a avaliação caem no canal de integrações |
+| Automações de uma operação | sem tela de pausa geral (era `setPause` em `/comando`); decisão do dono foi restaurar só a parada de emergência, abaixo. **WhatsApp agendado à mão ainda sai** |
+| Efeitos externos por canal (inclui WhatsApp agendado) | a parada de emergência (tabela `emergency_stops`) é ligada e retomada no cartão "Pausa de emergência" em `/configuracoes/saude`, só para o proprietário. Publicação social e resposta a avaliação caem no canal de integrações |
 | Publicação, respostas, escrita Google | `ALLOW_LIVE_SOCIAL`, `_REVIEW_REPLIES`, `_GOOGLE_WRITES` = `false` e novo deploy; revogar autorização na tela |
 | Demais canais | `ALLOW_LIVE_SEND`, `_ADS`, `_CONVERSIONS`, `_MEDIA` |
 

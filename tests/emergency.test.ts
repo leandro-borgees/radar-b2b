@@ -1,12 +1,13 @@
 import type { PGlite } from "@electric-sql/pglite";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { setEmergency } from "@/app/(app)/configuracoes/saude/actions";
 import { tick } from "@/worker/tick";
 import type { Job } from "@/lib/jobs";
 import { sendDraft } from "@/modules/cadence/send";
 import type { EmailProvider } from "@/modules/cadence/provider";
 import { anthropicWebSearch, type SearchDeps } from "@/modules/intel/web-search";
-import { emergencyReason, emergencyState, EmergencyHold, guardedFetch, parkJob } from "@/modules/maintenance/emergency";
+import { assertNotStopped, emergencyReason, emergencyState, EmergencyHold, guardedFetch, parkJob } from "@/modules/maintenance/emergency";
 import { holdIfPaused, JOB_CHANNEL, jobChannel } from "@/modules/maintenance/pause";
 import { applyEmergency, heldCount } from "@/modules/maintenance/resume";
 import { jobs as ads } from "@/modules/ads/jobs";
@@ -25,6 +26,17 @@ import { pgClient } from "./pg-client";
 const server = vi.hoisted(() => ({ db: null as unknown }));
 vi.mock("@/lib/supabase/admin", () => ({ adminClient: () => new Proxy({}, { get: (_, k) => (server.db as Record<string | symbol, unknown>)[k] }) }));
 
+const ctx = vi.hoisted(() => ({ role: "owner" as string }));
+vi.mock("next/navigation", () => ({ redirect: (url: string) => { throw new Error(`REDIRECT ${url}`); }, notFound: () => { throw new Error("NOT_FOUND"); } }));
+vi.mock("next/cache", () => ({ revalidatePath: () => {} }));
+vi.mock("@/lib/auth", () => ({
+  requireContext: async (roles?: string[]) => {
+    if (roles && !roles.includes(ctx.role)) { const { notFound } = await import("next/navigation"); notFound(); }
+    return { supabase: context.db, workspace: context.workspace, user: { id: context.user }, role: ctx.role };
+  },
+}));
+const context = { db: null as unknown, workspace: { id: "", timezone: "America/Sao_Paulo" }, user: "" };
+
 vi.mock("server-only", () => ({}));
 let pg: PGlite, db: SupabaseClient, ws: string, user: string;
 const q = async <T = Record<string, string>>(sql: string, p: unknown[] = []) => (await pg.query<T>(sql, p)).rows;
@@ -39,6 +51,9 @@ beforeEach(async () => {
   pg = await freshDb();
   ({ ws, user } = await seedWorkspace(pg, "alpha"));
   db = pgClient(pg);
+  server.db = db;
+  context.db = db; context.workspace.id = ws; context.user = user;
+  ctx.role = "owner";
 });
 afterEach(() => { vi.unstubAllEnvs(); vi.unstubAllGlobals(); });
 
@@ -289,5 +304,42 @@ describe("fila e retomada", () => {
     await pg.query("insert into jobs (workspace_id, kind, run_at, payload) values ($1,'whatsapp_scheduled_send', now() - interval '1 day', $2)",
       [ws, JSON.stringify({ messageId: crypto.randomUUID() })]);
     expect(await apply([])).toEqual({ released: 0, cancelled: 1, held: 0 });
+  });
+});
+
+describe("tela em configurações > saúde", () => {
+  const form = (data: Record<string, string | string[]> = {}) => {
+    const f = new FormData();
+    for (const [k, v] of Object.entries(data)) for (const item of [v].flat()) f.append(k, item);
+    return f;
+  };
+  const redirectPath = async (p: Promise<unknown>) => {
+    const e = await p.then(() => null, (x: Error) => x);
+    return decodeURIComponent(e?.message.replace("REDIRECT ", "") ?? "");
+  };
+
+  it("o proprietário liga e depois retoma a pausa de emergência pela tela", async () => {
+    expect(await emergencyReason(db, ws, "whatsapp")).toBeNull();
+    const ligar = await redirectPath(setEmergency(form({ channel: "whatsapp", confirm: "on" })));
+    expect(ligar).toContain("/configuracoes/saude?ok=");
+    expect(await emergencyReason(db, ws, "whatsapp")).toContain("emergência");
+    expect(await emergencyReason(db, ws, "email")).toBeNull();
+
+    const retomar = await redirectPath(setEmergency(form({ mode: "resume", confirm: "on" })));
+    expect(retomar).toContain("/configuracoes/saude?ok=");
+    expect(await emergencyReason(db, ws, "whatsapp")).toBeNull();
+    await expect(assertNotStopped(db, ws, "whatsapp")).resolves.toBeUndefined();
+  });
+
+  it("exige a confirmação e ao menos um canal antes de gravar", async () => {
+    expect(await redirectPath(setEmergency(form({ channel: "whatsapp" })))).toContain("erro=");
+    expect(await redirectPath(setEmergency(form({ confirm: "on" })))).toContain("erro=");
+    expect(await emergencyReason(db, ws, "whatsapp")).toBeNull();
+  });
+
+  it("quem não é proprietário não chega à ação: requireContext recusa antes de gravar", async () => {
+    ctx.role = "commercial_manager";
+    await expect(setEmergency(form({ channel: "whatsapp", confirm: "on" }))).rejects.toThrow("NOT_FOUND");
+    expect(await emergencyReason(db, ws, "whatsapp")).toBeNull();
   });
 });

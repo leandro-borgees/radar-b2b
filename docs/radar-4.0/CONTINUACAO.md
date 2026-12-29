@@ -5,7 +5,7 @@
 | Repositório / branch | este worktree; branch `simplificacao-radar-4.0` (local, derivada de `radar-4.0`), sem push |
 | Commits da simplificação | `8ab1e46` (remove os 15 módulos), trimagens até `737ffce`/`dbad84f`/`8f05272`/`1dd9876`, e `6b03da7` (migração 0065). `git log` manda |
 | Base | `f5b5f48` (produção 3.7) |
-| Última suíte completa | Tarefa 7: lint, typecheck, testes, build e `npm run test:ui` verdes. Tarefa 8: 840 aprovados, 1 pulado, 77 arquivos. Depois disso só a documentação foi alterada (lint e typecheck rodados). Contagem de telas do verificador não reconferida depois do corte |
+| Última suíte completa | Tarefa 7: lint, typecheck, testes, build e `npm run test:ui` verdes. Tarefa 8: 840 aprovados, 1 pulado, 77 arquivos. Tarefa 9b (tela da parada de emergência): lint e typecheck verdes; `npm test` com 843 aprovados, 1 pulado, 78 arquivos. `npm run test:ui` não rerrodado depois da 9b |
 | Banco | produção até 0059; 0060 a 0064 não aplicadas; **0065 escrita e não aplicada** |
 
 ## Simplificação (28/12/2026)
@@ -37,7 +37,7 @@ O Radar ficou com: CRM, radar de eventos, WhatsApp e cadência D0/D3/D7, orçame
 4. **Flags sem efeito.** Não são mais lidas pelo código: `ALLOW_LIVE_CONVERSIONS`, `ALLOW_LIVE_REVIEW_REPLIES`, `ALLOW_LIVE_GOOGLE_WRITES`, `STUDIO_IMAGE_DAILY_LIMIT` e `META_LEADS_VERIFY_TOKEN`. Ainda aparecem só como aviso em `setup/providers.ts`: `ALLOW_LIVE_ADS`, `ALLOW_LIVE_MEDIA`, `OPENAI_IMAGE_MODEL`, `VIDEO_PROVIDER` e `RUNWAYML_API_SECRET`. Decidir se somem da tela de setup.
 5. **`CLAUDE.md` (não alterado nesta tarefa).** Seu bloco de estado e a lista de rotas `s`, `p` e `arte` estão desatualizados. Atualização manual do dono.
 6. **Pendências anteriores que continuam valendo:** cálculo de impostos (07); anexos e escolha de thread em rascunho, se o fluxo voltar; vincular campanha externa; cota por conta; pós-execução consultar provedor (se voltar); LinkedIn, vídeo e carrossel por API; agregação de logs; estados de conexão da seção 10; orientação editável de `signal_read`.
-7. **Parada de emergência sem tela.** `src/modules/maintenance/{emergency,pause,resume}.ts` continuam intactos e o worker e os envios ainda respeitam a tabela `emergency_stops`. A única tela que gravava essa tabela era `/comando` (`applyEmergency` em `comando/actions.ts`), removida no corte. Hoje nada grava a parada. Decidir se devolve uma tela de parada (em `/configuracoes/saude` ou outra) ou se a parada fica só operacional.
+7. ~~**Parada de emergência sem tela.**~~ Resolvida: o cartão "Pausa de emergência" em `/configuracoes/saude` (`setEmergency` em `configuracoes/saude/actions.ts`) volta a ligar e retomar a parada, só para o proprietário. A pausa geral de automações (`automations_paused`, do antigo `setPause`) continua sem tela — não fazia parte desta decisão do dono.
 
 ## Próximos passos (antes da simplificação; ver a seção acima para o que mudou)
 1. Código: as pendências acima.
