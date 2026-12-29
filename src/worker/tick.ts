@@ -16,9 +16,10 @@ import { holdIfPaused, jobChannel } from "@/modules/maintenance/pause";
 import { jobs as radar } from "@/modules/radar/jobs";
 import { jobs as pncp } from "@/modules/signals/pncp-jobs";
 import { jobs as whatsapp } from "@/modules/whatsapp/jobs";
+import { jobs as prospecting } from "@/modules/prospecting/jobs";
 
 const modules: ModuleJobs[] = [radar, whatsapp, ads, maintenance, contacts, pncp,
-  agents, intel, cadence, marketing, scoring];
+  agents, intel, cadence, marketing, scoring, prospecting];
 const handlers = Object.assign({}, ...modules.map((m) => m.handlers));
 const db = adminClient();
 

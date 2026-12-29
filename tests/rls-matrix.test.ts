@@ -36,6 +36,8 @@ const spec = (read: Role[], write: Role[], row: Spec["row"], over: Partial<Spec>
 
 /** A ordem importa: pais antes dos filhos (a chave em Ctx é preenchida com o id da linha semeada). */
 const TABLES: Record<string, Spec & { as?: keyof Ctx; rows?: number }> = {
+  prospect_targets: spec(C, C, (c, n) => ({ workspace_id: c.ws, segment: "Tecnologia", priority: "A",
+    cnae: String(1000000 + [...n].reduce((t, x) => t + x.charCodeAt(0), 0)).padStart(7, "0").slice(-7), uf: "SP", city: "São Paulo" })),
   radar_settings: spec([...C, "media", "finance"], M, (c) => ({ workspace_id: c.ws }), { delete: NONE }),
   wallet_settings: spec(C, O, (c) => ({ workspace_id: c.ws }), { delete: NONE }),
   emergency_stops: spec([...C, "media", "production", "finance"], O, (c) => ({ workspace_id: c.ws }), { delete: NONE }),
