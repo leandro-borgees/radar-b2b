@@ -228,7 +228,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<Par
         <SmartSearch />
         <Card title="Importar planilha (CSV ou XLSX)">
           <form action={importSignals} className="flex flex-wrap items-end gap-3">
-            <Field label="Arquivo (até 500 linhas, 1 MB)"><input className={inputCls} type="file" name="file" required accept=".csv,.xlsx" /></Field>
+            <Field label="Arquivo (até 500 linhas, 1 MB)"><input className={inputCls + " min-w-0"} type="file" name="file" required accept=".csv,.xlsx" /></Field>
             <button className={buttonCls}>Importar</button>
           </form>
           <p className="mt-2 text-sm text-muted">
