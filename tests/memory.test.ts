@@ -31,6 +31,18 @@ describe("memória comercial da empresa", () => {
     expect(m!.timeline.map((t) => t.label).join()).toContain("Garrafa");
     expect(m!.summary.join(" ")).toContain("Prefere azul");
   });
+  it("venda do Radar também importada na planilha conta uma vez", async () => {
+    const s = await scene();
+    await s.pg.query("insert into funnel_stages (workspace_id,name,position,kind) values ($1,'Ganho',9,'won')", [s.ws]);
+    const opp = (await s.pg.query<{ id: string }>(
+      `insert into opportunities (workspace_id,company_id,title,stage_id,signal,signal_reason,won_at)
+       select $1,$2,'o',id,'observed_participation','t',now() from funnel_stages where workspace_id = $1 and kind = 'won' returning id`,
+      [s.ws, s.company])).rows[0].id;
+    const quote = (await s.pg.query<{ id: string }>("insert into quotes (workspace_id,opportunity_id,billed_by) values ($1,$2,'b') returning id", [s.ws, opp])).rows[0].id;
+    await s.pg.query(`insert into quote_versions (workspace_id,quote_id,version,status,items,total_cents,valid_until,created_at)
+      values ($1,$2,1,'approved','[{"description":"Garrafa","quantity":200}]',500000,'2099-01-01','2026-03-09')`, [s.ws, quote]);
+    expect((await loadMemory(s.db, s.ws, s.company, TODAY))!.realizedCents).toBe(500000);
+  });
   it("informação vencida não contesta a nova", async () => {
     const s = await scene();
     await addFact(s.db, s.ws, s.fact({ expiresOn: "2020-01-01" }));

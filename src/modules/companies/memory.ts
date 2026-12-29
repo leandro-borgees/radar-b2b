@@ -4,6 +4,7 @@
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { brl, date, today } from "@/lib/format";
+import { matchImported } from "@/lib/match-imported";
 import { chunks } from "@/modules/reports/fetch";
 import { suppressionValues } from "@/modules/contacts/suppression";
 import { isOrder } from "@/modules/reports/metrics";
@@ -233,9 +234,16 @@ export async function loadMemory(db: SupabaseClient, ws: string, companyId: stri
   // Realizado: vendas válidas (regra dos relatórios) mais compras importadas que não sejam a mesma venda.
   const sales = await loadSales(db, ws, valid.opps.filter((o) => o.won_at).map((o) => o.id));
   const orders = valid.opps.filter((o) => isOrder(o, sales) && sales.has(o.id));
+  const orderIds = new Set(orders.map((o) => o.id));
+  const radar = quotes.filter((q) => orderIds.has(q.opportunity_id)).flatMap((q) => {
+    const v = versions.filter((x) => x.quote_id === q.id && x.status === "approved").sort((a, b) => b.version - a.version)[0];
+    return v ? [{ companyId, orderedOn: day(v.created_at), deliveredOn: today, items: v.items.map((x) => x.description ?? ""),
+      quantity: v.items.reduce((s, x) => s + Number(x.quantity ?? 0), 0), amountCents: Number(v.total_cents) }] : [];
+  });
   const imported = past.map((p) => ({ companyId, on: day(p.ordered_on), item: p.item, quantity: p.quantity,
     amountCents: p.amount_cents === null ? null : Number(p.amount_cents), marginCents: null, eventName: null, artReference: null }));
-  const realizedCents = imported.reduce((s, p) => s + (p.amountCents ?? 0), 0)
+  const repeated = new Set(matchImported(imported, radar).same.map((m) => m.past));
+  const realizedCents = imported.reduce((s, p, i) => s + (repeated.has(i) ? 0 : p.amountCents ?? 0), 0)
     + orders.reduce((s, o) => s + sales.get(o.id)!.netCents, 0);
   // Estimado: última versão publicada ainda sem aceite, fora de perdidas, testes e duplicadas.
   const open = new Set(valid.opps.filter((o) => !o.loss_reason).map((o) => o.id));
