@@ -1,7 +1,7 @@
 /** Anonimização: nomes em decisões, primeiro nome e apelido só no que é do titular, registros derivados. */
 import { describe, expect, it } from "vitest";
 import { executePurge, requestPurge } from "@/modules/privacy/retention";
-import { ANONYMOUS, anonymizeSubject, correctSubject, exportSubject } from "@/modules/privacy/service";
+import { ANONYMOUS, anonymizeSubject, correctSubject, exportSubject, previewAnonymization } from "@/modules/privacy/service";
 import { DECLINED } from "@/modules/sales/proposal-public";
 import { asUser, freshDb, seedWorkspace } from "./db-harness";
 import { pgClient } from "./pg-client";
@@ -128,5 +128,24 @@ describe("anonimização: cobertura", { timeout: 60_000 }, () => {
     expect(await t.rows("select decided_by_name,comment from proposal_decisions order by decided_by_name"))
       .toEqual([{ decided_by_name: "Mariana", comment: "fechado" }, { decided_by_name: "[expirado]", comment: DECLINED }]);
     expect(await requestPurge(t.db, t.ws, { decisions: 6 })).toBeNull();
+  });
+});
+
+describe("prévia da anonimização", { timeout: 60_000 }, () => {
+  it("conta o que será alterado sem gravar nada", async () => {
+    const t = await setup();
+    await t.deal(t.contact, "Mariana Souza", "ok");
+    await t.pg.query("insert into agent_memory (workspace_id,agent,key,value,source) values ($1,'research','k',$2,'t')",
+      [t.ws, JSON.stringify({ note: "falar com Mariana Souza" })]);
+    await t.pg.query("insert into jobs (workspace_id,kind,payload,status) values ($1,'x',$2,'done')", [t.ws, JSON.stringify({ to: "m@x.invalid" })]);
+    const snapshot = () => t.rows(`select (select jsonb_agg(c) from contacts c) c, (select jsonb_agg(o) from opportunities o) o,
+      (select jsonb_agg(m) from agent_memory m) m, (select jsonb_agg(j) from jobs j) j, (select count(*) from suppressions) s`);
+    const before = await snapshot();
+    const preview = await previewAnonymization(t.db, t.ws, t.contact);
+    expect(await snapshot()).toEqual(before);
+    expect(preview.contact).toEqual(["Mariana Souza", "m@x.invalid"]);
+    expect(preview.rows).toEqual(expect.arrayContaining([
+      { label: "Oportunidades (textos revisados)", count: 1 }, { label: "Memória dos agentes", count: 1 }, { label: "Fila (itens encerrados)", count: 1 },
+    ]));
   });
 });

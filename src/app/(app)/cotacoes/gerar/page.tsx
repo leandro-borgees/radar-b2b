@@ -21,7 +21,7 @@ function maxLabel(o: Option, b: Briefing) {
   if (o.pending.length) return "pendente de custos";
   const max = maxDiscountCents({
     subtotal: o.totalCents - b.extras.freightCents + b.extras.discountCents, freightCents: b.extras.freightCents,
-    costCents: o.costCents - o.feeCents, feeBps: b.rules.fee_bps, minMarginBps: o.minMarginBps,
+    costCents: o.costCents - o.feeCents, feeBps: b.rules.fee_bps, minMarginBps: o.requiredBps,
   });
   return max === null ? "nenhum" : brl(max);
 }
@@ -86,7 +86,7 @@ export default async function Generate({ searchParams }: { searchParams: Promise
 
   return (
     <>
-      <PageHeader title="Opções por briefing" hint="Preço, custo, margem e prazo vêm do catálogo e das regras comerciais.">
+      <PageHeader title="Opções por briefing" hint="Preço, custo, margem e prazo vêm do catálogo e das regras comerciais. Regras por segmento ou campanha são conferidas no rascunho.">
         <Link className={ghostCls} href="/catalogo/pendencias">Pendências do catálogo</Link>
       </PageHeader>
       <Flash params={{ ok: sp.ok, erro: problem || sp.erro }} />
@@ -140,7 +140,7 @@ export default async function Generate({ searchParams }: { searchParams: Promise
                     {(i.variant || i.engraving) && ` (${[i.variant, i.engraving].filter(Boolean).join(", ")})`}</li>
                 ))}
               </ul>
-              <p className="mt-2 text-sm">Total <strong>{brl(o.totalCents)}</strong> · custo interno {brl(o.costCents)} · margem {(o.marginBps / 100).toFixed(1)}% (mínimo {(o.minMarginBps / 100).toFixed(1)}%)</p>
+              <p className="mt-2 text-sm">Total <strong>{brl(o.totalCents)}</strong> · custo interno {brl(o.costCents)} · margem {(o.marginBps / 100).toFixed(1)}% (mínimo {(o.requiredBps / 100).toFixed(1)}%)</p>
               {!!confirmed?.budgetCents && o.totalCents > confirmed.budgetCents && (
                 <p className="text-sm"><Badge tone="bad">Acima do orçamento confirmado</Badge> {brl(o.totalCents - confirmed.budgetCents)} no total</p>
               )}

@@ -54,18 +54,23 @@ export function matchPolicies(policies: MarginPolicy[], deal: Deal, items: DealI
 
 const COLUMNS = "id,name,min_margin_bps,segment,campaign,min_quantity,max_quantity,approver,active";
 
-/** Regras que se aplicam a este orçamento. Sem a migração: nenhuma. Falha de leitura lança (não baixa o piso). */
-export async function policiesFor(db: SupabaseClient, ws: string, quoteId: string, items: DealItem[], now = new Date()) {
-  const failed = () => new Error("Não foi possível conferir as regras de margem. Tente de novo.");
+/** Regras ligadas. Sem a migração: nenhuma. Falha de leitura lança (não baixa o piso). */
+export async function activePolicies(db: SupabaseClient, ws: string): Promise<MarginPolicy[]> {
   const read = (columns: string) => db.from("margin_policies").select(columns).eq("workspace_id", ws).eq("active", true).limit(500);
   let found = await read(`${COLUMNS},product_id,valid_from,valid_until`);
   // Sem a 0063 não há regra por produto nem vigência: valem as da 0056.
   if (found.error && ["42703", "PGRST204"].includes(found.error.code ?? "")) found = await read(COLUMNS);
   if (found.error) {
     if (missingTable(found.error)) return [];
-    throw failed();
+    throw new Error("Não foi possível conferir as regras de margem. Tente de novo.");
   }
-  const policies = (found.data ?? []) as unknown as MarginPolicy[];
+  return (found.data ?? []) as unknown as MarginPolicy[];
+}
+
+/** Regras que se aplicam a este orçamento. Sem a migração: nenhuma. Falha de leitura lança (não baixa o piso). */
+export async function policiesFor(db: SupabaseClient, ws: string, quoteId: string, items: DealItem[], now = new Date()) {
+  const failed = () => new Error("Não foi possível conferir as regras de margem. Tente de novo.");
+  const policies = await activePolicies(db, ws);
   if (!policies.length) return [];
   const quote = await db.from("quotes").select("opportunity_id").eq("workspace_id", ws).eq("id", quoteId).maybeSingle();
   if (quote.error || !quote.data) throw failed();

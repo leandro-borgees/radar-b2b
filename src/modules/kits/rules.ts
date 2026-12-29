@@ -1,5 +1,6 @@
 /** Regras puras de preço, prazo e viabilidade. Campo não informado nunca vira zero. */
 import type { SupplierCost } from "./costs";
+import type { MarginPolicy } from "@/modules/sales/margin-policy";
 import { addDays } from "@/modules/sales/pricing";
 
 export type PriceTier = { min_quantity: number; unit_price_cents: number };
@@ -23,6 +24,8 @@ export type CatalogProduct = {
   commercial: Commercial | null;
   supply?: Supply | null;
   supplierCosts?: SupplierCost[];
+  /** Regras de margem deste produto que não dependem do cliente (0056/0063). */
+  marginRules?: MarginPolicy[];
   /** Produtos que não vão no mesmo kit (0059). */
   incompatible?: { id: string; reason: string }[];
 };

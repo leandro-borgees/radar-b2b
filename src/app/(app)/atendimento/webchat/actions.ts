@@ -5,6 +5,8 @@ import { requireContext } from "@/lib/auth";
 import { done, fail } from "@/lib/flash";
 import { COMMERCIAL, type Role } from "@/lib/roles";
 import { adminClient } from "@/lib/supabase/admin";
+import { rotateWebchatTokens } from "@/modules/attendance/webchat";
+import { audit } from "@/modules/crm/server";
 import { noteResponse } from "@/modules/attendance/response";
 import { emergencyReason } from "@/modules/maintenance/emergency";
 import { preflight, warningFor } from "@/modules/quality/preflight";
@@ -26,6 +28,20 @@ export async function saveChannels(f: FormData) {
   }, { onConflict: "workspace_id" });
   if (error) fail(PATH, error.message);
   done(PATH, "Configuração salva.");
+}
+
+export async function rotateTokens(f: FormData) {
+  const ctx = await requireContext(MANAGERS);
+  if (text(f, "confirm") !== "TROCAR") fail(PATH, "Digite TROCAR para confirmar.");
+  let sessions = 0;
+  try {
+    sessions = await rotateWebchatTokens(adminClient(), ctx.workspace.id);
+  } catch (e) {
+    console.error("rotação de tokens do webchat", e instanceof Error ? e.message : e);
+    fail(PATH, "A troca não terminou. Repita a operação.");
+  }
+  await audit(ctx, "webchat_token_rotate", "conversations", null, { sessoes: sessions });
+  done(PATH, `Tokens trocados: ${sessions} sessão(ões) encerrada(s) no navegador do visitante.`);
 }
 
 /** Assumir, pausar o assistente, devolver ao assistente ou encerrar. */

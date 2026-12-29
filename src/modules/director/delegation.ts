@@ -1,8 +1,11 @@
 /**
  * O que o diretor aciona para um item do plano: uma Skill publicada, preenchida só com dado registrado, ou um
  * processo ligado. Nada aqui envia nem altera registro comercial; o resultado é sugestão ou tarefa interna.
+ * Processo só é iniciado "com aprovação" (depois de a pessoa aprovar o item) ou em automático limitado; com
+ * autonomia desligada ou em sugestão, nunca.
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { emergencyState } from "@/modules/maintenance/emergency";
 import { listSkills, requestRun } from "@/modules/skills/service";
 
 export type Delegable = { id: string; key: string; title: string; round: number; opportunity_id: string | null; reasons: { factor: string; reason: string }[] };
@@ -67,6 +70,32 @@ async function liveSkills(db: SupabaseClient, ws: string) {
 }
 
 /**
+ * Processo que o diretor pode iniciar agora, ou null. Falha fechada: pausa de rotina ou de emergência total,
+ * tabela de emergência ausente, autonomia fora do permitido ou execução já aberta não iniciam nada.
+ * Sem aprovação (`auto`), também exige agentes ligados e nenhuma execução nas últimas 24 h.
+ */
+async function startable(db: SupabaseClient, ws: string, slug: string, auto: boolean) {
+  const p = must(await db.from("processes").select("id,state").eq("workspace_id", ws).eq("slug", slug).maybeSingle()) as { id: string; state: string } | null;
+  if (p?.state !== "active") return null;
+  const settings = must(await db.from("radar_settings").select("automations_paused").eq("workspace_id", ws).maybeSingle()) as { automations_paused: boolean } | null;
+  const stop = await emergencyState(db, ws);
+  if (settings?.automations_paused || !stop.available || stop.channels.includes("all")) return null;
+  // Import tardio: processes depende do registro de executores, que inclui o diretor.
+  const service = await import("@/modules/processes/service");
+  const { live } = await service.getProcess(db, ws, p.id);
+  const autonomy = live?.content.autonomy;
+  if (!live || !(autonomy === "auto_limited" || (!auto && autonomy === "approval"))) return null;
+  const runs = (await service.listRuns(db, ws, p.id, 100)).filter((r) => !r.dry_run);
+  if (runs.some((r) => r.open)) return null;
+  if (auto) {
+    if (runs.some((r) => Date.now() - new Date(r.created_at).getTime() < 86_400_000)) return null;
+    // Como gatilho automático: etapa de agente desligado não roda.
+    if (await service.activationProblem(db, ws, { ...live.content, trigger: { type: "event" } })) return null;
+  }
+  return (slot: string, userId: string | null) => service.startProcess(db, ws, p.id, { trigger: "manual", slot, userId });
+}
+
+/**
  * Depois de uma pessoa aprovar: Skill, senão processo ligado. Devolve a tarefa do runtime, ou null
  * (nada disponível, sem dado ou recusado): aí vale a tarefa para a equipe.
  */
@@ -77,13 +106,12 @@ export async function delegate(db: SupabaseClient, ws: string, item: Delegable, 
     const version = plan.skill && live.get(plan.skill.slug);
     const input = version ? await plan.skill!.input() : null;
     if (version && input) return (await requestRun(db, ws, version.id, input, { userId, dryRun: false })).id;
-    if (!plan.process) return null;
-    const p = must(await db.from("processes").select("id,state").eq("workspace_id", ws).eq("slug", plan.process).maybeSingle()) as { id: string; state: string } | null;
-    if (p?.state !== "active") return null;
-    // Import tardio: processes depende do registro de executores, que inclui o diretor.
-    const { startProcess } = await import("@/modules/processes/service");
-    const started = await startProcess(db, ws, p.id, { trigger: "manual", slot: `diretor:${item.key}:${item.round}:${Date.now()}`, userId });
-    return started.taskId;
+    const start = plan.process ? await startable(db, ws, plan.process, false) : null;
+    // A chave por item e rodada impede iniciar duas vezes pela mesma aprovação.
+    if (!start) return null;
+    const run = await start(`diretor:${item.key}:${item.round}`, userId);
+    // Execução antiga (item devolvido e aprovado de novo): não há trabalho novo, vale a tarefa para a equipe.
+    return run.created ? run.taskId : null;
   } catch (e) {
     console.error(JSON.stringify({ level: "error", directorDelegation: ws, message: e instanceof Error ? e.message : String(e) }));
     return null;
@@ -91,17 +119,17 @@ export async function delegate(db: SupabaseClient, ws: string, item: Delegable, 
 }
 
 /**
- * Sem aprovação repetida só para Skill publicada em AUTO LIMITADO, item sem bloqueio e até o teto do dia.
+ * Sem aprovação repetida só para Skill ou processo em AUTO LIMITADO, item sem bloqueio e até o teto do dia.
  * A tarefa vai sem autor: agente desligado e teto diário continuam valendo.
  */
 export async function autoDelegate(db: SupabaseClient, ws: string, on: string) {
   const live = await liveSkills(db, ws);
-  if (![...live.values()].some((v) => v.content.autonomy === "auto_limited")) return 0;
   const items = must(await db.from("director_items").select("id,key,title,round,opportunity_id,reasons,dependency,status,score")
     .eq("workspace_id", ws).eq("day", on).order("score", { ascending: false }).limit(200)) as
     (Delegable & { dependency: string | null; status: string })[];
   // O teto é contado pelas tarefas criadas no dia: a nota do item muda e viaja para o dia seguinte.
-  let count = (must(await db.from("agent_tasks").select("id").eq("workspace_id", ws).like("dedupe_key", `director:${on}:%`).limit(AUTO_PER_DAY)) as unknown[]).length;
+  let count = (must(await db.from("agent_tasks").select("id").eq("workspace_id", ws).like("dedupe_key", `director:${on}:%`).limit(AUTO_PER_DAY)) as unknown[]).length
+    + (must(await db.from("process_runs").select("id").eq("workspace_id", ws).like("slot", `diretor:auto:${on}%`).limit(AUTO_PER_DAY)) as unknown[]).length;
   let started = 0;
   for (const item of items) {
     if (count >= AUTO_PER_DAY) break;
@@ -109,16 +137,25 @@ export async function autoDelegate(db: SupabaseClient, ws: string, on: string) {
     try {
       const plan = planFor(db, ws, item, new Set(live.keys()));
       const version = plan.skill && live.get(plan.skill.slug);
-      if (version?.content.autonomy !== "auto_limited") continue;
-      const input = await plan.skill!.input();
-      if (!input) continue;
+      // Skill que pede aprovação fica para a pessoa: o processo não passa por cima dela.
+      if (version && version.content.autonomy !== "auto_limited") continue;
+      const input = version ? await plan.skill!.input() : null;
+      const start = !input && plan.process ? await startable(db, ws, plan.process, true) : null;
+      if (!input && !start) continue;
       // Só quem leva o item de "sugerido" adiante cria a tarefa.
       const won = must(await db.from("director_items").update({ status: "approved", note: AUTO_NOTE, decided_at: new Date().toISOString() })
         .eq("workspace_id", ws).eq("id", item.id).eq("status", "suggested").select("id")) as unknown[];
       if (!won.length) continue;
       try {
-        const task = await requestRun(db, ws, version.id, input, { userId: null, dryRun: false, dedupeKey: `director:${on}:${item.key}` });
-        must(await db.from("director_items").update({ skill_task_id: task.id }).eq("workspace_id", ws).eq("id", item.id));
+        let taskId: string;
+        if (input) taskId = (await requestRun(db, ws, version!.id, input, { userId: null, dryRun: false, dedupeKey: `director:${on}:${item.key}` })).id;
+        else {
+          // Uma chave por processo e dia: dois itens do mesmo processo não o iniciam duas vezes.
+          const run = await start!(`diretor:auto:${on}`, null);
+          if (!run.created) throw new Error("Processo já iniciado hoje.");
+          taskId = run.taskId;
+        }
+        must(await db.from("director_items").update({ skill_task_id: taskId }).eq("workspace_id", ws).eq("id", item.id));
       } catch (e) {
         must(await db.from("director_items").update({ status: "suggested", note: null }).eq("workspace_id", ws).eq("id", item.id));
         throw e;

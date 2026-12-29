@@ -13,14 +13,12 @@
 
 ## Próximos passos
 1. Código:
-   - origem por item/campo e cálculo de impostos (07); custo de imagem quando o provedor não informa (04);
+   - cálculo de impostos (07); custo de imagem quando o provedor não informa (04);
    - LinkedIn, vídeo e carrossel por API; avaliação apagada no Google não detectada;
-   - anexos e escolha de thread no rascunho; piso na importação de preço; fato ligado a trecho de documento;
-   - processos iniciados pelo diretor; vincular campanha externa; cota por conta;
-   - margem por produto no briefing e kits; comparação de kits na página pública;
+   - anexos e escolha de thread no rascunho; piso na edição manual de produto; fato ligado a trecho de documento;
+   - vincular campanha externa; cota por conta;
    - pós-execução consultar provedor e registrar custo; medir imagens;
-   - estados de conexão da seção 10; resultado de teste de provedor gravado; agregação de logs; `degraded` no monitor;
-   - prévia de anonimização; rotação do token do webchat;
+   - estados de conexão da seção 10; agregação de logs;
    - orientação editável de `signal_read`, `site_profile`, `competitor_extract`.
 2. Recontar 69 requisitos e subrequisitos 3.0 (precisa do prompt 3.0).
 3. Dono: [ATIVACAO](ATIVACAO.md). Depois N2 → N3 → N4 conforme [HOMOLOGACAO](HOMOLOGACAO.md).

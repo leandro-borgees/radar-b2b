@@ -8,7 +8,7 @@ import { COMMERCIAL } from "@/lib/roles";
 import { uuid } from "@/modules/crm/schemas";
 import { parseWebchat } from "@/modules/attendance/webchat";
 import { parseProposalPolicy } from "@/modules/sales/proposal-send";
-import { replyWebchat, saveChannels, setControl } from "./actions";
+import { replyWebchat, rotateTokens, saveChannels, setControl } from "./actions";
 
 type Params = { id?: string; ok?: string; erro?: string };
 const WHO: Record<string, string> = { in: "Visitante", out: "Assistente automático", manual_log: "Equipe" };
@@ -55,6 +55,11 @@ export default async function Page({ searchParams }: { searchParams: Promise<Par
             <label className="flex gap-2"><input type="checkbox" name="proposal_email" defaultChecked={proposal.email} /> Sem WhatsApp possível, enviar a proposta por e-mail (só a quem já procurou a empresa ou comprou; exige e-mail em modo automático)</label>
             <p className="text-stone-600">O envio de proposta exige o agente de atendimento com autonomia de execução, margem mínima configurada e contato elegível. Sem envio real ativo, fica só simulado.</p>
             <button className={buttonCls}>Salvar</button>
+          </form>
+          <form action={rotateTokens} className="mt-4 flex flex-wrap items-end gap-2 border-t border-stone-200 pt-3 text-sm">
+            <p className="w-full text-stone-600">Trocar os tokens de sessão: use se suspeitar que alguém teve acesso a uma conversa. Quem está no chat precisa começar outra; o histórico fica aqui.</p>
+            <label className="grid gap-1">Digite TROCAR<input className={inputCls} name="confirm" autoComplete="off" required /></label>
+            <button className={ghostCls}>Trocar tokens do webchat</button>
           </form>
         </Card>
       )}

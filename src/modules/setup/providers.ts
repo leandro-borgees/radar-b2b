@@ -99,6 +99,18 @@ const PROBES: Partial<Record<ProviderKey, { key: string; url: string; headers: (
     headers: (k) => ({ authorization: `Bearer ${k}`, "X-Runway-Version": "2024-11-06" }) },
 };
 
+export type ProviderTest = { at: string; ok: boolean; message: string };
+/** Último teste por provedor, em radar_settings.channels.provider_tests. */
+export function lastTests(channels: unknown): Partial<Record<ProviderKey, ProviderTest>> {
+  return (channels as { provider_tests?: Partial<Record<ProviderKey, ProviderTest>> } | null)?.provider_tests ?? {};
+}
+/** Grava só data, resultado e a mensagem fixa de `probe` (sem chave nem corpo). Provedor sem teste não muda nada. */
+export function withTest(channels: unknown, provider: string, r: { ok: boolean; message: string }, at = new Date()) {
+  const current = (channels ?? {}) as Record<string, unknown>;
+  if (!Object.hasOwn(PROBES, provider)) return current;
+  return { ...current, provider_tests: { ...lastTests(current), [provider]: { at: at.toISOString(), ok: r.ok, message: r.message } } };
+}
+
 /** A mensagem traz só o código HTTP: o corpo da resposta pode repetir parte da chave. */
 export async function probe(provider: string, env: Env, request: typeof fetch = fetch): Promise<{ ok: boolean; message: string }> {
   const p = Object.hasOwn(PROBES, provider) ? PROBES[provider as ProviderKey] : undefined;

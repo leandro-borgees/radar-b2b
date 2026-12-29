@@ -29,5 +29,11 @@ export async function publicKit(db: SupabaseClient, ws: string, kitId: string | 
   };
 }
 
+/** Kit principal e os de comparação que podem ir ao ar, sem repetir. */
+export async function publicKits(db: SupabaseClient, ws: string, c: { kit_id: string; compare_kit_ids?: string[] }) {
+  const ids = [...new Set([c.kit_id, ...(c.compare_kit_ids ?? [])])].filter(Boolean);
+  return (await Promise.all(ids.map((id) => publicKit(db, ws, id)))).filter((k): k is PublicKit => !!k);
+}
+
 /** Linha do pedido: o que o visitante marcou, com a composição do dia. */
 export const kitLine = (k: PublicKit) => `Kit escolhido: ${k.name} (${k.items.map((i) => `${i.per_kit} x ${i.name}`).join(", ")})`;

@@ -5,10 +5,10 @@
 |---|---|---|---|
 | Q22-01 emergência | código feito | sem a tabela de emergência, nenhum efeito externo sai; job com efeito espera sem gastar tentativa | exercitar em staging |
 | Q22-02 staging/storage | **BLOQUEADO EXTERNO** | produção conferida só por leitura | staging; restauração de backup fora do escopo (decisão do dono) |
-| Q22-03 worker/monitor | PARCIAL | concorrência no processo (`WORKER_CONCURRENCY`, padrão 3, máx. 8); mesmo workspace+canal em série | medir (NÃO TESTADO); concorrência multiworker real; agregação de logs e correlation ID (código); `monitor.yml` ainda trata `degraded` como aviso; teste de alerta |
+| Q22-03 worker/monitor | PARCIAL | concorrência no processo (`WORKER_CONCURRENCY`, padrão 3, máx. 8); mesmo workspace+canal em série | medir (NÃO TESTADO); concorrência multiworker real; agregação de logs e correlation ID (código); `monitor.yml` falha com `degraded` relevante (não rodado no GitHub); teste de alerta |
 | Q22-04 verba | código da 3.x | — | N2/N3 |
-| Q22-05 segurança/privacidade | PARCIAL | advisors revisados ([SEGURANCA](SEGURANCA_PRIVACIDADE.md)) | prévia da anonimização e rotação do token do webchat (código); Auth/SMTP/senha vazada (dono) |
-| Q22-06 provedores | **BLOQUEADO EXTERNO** | — | contas; resultado do teste de provedor não é gravado (código) |
+| Q22-05 segurança/privacidade | PARCIAL | advisors revisados ([SEGURANCA](SEGURANCA_PRIVACIDADE.md)) | prévia da anonimização e rotação do token do webchat feitas (só N1); Auth/SMTP/senha vazada (dono) |
+| Q22-06 provedores | **BLOQUEADO EXTERNO** | — | contas; resultado do teste de provedor é gravado (só N1) |
 | Q22-07 amostra 30–50 | **BLOQUEADO EXTERNO** | — | amostra autorizada |
 | Q22-08 ciclo comercial | **BLOQUEADO EXTERNO** | — | provedores e staging |
 | Q22-09 métricas | PARCIAL | — | envio e resposta reais |

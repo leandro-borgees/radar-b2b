@@ -6,14 +6,18 @@ import type { PublicKit } from "@/modules/site/kit";
 import type { Content } from "@/modules/site/landing";
 import { CatalogImage } from "./catalog-image";
 import { ProductGrid } from "./parts";
+import { KitComparison } from "./kit-comparison";
 import { QuoteForm } from "./quote-form";
 
 /** A mesma tela serve o público e a prévia (na prévia o formulário não envia). */
 export function LandingView(props: {
   content: Content; products: Product[]; base: string; slug: string; page: string; formKey: string;
-  variant?: string; versionId?: string; testimonials?: Testimonial[]; preview?: boolean; kit?: PublicKit | null; today?: string; privacyUrl?: string;
+  variant?: string; versionId?: string; testimonials?: Testimonial[]; preview?: boolean; kits?: PublicKit[]; today?: string; privacyUrl?: string;
 }) {
   const { content: c } = props;
+  const kits = props.kits ?? [];
+  // O destaque é o kit da página; sem ele no ar, os demais só aparecem na comparação.
+  const main = kits.find((k) => k.id === c.kit_id);
   return (
     <>
       <h1 className="max-w-3xl text-4xl font-black leading-tight">{c.title}</h1>
@@ -45,12 +49,12 @@ export function LandingView(props: {
           ))}
         </section>
       )}
-      {props.kit && (
+      {main && (
         <section className="mt-8">
-          <h2 className="text-2xl font-black">{props.kit.name}</h2>
-          <p className="mt-1">{props.kit.occasion}. Composição por kit; preço e prazo são confirmados na cotação.</p>
+          <h2 className="text-2xl font-black">{main.name}</h2>
+          <p className="mt-1">{main.occasion}. Composição por kit; preço e prazo são confirmados na cotação.</p>
           <ul className="mt-3 grid grid-cols-2 gap-3 md:grid-cols-3">
-            {props.kit.items.map((i) => (
+            {main.items.map((i) => (
               <li key={i.slug}>
                 <Link href={`${props.base}/produto/${i.slug}`} className="block">
                   {i.photo ? <CatalogImage path={i.photo} alt={i.name} width={480} height={480} sizes="(min-width: 768px) 33vw, 50vw"
@@ -63,11 +67,12 @@ export function LandingView(props: {
           </ul>
         </section>
       )}
+      {kits.length > 1 && <KitComparison kits={kits} base={props.base} />}
       {!!props.products.length && <div className="mt-10"><ProductGrid products={props.products} base={props.base} /></div>}
       <section id="cotar" className="mt-10">
         <h2 className="mb-4 text-2xl font-black">Conte o que você precisa</h2>
         <QuoteForm slug={props.slug} idempotencyKey={props.formKey} page={props.page} variant={props.variant}
-          versionId={props.versionId} config={c.form} kit={props.kit ?? undefined} preview={props.preview} privacyUrl={props.privacyUrl} />
+          versionId={props.versionId} config={c.form} kits={main || kits.length > 1 ? kits : []} preview={props.preview} privacyUrl={props.privacyUrl} />
       </section>
     </>
   );

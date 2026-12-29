@@ -8,7 +8,7 @@ Estados: **ATENDIDA** (no código, só N1) · **PARCIAL** · **AUSENTE** · **BL
 |---|---|---|---|---|
 | 01a | Execução por fluxo grava só a forma | ATENDIDA | O2 | `skills/sanitize`: campos marcados "registrar", mascarados |
 | 01b | Exemplos em JSON cru e fixos | ATENDIDA | O2 | `skills/examples-form`; volta ao JSON se não couber |
-| 02 | Só oportunidade aciona Skill, sempre com aprovação | PARCIAL | O2 | `director/delegation`; processos não são iniciados sozinhos |
+| 02 | Só oportunidade aciona Skill, sempre com aprovação | ATENDIDA | pós-O2 | `director/delegation`; inicia processo só em "com aprovação" ou "automático limitado"; os do catálogo vêm em "sugestão" |
 | 03a | Frescor das métricas | ATENDIDA | 3.7 | `ads/freshness` |
 | 03b | Janela de atribuição | ATENDIDA | 3.7 | `ads/analysis`, `funnel` |
 | 03c | Campanhas de fora não sincronizam | ATENDIDA | O2 | `ads/external` (0062), só leitura |
@@ -23,17 +23,17 @@ Estados: **ATENDIDA** (no código, só N1) · **PARCIAL** · **AUSENTE** · **BL
 | 05 | Fotos sem otimização | ATENDIDA | O2 | `catalog-image`, `next.config.ts`; sem medição |
 | 06a | Resposta sem fonte e confiança | ATENDIDA | O1 | `attendance/review` |
 | 06b | Data e destino corrigidos não vão à oportunidade | ATENDIDA | O1 | `attendance/corrections`; destino exige 0061 |
-| 07a | Origem por item e campo | PARCIAL | 3.7 | só `cost_sources` |
+| 07a | Origem por item e campo | ATENDIDA | pós-O2 | `sales/origins` (0064); sem a migração aparece "não registrada" |
 | 07b | Impostos só como texto | PARCIAL | — | `proposal-view` segue com texto da operação |
 | 08a | Local de entrega | ATENDIDA | 3.7 | `kits` |
 | 08b | Compatibilidade | ATENDIDA | 3.7 | `kits/rules` |
 | 08c | Seleção com IA | ATENDIDA | O2 | `kits/ai-ranking` (só ordena) |
 | 08d | Adequação e qualidade | ATENDIDA | 3.7 | `kits/configure`; sem nota não inventa |
-| 08e | Comparação visual e kits na página | PARCIAL | 3.7 | kit aparece na página de campanha; comparação não |
+| 08e | Comparação visual e kits na página | ATENDIDA | pós-O2 | `s/[slug]/kit-comparison`; não vista em navegador |
 | 09a | IA só recebe memória pelas Skills | PARCIAL | — | decisão registrada, sem mudança |
 | 09b | Retenção e marketing não usam memória | ATENDIDA | O2 | telas `/carteira` e campanhas |
 | 10a | Rascunho no Gmail e escrita na Agenda | PARCIAL | O2 | `connectors/write` (0062); sem anexos nem escolha de thread |
-| 10b | Importação de preço sem validar piso | PARCIAL | — | só confirmação obrigatória em `catalogo/actions.ts` |
+| 10b | Importação de preço sem validar piso | ATENDIDA | pós-O2 | `kits/import-floor`; a edição manual de um produto continua sem conferir |
 | 10c | Fatos ligados a documentos | PARCIAL | — | fato aceita fonte "documento" com link; sem vínculo automático a trecho |
 | 11a | Transcrição depende de provedor | BLOQUEADO EXTERNO | — | sem provedor homologado |
 | 11b | Trocar empresa/oportunidade na revisão | ATENDIDA | O1 | `relinkMeeting` |
@@ -55,10 +55,12 @@ Estados: **ATENDIDA** (no código, só N1) · **PARCIAL** · **AUSENTE** · **BL
 
 O total de linhas coincidir com 46 é acaso: não são as 46 parciais item a item.
 
-**Contagem das lacunas nomeadas:** 46 linhas: 33 ATENDIDA, 12 PARCIAL, 1 BLOQUEADO EXTERNO.
+**Contagem das lacunas nomeadas:** 46 linhas: 37 ATENDIDA, 8 PARCIAL, 1 BLOQUEADO EXTERNO.
+
+O que entrou depois de O2 foi conferido só com os testes afetados, antes das três correções da revisão. A suíte completa e o verificador de telas não foram rodados (dono dispensou).
 
 ## Lacunas novas ou restantes (spec 3.8, fora da lista acima)
-Gestão de campanha externa vinculada; avaliação apagada no Google; margem por produto no briefing/kit; comparação de kits na página pública; medição de imagem; itens de Q22 em [REGULARIZACAO](REGULARIZACAO_2.2.md); estados de conexão da seção 10 só em parte: as telas mostram configurado/não configurado, conectada/com erro e, na equipe, revogado; não há TESTE OK, HOMOLOGADO, DEGRADADO, BLOQUEADO, REVOGADO por conexão, LIVE AUTORIZADO nem a última verificação nesse formato.
+Gestão de campanha externa vinculada; avaliação apagada no Google; medição de imagem; itens de Q22 em [REGULARIZACAO](REGULARIZACAO_2.2.md); estados de conexão da seção 10 só em parte: as telas mostram configurado/não configurado, conectada/com erro e, na equipe, revogado; não há TESTE OK, HOMOLOGADO, DEGRADADO, BLOQUEADO, REVOGADO por conexão, LIVE AUTORIZADO nem a última verificação nesse formato.
 
 ## Fora do código
 N2–N5 sem evidência; ciclos A/B/C e roteiros não executados; 0026–0059 entraram em produção sem staging.

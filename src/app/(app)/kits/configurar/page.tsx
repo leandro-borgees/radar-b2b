@@ -77,7 +77,7 @@ export default async function Configure({ searchParams }: { searchParams: Promis
         })}
       </ul>
       <p className="mt-2 text-sm"><strong>{brl(e.perKitCents)}</strong> por kit · total <strong>{brl(e.option.totalCents)}</strong></p>
-      <p className="text-sm">Custo interno {brl(e.option.costCents)} · margem {pct(e.option.marginBps)} (mínimo {pct(e.option.minMarginBps)})</p>
+      <p className="text-sm">Custo interno {brl(e.option.costCents)} · margem {pct(e.option.marginBps)} (mínimo {pct(e.option.requiredBps)})</p>
       <p className="text-sm">Previsão pelo prazo cadastrado: {date(e.option.deliveryEstimate)} ({e.option.leadDays} dias)</p>
       {!!e.unknowns.length && <p className="my-1 text-sm"><Badge tone="warn">Não prometer ao cliente</Badge> {e.unknowns.join("; ")}</p>}
       <p className="text-sm text-stone-600">Classificação: {e.criteria.join(" · ")}</p>

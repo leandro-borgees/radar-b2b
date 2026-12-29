@@ -32,6 +32,8 @@ export const contentSchema = z.object({
   product_ids: z.array(z.uuid()).max(24, "No máximo 24 produtos.").default([]),
   /** Kit apresentado na página. Faz parte da versão: trocar exige nova aprovação. */
   kit_id: z.union([z.literal(""), z.uuid()]).default(""),
+  /** Outros kits para comparar lado a lado na página. */
+  compare_kit_ids: z.array(z.uuid()).max(2, "Compare com no máximo 2 kits.").default([]),
   form: formSchema,
   /** Só os ids: o texto é lido na hora, então revogar o consentimento tira do ar. */
   testimonial_ids: z.array(z.uuid()).max(6, "No máximo 6 depoimentos.").default([]),
@@ -58,13 +60,14 @@ function must<T extends Result>(r: T) {
 }
 
 const EMPTY = { title: "", body: "", category_id: "", cta: "", seo_title: "", seo_description: "", audience: "", keyword: "", kit_id: "",
-  region: "", offer: "", event_date: "", photos: [], blocks: [], objective: "", product_ids: [], testimonial_ids: [] } as const;
+  region: "", offer: "", event_date: "", photos: [], blocks: [], objective: "", product_ids: [], testimonial_ids: [], compare_kit_ids: [] } as const;
 /** Versões antigas não têm os campos novos; o JSON pode ter sido gravado direto pela API. */
 export function normalize(c: Partial<Content> | null | undefined): Content {
   const merged = { ...EMPTY, ...c } as unknown as Content;
   const form = formSchema.safeParse(merged.form);
   return { ...merged, photos: Array.isArray(merged.photos) ? merged.photos : [], blocks: Array.isArray(merged.blocks) ? merged.blocks : [],
     kit_id: z.uuid().safeParse(merged.kit_id).success ? merged.kit_id : "",
+    compare_kit_ids: Array.isArray(merged.compare_kit_ids) ? merged.compare_kit_ids.filter((id) => z.uuid().safeParse(id).success).slice(0, 2) : [],
     product_ids: Array.isArray(merged.product_ids) ? merged.product_ids.filter((id) => z.uuid().safeParse(id).success) : [],
     testimonial_ids: Array.isArray(merged.testimonial_ids) ? merged.testimonial_ids.filter((id) => z.uuid().safeParse(id).success) : [],
     form: form.success ? form.data : formSchema.parse({}) };

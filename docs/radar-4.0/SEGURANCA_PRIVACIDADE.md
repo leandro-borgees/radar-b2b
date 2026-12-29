@@ -24,4 +24,4 @@ Complementa [SEGURANCA 2.2](../radar-2.2/SEGURANCA.md). Verificação por códig
 As funções novas das migrations 0060–0063 não passaram por advisors (não aplicadas).
 
 ## Riscos residuais
-Sem staging; sem agregação de logs; `degraded` não falha o monitor; token de webchat sem rotação; anonimização sem prévia e sem alcançar backups/provedores (rascunhos e eventos já criados no Google permanecem lá); escopo `business.manage` é amplo; decisões pendentes em [ATIVACAO](ATIVACAO.md).
+Sem staging; sem agregação de logs; anonimização sem alcançar backups/provedores (rascunhos e eventos já criados no Google permanecem lá); escopo `business.manage` é amplo; decisões pendentes em [ATIVACAO](ATIVACAO.md).

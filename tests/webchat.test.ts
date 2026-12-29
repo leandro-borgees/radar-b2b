@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import { autoReply } from "@/modules/attendance/reply";
 import { openFromConversation } from "@/modules/attendance/service";
-import { handleWebchat, parseWebchat, webchatSchema, webPhone, type WebchatInput, type WebchatResult } from "@/modules/attendance/webchat";
+import { handleWebchat, parseWebchat, rotateWebchatTokens, webchatSchema, webPhone, type WebchatInput, type WebchatResult } from "@/modules/attendance/webchat";
 import { checkEligibility } from "@/modules/whatsapp/context";
 import { dispatch, queueMessage } from "@/modules/whatsapp/send";
 import { freshDb, seedWorkspace } from "./db-harness";
@@ -124,5 +124,17 @@ describe("webchat", { timeout: 60_000 }, () => {
     expect(await dispatch(t.db, t.ws, queued.id)).toMatchObject({ status: "blocked" });
     expect(await openFromConversation(t.db, t.ws, conv.id)).toBeTruthy();
     expect(await t.count("opportunities")).toBe(1);
+  });
+});
+
+describe("rotação de token do webchat", { timeout: 60_000 }, () => {
+  it("o token antigo deixa de valer, o histórico fica e só a operação é afetada", async () => {
+    const t = await setup();
+    const first = ok(await t.send("Quero 40 canecas."));
+    expect(await rotateWebchatTokens(t.db, "00000000-0000-0000-0000-000000000000")).toBe(0);
+    expect(await rotateWebchatTokens(t.db, t.ws)).toBe(1);
+    expect(await t.send("Oi", { token: first.token })).toMatchObject({ status: 401 });
+    expect(await t.count("conversations", `phone='${webPhone(first.token)}'`)).toBe(0);
+    expect(await t.count("messages")).toBe(2);
   });
 });

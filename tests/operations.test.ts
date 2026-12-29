@@ -27,7 +27,11 @@ describe("saúde", { timeout: 60_000 }, () => {
     // O sentinela nunca é reivindicado.
     expect((await t.pg.query("select * from claim_jobs(5)")).rows).toHaveLength(0);
     await t.pg.query("insert into jobs (workspace_id,kind,status,run_at) values ($1,'x','failed',now()),($1,'x','pending',now() - interval '1 hour')", [t.ws]);
-    expect(await readHealth(t.db, new Date())).toMatchObject({ status: "degraded", failed24h: 1, backlog: 1 });
+    expect(await readHealth(t.db, new Date())).toMatchObject({ status: "degraded", alert: true, failed24h: 1, backlog: 1 });
+    // Uma falha isolada continua "degradado", mas não derruba o monitor externo.
+    await t.pg.query("update jobs set status='done' where kind='x' and status='pending'");
+    expect(await readHealth(t.db, new Date())).toMatchObject({ status: "degraded", alert: false });
+    await t.pg.query("update jobs set status='pending' where kind='x' and status='done' and dedupe_key is null");
     expect(await raiseAlerts(t.db)).toBe(2);
     expect(await raiseAlerts(t.db)).toBe(0);
     await t.pg.query("update tasks set done_at=now()");

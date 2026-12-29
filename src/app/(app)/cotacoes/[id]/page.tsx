@@ -18,6 +18,7 @@ import { approvalReasons, stockWarnings } from "@/modules/sales/briefing";
 import { COST_FIELDS, fingerprint, maxDiscountCents, priceQuote, publicItems, type Costs } from "@/modules/sales/pricing";
 import { breaches, policiesFor, policyFloor } from "@/modules/sales/margin-policy";
 import { marginFloor } from "@/modules/sales/quoting";
+import { OriginCard } from "../origin-card";
 import { addEntry, approveMargin, createOrder, createProposalLink, newVersion, publishVersion, revokeLink, saveDraft, suggestMarginException, suggestProposalText } from "../actions";
 import { ExceptionForm } from "../exception-form";
 import { LinkButton } from "../link-button";
@@ -174,6 +175,8 @@ export default async function Quote({ params, searchParams }: { params: Promise<
           )}
           {!draft && sales && current.status !== "draft" && <form action={newVersion} className="mt-3">{hidden}<button className={ghostCls}>Alterar (criar nova versão)</button></form>}
         </Card>
+
+        {costs && <OriginCard items={items} costs={costs} />}
 
         {proposalSkill && (
           <Card title="Texto sugerido e revisão">

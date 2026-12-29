@@ -17,6 +17,7 @@ import { parseOrigin } from "@/modules/site/origin";
 import { emergencyReason } from "@/modules/maintenance/emergency";
 import { preflight } from "@/modules/quality/preflight";
 import { messageReview } from "@/modules/quality/semantic";
+import { fetchAll } from "@/modules/reports/fetch";
 import { must } from "@/modules/whatsapp/context";
 import { parsePolicy } from "./policy";
 import { activeSkill, holdReason, traced } from "@/modules/skills/active";
@@ -66,6 +67,19 @@ const fail = (error: string, status: number) => ({ error, status });
 
 async function hit(db: SupabaseClient, bucket: string, max: number, seconds: number) {
   return !!must(await db.rpc("hit_rate_limit", { p_bucket: bucket, p_max: max, p_window_seconds: seconds }));
+}
+
+/**
+ * Troca o token de todas as sessões abertas: o que o visitante guarda deixa de valer e ele começa outra
+ * conversa. O histórico fica. O token novo não é entregue a ninguém. Devolve quantas sessões caíram.
+ */
+export async function rotateWebchatTokens(db: SupabaseClient, ws: string, now = new Date()) {
+  const rows = await fetchAll<{ id: string; status: string; referral: Meta | null }>((a, b) => db.from("conversations")
+    .select("id,status,referral").eq("workspace_id", ws).like("phone", "web:%").order("id").range(a, b) as never);
+  // Conversa encerrada pode ser reaberta: o token dela também cai. A contagem devolvida é só das abertas.
+  const live = rows.filter((r) => Date.parse(r.referral?.expires_at ?? "") > now.getTime());
+  for (const r of live) must(await db.from("conversations").update({ phone: webPhone(newToken()) }).eq("workspace_id", ws).eq("id", r.id));
+  return live.filter((r) => r.status !== "closed").length;
 }
 
 export async function handleWebchat(db: SupabaseClient, input: WebchatInput, deps: Deps = {}): Promise<WebchatResult> {

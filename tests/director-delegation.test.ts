@@ -5,6 +5,8 @@ import { beforeAll, describe, expect, it } from "vitest";
 import { canApprove, decideItem } from "@/modules/director/decisions";
 import { autoDelegate } from "@/modules/director/delegation";
 import { CATALOG } from "@/modules/skills/catalog";
+import { PROCESS_CATALOG } from "@/modules/processes/catalog";
+import { createProcess, publishVersion, setState } from "@/modules/processes/service";
 import { installCatalog } from "@/modules/skills/service";
 import { freshDb, seedWorkspace } from "./db-harness";
 import { pgClient } from "./pg-client";
@@ -53,5 +55,48 @@ describe("delegação do diretor", () => {
     const [row] = await q<{ status: string; created_by: string | null }>(
       "select d.status,t.created_by from director_items d join agent_tasks t on t.id=d.skill_task_id where d.id=$1", [id]);
     expect(row).toEqual({ status: "approved", created_by: null });
+  });
+});
+
+describe("o diretor inicia processos só no modo configurado", () => {
+  const runs = () => q<{ slot: string; created_by: string | null }>("select slot,created_by from process_runs where workspace_id=$1", [ws]);
+  const meeting = () => item(`meeting:${crypto.randomUUID()}`);
+  let n = 0;
+  /** Publica o processo "reuniao" (só tarefas de pessoa) com a autonomia pedida. */
+  async function process(autonomy: "suggest" | "approval" | "auto_limited") {
+    await q("delete from process_runs where workspace_id=$1", [ws]);
+    await q("update processes set slug=slug||$2, state='off' where workspace_id=$1 and slug='reuniao'", [ws, `-${++n}`]);
+    const spec = PROCESS_CATALOG.find((c) => c.slug === "reuniao")!.spec;
+    const p = await createProcess(db, ws, "reuniao", { ...spec, autonomy, delegation: { ...spec.delegation, computer: true, commitment: false } }, user);
+    await publishVersion(db, ws, p.versionId, user);
+    await setState(db, ws, p.processId, "active");
+  }
+
+  it("sugestão nunca executa, nem depois de aprovar o item", async () => {
+    await process("suggest");
+    const id = await meeting();
+    expect(await autoDelegate(db, ws, day)).toBe(0);
+    expect(await decideItem(db, ws, id, "approve", user, "")).toBe(true);
+    expect(await runs()).toHaveLength(0);
+  });
+
+  it("com aprovação: só depois de aprovar, e uma execução por vez", async () => {
+    await process("approval");
+    const first = await meeting(), second = await meeting();
+    expect(await autoDelegate(db, ws, day)).toBe(0);
+    await decideItem(db, ws, first, "approve", user, "");
+    await decideItem(db, ws, second, "approve", user, "");
+    expect(await runs()).toHaveLength(1);
+  });
+
+  it("automático limitado inicia uma vez só; emergência total impede", async () => {
+    await process("auto_limited");
+    await meeting();
+    await q("insert into emergency_stops (workspace_id,channels) values ($1,'{all}') on conflict (workspace_id) do update set channels='{all}'", [ws]);
+    expect(await autoDelegate(db, ws, day)).toBe(0);
+    await q("update emergency_stops set channels='{}' where workspace_id=$1", [ws]);
+    expect(await autoDelegate(db, ws, day)).toBe(1);
+    expect(await autoDelegate(db, ws, day)).toBe(0);
+    expect(await runs()).toEqual([{ slot: `diretor:auto:${day}`, created_by: null }]);
   });
 });

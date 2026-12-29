@@ -86,6 +86,14 @@ export default async function EditPage({ params, searchParams }: {
                     <option value="">Sem kit</option>{kits?.map((k) => <option key={k.id} value={k.id}>{k.name}</option>)}
                   </select>
                 </Field>
+                <fieldset className="text-sm">
+                  <legend className="font-medium">Comparar lado a lado com (até 2 kits)</legend>
+                  <input type="hidden" name="compare_shown" value="1" />
+                  <div className="mt-1 max-h-48 overflow-y-auto rounded-md border border-stone-200 p-2">
+                    {kits?.map((k) => <label key={k.id} className="block"><input type="checkbox" name="compare_kit_ids" value={k.id} defaultChecked={draft.compare_kit_ids.includes(k.id)} /> {k.name}</label>)}
+                    {!kits?.length && <p>Nenhum kit ativo.</p>}
+                  </div>
+                </fieldset>
                 {testimonials && (
                   <fieldset className="text-sm">
                     <legend className="font-medium">Depoimentos autorizados (até 6)</legend>

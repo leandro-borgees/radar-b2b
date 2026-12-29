@@ -107,8 +107,9 @@ export async function submitQuote(db: SupabaseClient, fields: Record<string, str
     if (arm?.experimentId) origin.landing_variant = arm.variant;
   }
   // Só vale o kit que o visitante marcou e que ainda é o da versão publicada: trocado no meio do caminho, não se registra.
-  const kit = arm?.content.kit_id && fields.kit_interest === arm.content.kit_id
-    ? await publicKit(db, ws.id, arm.content.kit_id).catch((e) => (console.error("kit da página", e instanceof Error ? e.message : e), null))
+  const offered = arm ? [arm.content.kit_id, ...(arm.content.compare_kit_ids ?? [])] : [];
+  const kit = fields.kit_interest && offered.includes(fields.kit_interest)
+    ? await publicKit(db, ws.id, fields.kit_interest).catch((e) => (console.error("kit da página", e instanceof Error ? e.message : e), null))
     : null;
   if (kit) origin.landing_kit = kit.id;
   const description = [input.description, kit ? kitLine(kit) : "", ...extra, ...pageValues, input.page ? `Página: ${input.page}` : ""].filter(Boolean).join("\n") || null;
