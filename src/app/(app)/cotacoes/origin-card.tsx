@@ -13,13 +13,13 @@ export function OriginCard({ items, costs }: { items: Item[]; costs: Record<stri
   const suppliers = (costs.cost_sources ?? []) as CostSource[];
   return (
     <Card title="Origem dos valores (interno, o cliente não vê)">
-      {!("value_origins" in costs) && <p className="mb-2 text-sm text-stone-600">A origem por campo passa a ser registrada com a migração 0064.</p>}
+      {!("value_origins" in costs) && <p className="mb-2 text-sm text-muted">A origem por campo passa a ser registrada com a migração 0064.</p>}
       <Table head={["Item", "Quantidade", "Preço unitário", "Variante", "Gravação", "Custo unitário"]}>
         {items.map((i, n) => {
           const o = originOf(i, origins);
           const supplier = suppliers.find((s) => s.product_id === i.product_id);
           const cost = o.cost ?? (supplier ? { ...supplier, from: "fornecedor" as const } : null);
-          const cell = (value: string, source: string) => <td className="p-2">{value}<span className="block text-xs text-stone-600">origem: {source}</span></td>;
+          const cell = (value: string, source: string) => <td className="p-2">{value}<span className="block text-xs text-muted">origem: {source}</span></td>;
           return (
             <tr key={n} className="align-top">
               {cell(i.description, sourceLabel(o.from("description")))}

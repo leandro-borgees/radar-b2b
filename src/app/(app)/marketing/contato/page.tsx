@@ -36,7 +36,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ d
           </tr>
         ))}
       </Table>
-      <p className="mt-3 text-sm text-stone-600">
+      <p className="mt-3 text-sm text-muted">
         Cotadas e ganhas contam oportunidades que receberam contato real no canal antes da cotação ou da venda; a mesma venda pode aparecer em
         mais de um canal. Simulações ficam fora dessas contas. O custo é o valor mensal informado em Configurar canais, sem rateio por
         mensagem; tarifas do provedor não são importadas.

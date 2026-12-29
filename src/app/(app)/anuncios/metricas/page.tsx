@@ -107,12 +107,12 @@ export default async function Page({ searchParams }: {
                 <Field label="Até"><input type="date" name="until" defaultValue={until} className={inputCls} /></Field>
                 <button className={buttonCls}>Importar</button>
               </form>
-            ) : <p className="text-sm text-stone-600">Nenhuma conta conectada.</p>}
+            ) : <p className="text-sm text-muted">Nenhuma conta conectada.</p>}
           </Card>
         )}
         {editor && (
           <Card title="Importar CSV">
-            <p className="mb-2 text-sm text-stone-600">Colunas: data, campanha_id, custo, impressoes, cliques e, se houver, criativo.</p>
+            <p className="mb-2 text-sm text-muted">Colunas: data, campanha_id, custo, impressoes, cliques e, se houver, criativo.</p>
             <form action={importCsv} className="grid gap-3 md:grid-cols-3 md:items-end">
               <Field label="Canal">
                 <select name="channel" className={inputCls}>
@@ -127,7 +127,7 @@ export default async function Page({ searchParams }: {
           </Card>
         )}
         <Card title="Termos de pesquisa (Google)">
-          <p className="mb-2 text-sm text-stone-600">Só o agregado que o Google disponibiliza (até 100 termos); termos omitidos pela plataforma não aparecem.</p>
+          <p className="mb-2 text-sm text-muted">Só o agregado que o Google disponibiliza (até 100 termos); termos omitidos pela plataforma não aparecem.</p>
           {google.length ? (
             <form className="flex flex-wrap gap-2">
               <input type="hidden" name="de" value={since} /><input type="hidden" name="ate" value={until} />

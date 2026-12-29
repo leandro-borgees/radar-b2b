@@ -26,7 +26,7 @@ export default async function Request({ params }: { params: Promise<{ id: string
     <>
       <PageHeader title={`Pedido ${r.protocol}`} hint={`Referência ${r.public_ref}`} />
       <Card>
-        <dl className="grid gap-2 text-sm sm:grid-cols-2">{facts.map(([k, v]) => <div key={k}><dt className="text-stone-600">{k}</dt><dd className="break-words">{v || "—"}</dd></div>)}</dl>
+        <dl className="grid gap-2 text-sm sm:grid-cols-2">{facts.map(([k, v]) => <div key={k}><dt className="text-muted">{k}</dt><dd className="break-words">{v || "—"}</dd></div>)}</dl>
         {r.description && <p className="mt-4 whitespace-pre-line text-sm">{r.description}</p>}
         {files.map((f) => f.url && <a key={f.id} className="mt-3 block underline" href={f.url}>{f.file_name}</a>)}
       </Card>

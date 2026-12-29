@@ -45,11 +45,11 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ d
         </Field>
         <button className={buttonCls}>Ver</button>
       </form>
-      <p className="mb-3 text-sm text-stone-600">
+      <p className="mb-3 text-sm text-muted">
         Contas: {connections.data?.length ? connections.data.map((c) =>
           `${c.display_name} (${c.status === "connected" ? "conectada" : c.status === "demo" ? "demonstração" : "não conectada"}${c.last_checked_at ? `, conferida em ${date(c.last_checked_at, workspace.timezone)}` : ""})`).join("; ") : "nenhuma conta de anúncios configurada."}
       </p>
-      <p className="mb-3 text-sm text-stone-600">
+      <p className="mb-3 text-sm text-muted">
         Atribuição: contam os leads que entraram no período, pela {model === "first" ? "primeira" : "última"} interação. O pedido conta para a campanha
         {windowDays ? ` se fechado em até ${windowDays} dias da entrada do lead` : " quando fechar, sem limite de dias"}.
         {data.outsideWindow > 0 && ` ${data.outsideWindow} pedido(s) do período ficaram fora da janela.`}
@@ -61,7 +61,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ d
           {data.paidWithoutCampaign} lead(s) de anúncio sem campanha reconhecida: o custo por lead abaixo fica maior que o real. Confira os UTMs.
         </p>
       )}
-      {data.can.pipeline && <p className="mb-3 text-sm text-stone-600">{data.unknownOrigin} lead(s) de origem desconhecida no período (fora das campanhas).</p>}
+      {data.can.pipeline && <p className="mb-3 text-sm text-muted">{data.unknownOrigin} lead(s) de origem desconhecida no período (fora das campanhas).</p>}
       {data.rows.length ? (
         <div className="space-y-4">
           {data.rows.map((r) => {
@@ -93,7 +93,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ d
           })}
         </div>
       ) : <Empty>Sem campanhas com métricas ou leads no período. Importe métricas em Desempenho e conversões.</Empty>}
-      <p className="mt-4 text-sm text-stone-600">
+      <p className="mt-4 text-sm text-muted">
         Mínimos por etapa: {FUNNEL.impressions} impressões, {FUNNEL.clicks} cliques, {FUNNEL.leads} leads, {FUNNEL.qualified} qualificados, {FUNNEL.quoted} orçamentos maduros ({FUNNEL.maturityDays} dias).
         Mudanças de verba ou campanha são feitas no gerenciador da plataforma.
       </p>

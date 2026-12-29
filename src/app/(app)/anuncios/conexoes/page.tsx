@@ -54,7 +54,7 @@ export default async function Page({ searchParams }: {
               {c.config.currency && <Badge>{c.config.currency} · {c.config.timezone}</Badge>}
               <span>Verificada: {date(c.last_checked_at, workspace.timezone)}</span>
             </p>
-            {!!c.permissions.length && <p className="mt-1 break-all text-xs text-stone-600">Permissões: {c.permissions.join(", ")}</p>}
+            {!!c.permissions.length && <p className="mt-1 break-all text-xs text-muted">Permissões: {c.permissions.join(", ")}</p>}
             {c.last_error && <p className="mt-1 text-sm text-red-900">{c.last_error}</p>}
             {owner && (
               <>
