@@ -6,11 +6,8 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { brl, date, today } from "@/lib/format";
 import { chunks } from "@/modules/reports/fetch";
 import { suppressionValues } from "@/modules/contacts/suppression";
-import { createOpportunity, isProtected } from "@/modules/crm/service";
 import { isOrder } from "@/modules/reports/metrics";
 import { loadOpportunities, loadSales, missingTable } from "@/modules/reports/sales";
-import { matchImported } from "@/modules/retention/rules";
-import { taskKey } from "@/modules/retention/followup";
 
 export const KINDS = { fact: "Fato verificado", preference: "Preferência declarada", inference: "Inferência", objection: "Objeção" } as const;
 export const SOURCES = { manual: "Registro da equipe", conversation: "Conversa", order: "Pedido", quote: "Orçamento ou proposta",
@@ -236,16 +233,9 @@ export async function loadMemory(db: SupabaseClient, ws: string, companyId: stri
   // Realizado: vendas válidas (regra dos relatórios) mais compras importadas que não sejam a mesma venda.
   const sales = await loadSales(db, ws, valid.opps.filter((o) => o.won_at).map((o) => o.id));
   const orders = valid.opps.filter((o) => isOrder(o, sales) && sales.has(o.id));
-  const orderIds = new Set(orders.map((o) => o.id));
-  const radar = quotes.filter((q) => orderIds.has(q.opportunity_id)).flatMap((q) => {
-    const v = versions.filter((x) => x.quote_id === q.id && x.status === "approved").sort((a, b) => b.version - a.version)[0];
-    return v ? [{ companyId, orderedOn: day(v.created_at), deliveredOn: today, items: v.items.map((x) => x.description ?? ""),
-      quantity: v.items.reduce((s, x) => s + Number(x.quantity ?? 0), 0), amountCents: Number(v.total_cents) }] : [];
-  });
   const imported = past.map((p) => ({ companyId, on: day(p.ordered_on), item: p.item, quantity: p.quantity,
     amountCents: p.amount_cents === null ? null : Number(p.amount_cents), marginCents: null, eventName: null, artReference: null }));
-  const repeated = new Set(matchImported(imported, radar).same.map((m) => m.past));
-  const realizedCents = imported.reduce((s, p, i) => s + (repeated.has(i) ? 0 : p.amountCents ?? 0), 0)
+  const realizedCents = imported.reduce((s, p) => s + (p.amountCents ?? 0), 0)
     + orders.reduce((s, o) => s + sales.get(o.id)!.netCents, 0);
   // Estimado: última versão publicada ainda sem aceite, fora de perdidas, testes e duplicadas.
   const open = new Set(valid.opps.filter((o) => !o.loss_reason).map((o) => o.id));
@@ -270,30 +260,4 @@ export async function loadMemory(db: SupabaseClient, ws: string, companyId: stri
     realizedCents, estimatedCents, contacts,
     repurchase: actions.filter((a) => a.status === "open" && (a.kind === "repurchase" || a.kind === "occasion")),
   };
-}
-
-/** Alerta de recompra/ocasião -> oportunidade em triagem e tarefa. Não presume contratação nem envia nada. */
-export async function suggestOpportunity(db: SupabaseClient, ws: string, companyId: string, actionId: string):
-  Promise<{ opportunityId: string; created: boolean } | { error: string }> {
-  const a = ok<{ kind: string; title: string; basis: string; due_on: string; status: string; dedupe_key: string } | null>(
-    await db.from("retention_actions").select("kind,title,basis,due_on,status,dedupe_key")
-      .eq("workspace_id", ws).eq("company_id", companyId).eq("id", actionId).maybeSingle());
-  if (!a || a.status !== "open" || !["repurchase", "occasion"].includes(a.kind)) return { error: "Alerta indisponível." };
-  if (await isProtected(db, ws, companyId)) return { error: "Conta protegida: nova prospecção bloqueada." };
-  const opp = await createOpportunity(db, ws, {
-    title: a.title.slice(0, 200), signal: "observed_participation", companyId, origin: { channel: "manual" },
-    signalReason: `Sugestão por histórico (não é interesse confirmado): ${a.basis}`.slice(0, 500), dedupeKey: `retention:${a.dedupe_key}`,
-  });
-  if (opp.blocked) return { error: "Conta protegida: nova prospecção bloqueada." };
-  if (opp.created) ok(await db.from("opportunities").update({ needs_triage: true }).eq("workspace_id", ws).eq("id", opp.id));
-  // Mesma chave da rotina de retenção: nunca há duas tarefas para o mesmo alerta.
-  const task = await db.from("tasks").insert({
-    workspace_id: ws, opportunity_id: opp.id, title: a.title.slice(0, 200), kind: "retention", dedupe_key: taskKey(a.dedupe_key),
-    due_at: `${new Date(a.due_on).toISOString().slice(0, 10)}T12:00:00-03:00`,
-  });
-  if (task.error?.code === "23505") {
-    ok(await db.from("tasks").update({ opportunity_id: opp.id }).eq("workspace_id", ws)
-      .eq("dedupe_key", taskKey(a.dedupe_key)).is("opportunity_id", null));
-  } else if (task.error) throw new Error(task.error.message);
-  return { opportunityId: opp.id, created: opp.created };
 }

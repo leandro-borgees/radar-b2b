@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  addFact, correctFact, deleteFact, loadMemory, recall, sensitiveReason, setMemoryDisabled, suggestOpportunity, type FactInput,
+  addFact, correctFact, deleteFact, loadMemory, recall, sensitiveReason, setMemoryDisabled, type FactInput,
 } from "@/modules/companies/memory";
 import { anonymizeSubject, exportSubject } from "@/modules/privacy/service";
 import { asUser, freshDb, seedWorkspace } from "./db-harness";
@@ -30,18 +30,6 @@ describe("memória comercial da empresa", () => {
     expect(m!.estimatedCents).toBe(0);
     expect(m!.timeline.map((t) => t.label).join()).toContain("Garrafa");
     expect(m!.summary.join(" ")).toContain("Prefere azul");
-  });
-  it("venda do Radar também importada na planilha conta uma vez", async () => {
-    const s = await scene();
-    await s.pg.query("insert into funnel_stages (workspace_id,name,position,kind) values ($1,'Ganho',9,'won')", [s.ws]);
-    const opp = (await s.pg.query<{ id: string }>(
-      `insert into opportunities (workspace_id,company_id,title,stage_id,signal,signal_reason,won_at)
-       select $1,$2,'o',id,'observed_participation','t',now() from funnel_stages where workspace_id = $1 and kind = 'won' returning id`,
-      [s.ws, s.company])).rows[0].id;
-    const quote = (await s.pg.query<{ id: string }>("insert into quotes (workspace_id,opportunity_id,billed_by) values ($1,$2,'b') returning id", [s.ws, opp])).rows[0].id;
-    await s.pg.query(`insert into quote_versions (workspace_id,quote_id,version,status,items,total_cents,valid_until,created_at)
-      values ($1,$2,1,'approved','[{"description":"Garrafa","quantity":200}]',500000,'2099-01-01','2026-03-09')`, [s.ws, quote]);
-    expect((await loadMemory(s.db, s.ws, s.company, TODAY))!.realizedCents).toBe(500000);
   });
   it("informação vencida não contesta a nova", async () => {
     const s = await scene();
@@ -92,18 +80,6 @@ describe("memória comercial da empresa", () => {
     await setMemoryDisabled(s.db, s.ws, s.company, false);
     await setMemoryDisabled(s.db, s.ws, null, true);
     expect(await recall(s.db, s.ws, s.company, "proposal", TODAY)).toEqual([]);
-  });
-  it("recompra vira uma oportunidade sugerida e uma tarefa, uma só vez", async () => {
-    const s = await scene();
-    const action = (await s.pg.query<{ id: string }>(
-      `insert into retention_actions (workspace_id,company_id,kind,due_on,title,basis,dedupe_key)
-       values ($1,$2,'repurchase','2027-02-01','Recompra estimada: Garrafa','compra em 10/03/2026','repurchase:x:2026-03-10') returning id`,
-      [s.ws, s.company])).rows[0].id;
-    const a = await suggestOpportunity(s.db, s.ws, s.company, action);
-    const b = await suggestOpportunity(s.db, s.ws, s.company, action);
-    expect(b).toMatchObject({ opportunityId: (a as { opportunityId: string }).opportunityId, created: false });
-    const n = await s.pg.query("select (select count(*)::int from opportunities where needs_triage) o, (select count(*)::int from tasks) t, (select count(*)::int from outreach_messages) m");
-    expect(n.rows).toEqual([{ o: 1, t: 1, m: 0 }]);
   });
   it("anonimização apaga fatos do titular e exportação os inclui", async () => {
     const s = await scene();

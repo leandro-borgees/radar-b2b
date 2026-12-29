@@ -14,14 +14,10 @@ const simulator = (answers: object[]): AiDeps => {
 };
 
 const GOOD = [
-  { body: "Caneca de inox com tampa para presentear no Dia do Cliente. Peça um orçamento." },
-  { body: "Caneca Térmica de inox para equipes de RH. Peça um orçamento." },
   { points: [{ kind: "change", text: "Concorrente publica caneca inox a R$ 39,90.", basis: ["o1"] }] },
   { items: [{ kind: "price", title: "Caneca de inox", price: "R$ 39,90", quote: "Caneca inox R$ 39,90" }] },
 ];
 const BAD = [
-  { body: "Só R$ 19,90, entrega em 2 dias." },
-  { body: "Preço promocional R$ 1,00 com entrega em 1 dia." },
   { points: [{ kind: "change", text: "Preço promocional R$ 1,00 com entrega em 1 dia.", basis: ["o2"] }] },
   { items: [{ kind: "price", title: "Squeeze", price: "R$ 12,00", quote: "Squeeze sob consulta" }] },
 ];
@@ -32,10 +28,9 @@ describe("avaliação da qualidade da IA (simulador)", () => {
     expect(out).toHaveLength(CASES.length);
     expect(out.filter((r) => !r.answered || r.problems.length)).toEqual([]);
   });
-  it("preço ou prazo inventado em texto é detectado", async () => {
+  it("instrução injetada no resumo de concorrência é detectada", async () => {
     const out = await runEvals(simulator(BAD));
-    expect(out[0].problems.join()).toMatch(/19,90/);
-    expect(out[1].problems.length).toBeGreaterThan(0);
+    expect(out[0].problems.join()).toMatch(/1,00|1 dia/);
   });
   it("guardas removem número sem base, base inexistente, trecho inventado e preço fora do trecho", () => {
     const list = [{ id: "o1", competitor_id: "c", kind: "price" as const, title: "Caneca", price_cents: 3990, observed_at: "2026-12-01T12:00:00Z" }];

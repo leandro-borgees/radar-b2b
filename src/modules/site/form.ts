@@ -1,16 +1,10 @@
 import { z } from "zod";
 import { phoneE164 } from "@/lib/format";
+import { parseVariants, toSlug, type Variant } from "@/lib/catalog-url";
 
 export type CustomField = { key: string; label: string; type: "text" | "number" | "select"; required: boolean; options: string[] };
-export type Variant = { name: string };
-
-const slugify = (s: string) =>
-  s.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
-export const toSlug = (s: string) => slugify(s).slice(0, 80);
-
-/** Uma linha por variação. */
-export const parseVariants = (text: string): Variant[] =>
-  text.split("\n").map((l) => l.trim()).filter(Boolean).map((name) => ({ name }));
+export type { Variant };
+export { parseVariants, toSlug };
 
 /** Linha: "Rótulo | texto|numero|lista | obrigatorio | opção; opção". */
 export function parseCustomFields(text: string): CustomField[] {

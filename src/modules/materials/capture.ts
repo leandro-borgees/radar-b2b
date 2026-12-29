@@ -6,13 +6,13 @@
 import { randomBytes } from "node:crypto";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { z } from "zod";
+import { parseOrigin } from "@/lib/catalog-url";
 import { sha256 } from "@/lib/crypto";
 import { phoneE164, today } from "@/lib/format";
 import { contactBlock, type Suppression } from "@/modules/cadence/eligibility";
 import { rescore } from "@/modules/scoring/service";
 import { createOpportunity, upsertCompany, upsertContact } from "@/modules/crm/service";
 import { suppressionValues } from "@/modules/contacts/suppression";
-import { parseOrigin } from "@/modules/site/origin";
 import type { MaterialContent } from "./templates";
 
 export const LINK_DAYS = 7;

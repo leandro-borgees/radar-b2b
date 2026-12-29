@@ -1,9 +1,11 @@
 import { cache } from "react";
 import { headers } from "next/headers";
 import { notFound } from "next/navigation";
-import { supabaseUrl } from "@/lib/env";
+import { catalogUrl } from "@/lib/catalog-url";
 import { adminClient } from "@/lib/supabase/admin";
 import type { CustomField, Variant } from "./form";
+
+export { catalogUrl };
 
 /** Leituras do site público: cliente admin, sempre filtrando pelo workspace resolvido aqui. */
 export type Brand = { name?: string; color?: string; tagline?: string; intro?: string; logo_path?: string; whatsapp?: string; privacy_url?: string };
@@ -22,8 +24,6 @@ export type Product = {
   variants: Variant[]; engraving_types: string[]; custom_fields: CustomField[]; photos: string[]; min_quantity: number; category_id: string | null;
 };
 export const PRODUCT_COLUMNS = "id,slug,code,name,description,material,variants,engraving_types,custom_fields,photos,min_quantity,category_id";
-
-export const catalogUrl = (path: string) => `${supabaseUrl()}/storage/v1/object/public/catalog/${path}`;
 
 export const getSite = cache(async (slug: string) => {
   if (!/^[a-z0-9-]{2,40}$/.test(slug)) notFound();

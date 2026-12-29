@@ -4,7 +4,7 @@ import { today } from "@/lib/format";
 import { done, fail } from "@/lib/flash";
 import { COMMERCIAL } from "@/lib/roles";
 import {
-  addFact, CONFIDENCE, correctFact, deleteFact, KINDS, setMemoryDisabled, SOURCES, suggestOpportunity, type Kind,
+  addFact, CONFIDENCE, correctFact, deleteFact, KINDS, setMemoryDisabled, SOURCES, type Kind,
 } from "@/modules/companies/memory";
 import { uuid } from "@/modules/crm/schemas";
 import { text } from "@/modules/sales/db";
@@ -50,9 +50,3 @@ export async function toggleMemory(form: FormData) {
   done(back, "Configuração da memória atualizada.");
 }
 
-export async function repurchaseOpportunity(form: FormData) {
-  const { supabase, workspace, companyId, back } = await ctx(form);
-  const result = await suggestOpportunity(supabase, workspace.id, companyId, uuid.parse(text(form, "action_id")));
-  if ("error" in result) return fail(back, result.error);
-  done(back, result.created ? "Oportunidade sugerida (em triagem) e tarefa criadas. Nada foi enviado ao cliente." : "A oportunidade sugerida já existia.");
-}

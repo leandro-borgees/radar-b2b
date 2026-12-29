@@ -9,7 +9,6 @@ import { extractFields, qualify } from "@/modules/attendance/rules";
 import { executeTask, type Deps } from "@/modules/agents/runtime";
 import { HANDLERS } from "@/modules/agents/handlers";
 import type { AiDeps } from "@/modules/ai/client";
-import { requestProposalText } from "@/modules/sales/proposal-skill";
 import { activeSkill, holdReason, slaStatus, traced } from "@/modules/skills/active";
 import { CATALOG } from "@/modules/skills/catalog";
 import { testSpec } from "@/modules/skills/contract";
@@ -189,24 +188,6 @@ describe("consumo da Skill vigente", () => {
     };
     expect(await make("Brindes para o fim do ano.")).toMatchObject({ versionId });
     expect(await make("Tudo por R$ 1,00 hoje.")).toBeUndefined();
-  });
-
-  it("proposta: a Skill vigente roda no runtime uma vez por versão, sem valores", async () => {
-    await publish("cotacao-verificavel");
-    await publish("proposta-e-revisao");
-    const one = async (sql: string, p: unknown[]) => (await rows<{ id: string }>(`${sql} returning id`, p))[0].id;
-    const stage = await one("insert into funnel_stages (workspace_id,name,position,kind) values ($1,'Novo',1,'open')", [ws]);
-    const opp = await one("insert into opportunities (workspace_id,title,signal,signal_reason,stage_id) values ($1,'x','confirmed_interest','teste',$2)", [ws, stage]);
-    const quote = await one("insert into quotes (workspace_id,opportunity_id,billed_by) values ($1,$2,'Loja')", [ws, opp]);
-    const version = await one(`insert into quote_versions (workspace_id,quote_id,version,items,total_cents,valid_until)
-      values ($1,$2,1,$3,120000,'2027-02-01')`, [ws, quote, JSON.stringify([{ description: "Ecobag", quantity: 200, unit_price_cents: 600 }])]);
-    const first = await requestProposalText(db, ws, version, user);
-    expect((await requestProposalText(db, ws, version, user)).id).toBe(first.id);
-    await pg.query("update quote_versions set valid_until='2027-03-01' where id=$1", [version]);
-    expect((await requestProposalText(db, ws, version, user)).id).not.toBe(first.id);
-    const input = (await rows<{ input: { input: { escopo: string; condicoes: string } } }>("select input from agent_tasks where id=$1", [first.id]))[0].input.input;
-    expect(input.escopo).toBe("200 x Ecobag");
-    expect(JSON.stringify(input)).not.toMatch(/R\$|600/);
   });
 
   it("SLA calculado na leitura", () => {
