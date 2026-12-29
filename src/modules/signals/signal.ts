@@ -86,6 +86,8 @@ export const reason = (s: { kind: Kind; description: string; occurs_on: string |
 /** Tipos em que a data é a ocasião de uso do brinde. Em lead, compra pública e outros ela pode ser outra coisa. */
 const OCCASIONS: Kind[] = ["exhibiting", "anniversary", "inauguration", "launch", "campaign",
   "fair", "sponsor", "organizer", "convention", "endomarketing", "enrollment", "university", "seasonal"];
+/** Tipos em que a empresa participa de um evento de terceiros (ligam a events/participations); as demais ocasiões são da própria empresa. */
+export const EVENT_KINDS: Kind[] = ["exhibiting", "fair", "sponsor", "organizer", "convention", "university"];
 /** Data da ocasião que gera prazo de abordagem; passada ou de outro tipo não gera. */
 export const occasionDate = (kind: Kind, occursOn: string | null, today: string) =>
   occursOn && occursOn >= today && OCCASIONS.includes(kind) ? occursOn : null;
