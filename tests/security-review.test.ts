@@ -1,7 +1,6 @@
 /** Achados da revisão de segurança do Radar 3.0. */
 import { describe, expect, it } from "vitest";
 import { anonymizeSubject, exportSubject } from "@/modules/privacy/service";
-import { cancelPlan, createLandingDraft, createPlan } from "@/modules/seasonal/service";
 import { freshDb, seedWorkspace } from "./db-harness";
 import { pgClient } from "./pg-client";
 
@@ -13,24 +12,6 @@ async function setup(slug: string) {
   const rows = async <T = Record<string, unknown>>(sql: string, p: unknown[] = []) => (await pg.query<T>(sql, p)).rows;
   return { pg, db, ws, user, one, rows };
 }
-
-describe("campanha sazonal", { timeout: 60_000 }, () => {
-  it("não adota nem derruba uma página que já existia com o mesmo endereço", async () => {
-    const t = await setup("sec-saz");
-    await t.pg.query("insert into landing_pages (workspace_id,slug,title,published) values ($1,'dia-dos-pais-2027','Página feita à mão',true)", [t.ws]);
-    const event = await t.one(`insert into calendar_events (workspace_id,name,year,month,starts_on,source_name)
-      values ($1,'Dia dos Pais',2027,8,'2027-08-08','teste') returning id`, [t.ws]);
-    const plan = await createPlan(t.db, t.ws, event!, { userId: t.user, timezone: "America/Sao_Paulo", now: new Date("2027-06-01T12:00:00Z") });
-
-    const slug = await createLandingDraft(t.db, t.ws, plan.id);
-    expect(slug).not.toBe("dia-dos-pais-2027");
-    expect(await createLandingDraft(t.db, t.ws, plan.id)).toBe(slug);
-    await cancelPlan(t.db, t.ws, plan.id, "teste");
-
-    const [manual] = await t.rows<{ published: boolean }>("select published from landing_pages where workspace_id=$1 and slug='dia-dos-pais-2027'", [t.ws]);
-    expect(manual.published).toBe(true);
-  });
-});
 
 describe("anonimização: cópias feitas pelo diretor", { timeout: 60_000 }, () => {
   it("limpa o item ligado à oportunidade e a execução da Skill, mesmo com homônimo e só o primeiro nome", async () => {

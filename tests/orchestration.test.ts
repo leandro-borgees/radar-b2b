@@ -189,13 +189,13 @@ describe("ciclo do diretor", () => {
   });
 
   it("frentes paralelas só com o agente habilitado; a falha de uma não derruba o ciclo", async () => {
-    const { ws, user } = await operation("frentes", { agents: ["attendance", "traffic", "creative", "partners", "tenders", "retention", "analyst"] });
+    const { ws, user } = await operation("frentes", { agents: ["traffic", "creative", "partners", "tenders", "retention", "analyst"] });
     await q("insert into opportunities (workspace_id, title, stage_id, signal_reason, inbound_at, first_origin) select $1,'Lead', id, 'pediu orçamento', now(), '{\"channel\":\"instagram\"}' from funnel_stages where workspace_id=$1", [ws]);
     const stub = (agent: string, kind: string): AgentHandler => ({ agent, kind, title: kind, run: async () => {
       if (agent === "tenders") throw new Error("PNCP fora do ar");
       return { summary: "ok" };
     } });
-    const all = [...core, ...cycle, stub("attendance", "attendance.qualify"), stub("traffic", "analyze"), stub("creative", "creative.draft"),
+    const all = [...core, ...cycle, stub("traffic", "analyze"), stub("creative", "creative.draft"),
       stub("partners", "partners.discover"), stub("tenders", "tenders.scan"), stub("retention", "retention.scan"), stub("analyst", "analyst.report")];
     const root = await start(ws, user);
     for (let pass = 0; pass < 10; pass++) {
@@ -204,7 +204,7 @@ describe("ciclo do diretor", () => {
       }
     }
     const list = await nodes(root);
-    expect(list.map((n) => n.kind).sort()).toEqual(["analyze", "analyst.report", "attendance.qualify", "creative.draft", "director.close",
+    expect(list.map((n) => n.kind).sort()).toEqual(["analyze", "analyst.report", "creative.draft", "director.close",
       "director.dispatch", "director.plan", "partners.discover", "retention.scan", "tenders.scan"].sort());
     expect(list.find((n) => n.kind === "tenders.scan")!.status).toBe("failed");
     expect(["done", "waiting_human"]).toContain(list.find((n) => n.kind === "director.close")!.status);

@@ -7,11 +7,7 @@ import { queueConversion } from "@/modules/ads/conversions";
 import { propose } from "@/modules/ads/proposals";
 import { sendConversion } from "@/modules/ads/send";
 import { initialSpec } from "@/modules/ads/form";
-import { askCounts } from "@/modules/attendance/rules";
-import { qualifyLead } from "@/modules/attendance/service";
-import { handleWebchat } from "@/modules/attendance/webchat";
 import { marginOutlook } from "@/modules/kits/margin-outlook";
-import { privacyUrl } from "@/modules/site/data";
 import { freshDb, seedWorkspace } from "./db-harness";
 import { pgClient } from "./pg-client";
 
@@ -71,66 +67,6 @@ describe("conversões respeitam a recusa registrada", { timeout: 60_000 }, () =>
     for (const l of [no, yes]) await queueConversion(db, { workspaceId: strict.ws, opportunityId: l.opp, kind: "qualified_quote" });
     expect((await events(no.opp))[0]).toMatchObject({ status: "skipped", detail: expect.stringContaining("Marketing autorizado") });
     expect((await events(yes.opp))[0].status).toBe("pending");
-  });
-
-  it("política de privacidade só vira link em https", () => {
-    expect(privacyUrl("https://x.com/p")).toBe("https://x.com/p");
-    for (const bad of ["javascript:alert(1)", "http://x.com", "x.com", "", undefined]) expect(privacyUrl(bad)).toBeUndefined();
-  });
-});
-
-describe("perguntas sem resposta", { timeout: 60_000 }, () => {
-  it("pergunta duas vezes e só na mensagem seguinte passa para uma pessoa", async () => {
-    const w = await workspace({ webchat: { enabled: true } });
-    let token: string | undefined;
-    const say = async (text: string) => {
-      const r = await handleWebchat(db, { action: "send", slug: w.slug, token, messageId: crypto.randomUUID(), text }, { ip: w.slug });
-      if ("error" in r) throw new Error(r.error);
-      token = r.token;
-      return r;
-    };
-    await say("Olá");
-    const second = await say("Oi de novo");
-    expect(second.handoff).toBe(false);
-    const third = await say("E aí");
-    expect(third.handoff).toBe(true);
-    const asked = third.messages.filter((m) => m.from === "assistant").map((m) => m.text);
-    expect(askCounts(asked).quantity).toBe(2);
-    expect(await rows("select title from tasks where workspace_id=$1", [w.ws])).toEqual([{ title: expect.stringContaining("Sem resposta depois de 2 perguntas") }]);
-  });
-});
-
-describe("conversa que avança aos poucos", { timeout: 60_000 }, () => {
-  it("quem responde uma coisa por vez não é passado para uma pessoa", async () => {
-    const w = await workspace({ webchat: { enabled: true } });
-    let token: string | undefined, handoff = false;
-    for (const text of ["Olá", "Quero canecas", "100 unidades"]) {
-      const r = await handleWebchat(db, { action: "send", slug: w.slug, token, messageId: crypto.randomUUID(), text }, { ip: w.slug });
-      if ("error" in r) throw new Error(r.error);
-      token = r.token;
-      handoff = r.handoff;
-    }
-    expect(handoff).toBe(false);
-  });
-});
-
-describe("etapa acompanha a qualificação", { timeout: 60_000 }, () => {
-  const complete = { product: "Caneca", quantity: "100", needed_by: "2027-03-10" };
-  const run = (ws: string, opp: string, operator: object) => qualifyLead(db, ws, opp, { timezone: "America/Sao_Paulo", operator });
-  const at = async (opp: string) => (await rows("select s.name from opportunities o join funnel_stages s on s.id=o.stage_id where o.id=$1", [opp]))[0].name;
-
-  it("avança quando os dados essenciais estão completos e não rebaixa nem reabre", async () => {
-    const w = await workspace();
-    const fresh = await lead(w.ws, w.stage.Oportunidade);
-    await run(w.ws, fresh.opp, { product: "Caneca" });
-    expect(await at(fresh.opp)).toBe("Oportunidade");
-    await run(w.ws, fresh.opp, complete);
-    expect(await at(fresh.opp)).toBe("Qualificada");
-    for (const name of ["Cotação", "Ganha"]) {
-      const l = await lead(w.ws, w.stage[name]);
-      await run(w.ws, l.opp, complete);
-      expect(await at(l.opp)).toBe(name);
-    }
   });
 });
 

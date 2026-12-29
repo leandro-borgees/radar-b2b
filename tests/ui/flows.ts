@@ -68,14 +68,6 @@ export default async function flows({ fake, go, js, size, cdp, report, fail, APP
   await submit("produto", product, { name: "Produto Fluxo" });
   await expect("produto criado abre o cadastro", `/^\\/catalogo\\/[0-9a-f-]{36}$/.test(location.pathname)`);
 
-  const competitor = "main form:has([name=site_url])";
-  await go("/concorrencia");
-  await submit("concorrente", competitor, { name: "[FICTÍCIO] Concorrente Fluxo" });
-  await expect("concorrente cadastrado", status("Concorrente cadastrado."));
-  await go("/concorrencia");
-  await submit("concorrente repetido", competitor, { name: "[FICTÍCIO] Concorrente Fluxo" });
-  await expect("concorrente repetido é recusado", alert("já está cadastrado"));
-
   const email = "main form:has([name=start_hour])";
   await go("/configuracoes/email");
   await submit("e-mail inválido", email, { mode: "off", start_hour: "18", end_hour: "9" });
@@ -130,11 +122,9 @@ export default async function flows({ fake, go, js, size, cdp, report, fail, APP
   }
   // Radar 3.0: telas e arquivos novos negam quem não tem o papel (produção em todos; vendedor nos de gestão).
   const i = fake.ids;
-  const restricted = ["/anuncios/funil", "/configuracoes/conexoes/google", "/configuracoes/qualidade", `/site/paginas/${i.page}/previa?versao=${i.version}`];
-  const commercial = ["/calendario/campanhas", "/carteira/feedback", `/carteira/feedback/${i.feedback}`, `/empresas/${i.company}/memoria`,
-    "/estudio/calendario", "/estudio/marca", "/kits/configurar", "/marketing/materiais", "/processos", `/processos/${i.process}`,
-    "/reunioes", `/reunioes/${i.meeting}`, "/skills", `/skills/${i.skill}`];
-  const files = [`/empresas/${i.company}/memoria/exportar`, `/reunioes/${i.meeting}/exportar`, `/marketing/materiais/${i.material}`,
+  const restricted = ["/anuncios/funil"];
+  const commercial = [`/empresas/${i.company}/memoria`, "/kits/configurar", "/marketing/materiais"];
+  const files = [`/empresas/${i.company}/memoria/exportar`, `/marketing/materiais/${i.material}`,
     `/configuracoes/privacidade/${i.contact}/exportar`];
   const cookie = `sb-127-auth-token=base64-${Buffer.from(JSON.stringify(session())).toString("base64url")}; ws=${fake.full}`;
   try {

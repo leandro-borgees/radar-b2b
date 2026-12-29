@@ -1,19 +1,11 @@
-/** Cenários 2 (radar), 4 (campanhas) e 7 (reativação e automações). Rodam na operação A. */
+/** Cenários 2 (radar) e 4 (campanhas). Rodam na operação A. */
 import { approvalValid, type CampaignRow } from "@/modules/ads/gate";
 import { publishCampaign } from "@/modules/ads/publish";
 import { SUGGESTED_KEYWORDS, specHash, validateCampaign, type Channel } from "@/modules/ads/spec";
-import type { Job } from "@/lib/jobs";
 import { approachBy } from "@/modules/radar/deadline";
 import { ingest, type Scope } from "@/modules/radar/ingest";
-import { autoMapping, validateRows } from "@/modules/reactivation/mapping";
-import { reactivationKey } from "@/modules/reactivation/automation";
-import { buildQueue } from "@/modules/reactivation/queue";
-import { describeItem, loadOrders } from "@/modules/reactivation/service";
-import { importRows } from "@/modules/reactivation/import";
-import { sequenceStep } from "@/modules/whatsapp/jobs";
-import { automationBlock, startSequence } from "@/modules/whatsapp/sequences";
 import { admin, check, count, eq, noRows, ok, raised, rows, wrote } from "./e2e-lib";
-import { digits, inbound, oneRow, phone, type Op } from "./e2e-setup";
+import { digits, oneRow, type Op } from "./e2e-setup";
 
 export async function radar(op: Op) {
   const { owner, sales } = op.u;
@@ -146,77 +138,4 @@ export async function campaigns(op: Op) {
       });
     }
   }
-}
-
-export async function reactivation(op: Op) {
-  const { owner, sales } = op.u;
-  const ws = op.ws, tag = op.runId.slice(4);
-  const phones = { optOut: phone(), reply: phone() };
-  const data = [
-    [`Delta Eventos ${tag}`, "Dora Descadastrada", phones.optOut, "10/03/2025", "Squeeze 500ml", "200"],
-    [`Delta Eventos ${tag}`, "Dora Descadastrada", phones.optOut, "12/03/2026", "Squeeze 500ml", "250"],
-    [`Epsilon Feiras ${tag}`, "Rui Responde", phones.reply, "05/06/2025", "Caneca", "100"],
-  ];
-  const map = autoMapping("orders", ["Empresa", "Contato", "Telefone", "Data do pedido", "Item", "Quantidade"]);
-  const parsed = validateRows("orders", data, map);
-  const batch = await wrote(owner.db.from("import_batches").insert({
-    workspace_id: ws, kind: "orders", file_name: "e2e.csv", file_hash: op.runId, total_rows: data.length,
-  }).select("id"));
-  const imported = await importRows(owner.db, ws, batch.id, "orders", parsed.rows);
-  await check("7 pedidos antigos importados sem duplicar na reimportação", async () => {
-    eq([parsed.errors.length, imported.ok, imported.errors.length], [0, 3, 0], JSON.stringify(imported.errors));
-    const again = await importRows(owner.db, ws, batch.id, "orders", parsed.rows);
-    eq([again.ok, again.duplicates, again.errors.length], [0, 3, 0]);
-    eq(await count(admin, "past_orders", { workspace_id: ws }), 3);
-  });
-
-  const contact = async (value: string) => (await oneRow<{ id: string }>("contacts", { workspace_id: ws, phone: value })).id;
-  const optOut = await contact(phones.optOut), reply = await contact(phones.reply);
-  await check("7 importação não concede permissão de WhatsApp", async () =>
-    eq((await oneRow<{ whatsapp_permission: string }>("contacts", { id: reply })).whatsapp_permission, "unknown"));
-  for (const [id, permission] of [[optOut, "opted_out"], [reply, "marketing"]]) {
-    await wrote(sales.db.from("contacts").update({ whatsapp_permission: permission, permission_source: "e2e", permission_at: new Date().toISOString() })
-      .eq("id", id).select("id"));
-  }
-
-  const queue = buildQueue(await loadOrders(owner.db, ws));
-  await check("7 fila de reativação calculada do histórico", () => {
-    eq(queue.length, 2, "itens");
-    ok(queue.some((i) => i.contactId === optOut && i.kind === "recorrencia" && i.orders === 2), "sem recorrência");
-  });
-  await check("7 descadastrado fica fora da abordagem e da automação", async () => {
-    const item = queue.find((i) => i.contactId === optOut)!;
-    const d = await describeItem(owner.db, admin, ws, item);
-    eq([d.manual, d.automation, d.why], [false, false, "Contato descadastrado"]);
-    const block = await automationBlock(admin, ws, optOut, "marketing");
-    ok(block?.includes("não receber"), `automationBlock: ${block}`);
-  });
-
-  const start = async (contactId: string) => {
-    const r = await startSequence(admin, ws, { contactId, automationKind: "reactivation", dedupeKey: reactivationKey(contactId, op.runId) });
-    ok(r.started, r.started ? "" : r.reason);
-    return r.id;
-  };
-  const sequence = (id: string) => oneRow<{ status: string; stop_reason: string | null }>("sequences", { id });
-  const outbound = () => count(admin, "messages", { workspace_id: ws, direction: "out" });
-  await check("7 passo da automação não envia ao descadastrado", async () => {
-    const id = await start(optOut), before = await outbound();
-    const job: Job = { id: "e2e", workspace_id: ws, kind: "whatsapp_sequence_step", payload: { sequenceId: id, step: 0 }, attempts: 1, max_attempts: 1 };
-    await sequenceStep(job, admin);
-    const s = await sequence(id);
-    eq(s.status, "stopped");
-    ok(s.stop_reason?.includes("não receber"), `motivo: ${s.stop_reason}`);
-    eq(await outbound(), before, "mensagens de saída");
-  });
-  await check("7 resposta do contato encerra a sequência", async () => {
-    const id = await start(reply);
-    eq((await inbound(op.phoneNumberId, phones.reply, "Oi, tenho interesse")).status, 200);
-    const s = await sequence(id);
-    eq([s.status, s.stop_reason], ["stopped", "Contato respondeu"]);
-  });
-  await check("7 mensagem SAIR descadastra e bloqueia a automação", async () => {
-    eq((await inbound(op.phoneNumberId, phones.reply, "SAIR")).status, 200);
-    eq((await oneRow<{ whatsapp_permission: string }>("contacts", { id: reply })).whatsapp_permission, "opted_out");
-    ok((await automationBlock(admin, ws, reply, "marketing"))?.includes("não receber"), "não bloqueou");
-  });
 }

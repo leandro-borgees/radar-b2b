@@ -4,6 +4,8 @@ import type { Origin } from "@/modules/crm/types";
 
 export const catalogUrl = (path: string) => `${supabaseUrl()}/storage/v1/object/public/catalog/${path}`;
 
+export type Brand = { name?: string; color?: string; tagline?: string; intro?: string; logo_path?: string; whatsapp?: string; privacy_url?: string };
+
 export type Variant = { name: string };
 
 /** Uma linha por variação. */

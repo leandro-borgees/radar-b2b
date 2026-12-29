@@ -3,10 +3,9 @@
  * Só colunas e campos públicos; custo e margem nunca são lidos aqui.
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { catalogUrl } from "@/lib/catalog-url";
+import { catalogUrl, type Brand } from "@/lib/catalog-url";
 import { brl, date, today } from "@/lib/format";
 import { renderPdf } from "@/modules/materials/pdf";
-import type { Brand } from "@/modules/site/data";
 import { loadPdfImage, omittedNote, type PdfImage } from "./pdf-image";
 import { PUBLIC_VERSION_COLUMNS, publicItems, type Item } from "./pricing";
 import { readLink } from "./proposal-link";

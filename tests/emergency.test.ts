@@ -4,8 +4,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { json } from "@/modules/ads/http";
 import type { AdAdapter } from "@/modules/ads/adapter";
 import { executeAdChange, requestAdChange, type Change } from "@/modules/ads/executor";
-import { requestImage, runImageJob, type ImageDeps } from "@/modules/studio/image";
-import { requestVideo, runVideoJob, type VideoDeps } from "@/modules/studio/video";
 import { tick } from "@/worker/tick";
 import type { Job } from "@/lib/jobs";
 import { sendDraft } from "@/modules/cadence/send";
@@ -21,8 +19,6 @@ import { jobs as cadence } from "@/modules/cadence/jobs";
 import { jobs as intel } from "@/modules/intel/jobs";
 import { jobs as radar } from "@/modules/radar/jobs";
 import { jobs as scoring } from "@/modules/scoring/jobs";
-import { jobs as studio } from "@/modules/studio/jobs";
-import { jobs as tenders } from "@/modules/tenders/jobs";
 import { jobs as pncp } from "@/modules/signals/pncp-jobs";
 import { jobs as whatsapp } from "@/modules/whatsapp/jobs";
 import { dispatch, queueMessage } from "@/modules/whatsapp/send";
@@ -70,7 +66,7 @@ async function whatsappSetup() {
 
 describe("estado e classificação", () => {
   it("todo tipo de job registrado está classificado; desconhecido é retido", () => {
-    const kinds = [ads, contacts, maintenance, cadence, intel, radar, scoring, studio, tenders, pncp, whatsapp]
+    const kinds = [ads, contacts, maintenance, cadence, intel, radar, scoring, pncp, whatsapp]
       .flatMap((m) => Object.keys(m.handlers)).concat("agent.run");
     expect(kinds.filter((k) => !(k in JOB_CHANNEL))).toEqual([]);
     expect(jobChannel({ kind: "novo.tipo", payload: {} })).toBe("all");
@@ -188,69 +184,6 @@ describe("e-mail", () => {
     expect(send).not.toHaveBeenCalled();
     expect((await q("select status from outreach_messages where id=$1", [id]))[0].status).toBe("draft");
     expect(await q("select 1 from webhook_events")).toEqual([]);
-  });
-});
-
-describe("mídia paga", () => {
-  async function brief() {
-    const product = (await q<{ id: string }>("insert into products (workspace_id,name,slug,material) values ($1,'Caneca','caneca','Inox') returning id", [ws]))[0].id;
-    return (await q<{ id: string }>(
-      "insert into creative_briefs (workspace_id,name,objective,audience,channel,product_id) values ($1,'Teste','obj','RH','email',$2) returning id", [ws, product]))[0].id;
-  }
-  const approve = async (id: string) => {
-    await pg.query("update approvals set status='approved', decided_by=$2 where id=$1", [id, user]);
-    return id;
-  };
-  const approvalStatus = async (id: string) => (await q("select status from approvals where id=$1", [id]))[0].status;
-  /** Liga a pausa logo depois de a aprovação ser consumida. */
-  const racingOnConsume = (base: SupabaseClient) => Object.assign(Object.create(base), {
-    from: base.from.bind(base),
-    rpc: async (fn: string, args: Record<string, unknown>) => {
-      const r = await base.rpc(fn, args);
-      if (fn === "consume_approval") await stop("media");
-      return r;
-    },
-  }) as SupabaseClient;
-
-  it("imagem: retida antes de consumir a aprovação; na corrida não chama o provedor", async () => {
-    const env = { OPENAI_API_KEY: "teste", OPENAI_IMAGE_MODEL: "gpt-image-2.6-flare", ALLOW_LIVE_MEDIA: "true", STUDIO_IMAGE_DAILY_LIMIT: "5" };
-    const approvalId = await approve((await requestImage(db, ws, await brief(), "4:5", env) as { id: string }).id);
-    const generate = vi.fn();
-    const deps: ImageDeps = { env, generate, upload: async () => ({ error: null }) };
-    const image = () => job("studio.image", { approvalId });
-    await stop("media");
-    await expect(runImageJob(db, await image(), deps)).rejects.toBeInstanceOf(EmergencyHold);
-    expect(await approvalStatus(approvalId)).toBe("approved");
-    await stop();
-    await runImageJob(racingOnConsume(db), await image(), deps);
-    expect(generate).not.toHaveBeenCalled();
-    expect(await q("select 1 from webhook_events")).toEqual([]);
-  });
-
-  it("vídeo: mesma regra para o pedido novo; o já pedido continua sendo acompanhado", async () => {
-    const env = { VIDEO_PROVIDER: "runway", RUNWAYML_API_SECRET: "teste", ALLOW_LIVE_MEDIA: "true", STUDIO_VIDEO_DAILY_LIMIT: "5" };
-    const media = Object.assign(db, { storage: { getBucket: async () => ({ data: { allowed_mime_types: ["video/mp4"] }, error: null }) } });
-    const briefId = await brief();
-    const ask = async () => approve((await requestVideo(media, ws, briefId, { format: "9:16", duration: 5, usePhoto: false }, env) as { id: string }).id);
-    const create = vi.fn(async () => "t1"), task = vi.fn(async () => ({ status: "RUNNING" }));
-    const deps: VideoDeps = { env, create, task, bucketProblem: async () => null, download: vi.fn(), upload: vi.fn() };
-    const first = await ask();
-    await runVideoJob(media, await job("studio.video", { approvalId: first }), deps);
-    await stop("media");
-    const poll = await job("studio.video", { approvalId: first, poll: 1 });
-    expect(await holdIfPaused(media, poll)).toBe(false);
-    await runVideoJob(media, poll, deps);
-    expect(task).toHaveBeenCalledTimes(1);
-    await stop();
-    // Sem geração em andamento do mesmo formato, um novo pedido é aceito.
-    await pg.query("delete from creative_assets");
-    const second = await ask();
-    await stop("media");
-    await expect(runVideoJob(media, await job("studio.video", { approvalId: second }), deps)).rejects.toBeInstanceOf(EmergencyHold);
-    expect(await approvalStatus(second)).toBe("approved");
-    await stop();
-    await runVideoJob(racingOnConsume(media), await job("studio.video", { approvalId: second }), deps);
-    expect(create).toHaveBeenCalledTimes(1);
   });
 });
 

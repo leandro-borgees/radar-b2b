@@ -6,7 +6,6 @@ import { agents } from "@/modules/intel/agent";
 import { BASE_EVENTS, CONFIRMED, prospectFrom } from "@/modules/intel/calendar";
 import { copyYear, importBase } from "@/modules/intel/calendar-service";
 import { runSignalSource } from "@/modules/intel/collect";
-import { recommendations } from "@/modules/intel/competitors";
 import { extractCandidates, feedItems } from "@/modules/intel/extract";
 import { rowsToSignals } from "@/modules/intel/import";
 import { schedule } from "@/modules/intel/jobs";
@@ -77,13 +76,6 @@ describe("calendário e entradas", () => {
     expect(out.items).toMatchObject([{ kind: "convention", occursOn: "2027-03-10", companyDocument: "11222333000181" }]);
     expect(out.errors).toHaveLength(2);
     expect(() => rowsToSignals([["Nome"]])).toThrow();
-  });
-  it("não inventa preço e avisa sobre observação antiga", () => {
-    const list = recommendations([{ competitor_id: "a", kind: "product", price_cents: null, observed_at: "2026-12-20" },
-      { competitor_id: "a", kind: "ad", price_cents: null, observed_at: "2026-01-01" }], "2026-12-25");
-    expect(list.map((r) => r.text).join(" ")).toContain("não estime");
-    expect(list.map((r) => r.text).join(" ")).toContain("mais de 90 dias");
-    expect(recommendations([], "2026-12-25")).toEqual([]);
   });
 });
 

@@ -32,11 +32,11 @@ describe("descrição em português", () => {
     expect(v.target).toContain(NONE);
   });
 
-  it("imagem paga sem custo conhecido; vídeo com estimativa; pedido anonimizado não quebra", () => {
+  it("imagem e vídeo sem custo conhecido; pedido anonimizado não quebra", () => {
     const image = view("media.generate", { briefId: "b", format: "1:1", model: "m", prompt: "Foto da caneta", size: "1024x1024" });
     expect(image.cost).toBe(NONE);
     expect(all(image)).toContain("Foto da caneta");
-    expect(view("media.generate", { briefId: "b", format: "16:9", duration: 5, model: "m", prompt: "p", referenceUrl: null }).cost).toContain("estimativa");
+    expect(view("media.generate", { briefId: "b", format: "16:9", duration: 5, model: "m", prompt: "p", referenceUrl: null }).cost).toBe(NONE);
     for (const kind of ["ads.change", "media.generate", "skill.publish", "process.step", "privacy.purge", "outro"]) {
       expect(() => view(kind, {})).not.toThrow();
     }

@@ -9,10 +9,8 @@ import { loadFreshness } from "@/modules/ads/freshness";
 import { diagnose } from "@/modules/ads/funnel";
 import { json, waiting } from "@/modules/ads/http";
 import { propose } from "@/modules/ads/proposals";
-import { generateBriefing } from "@/modules/director/briefing";
 import { brandGuidance, loadBrand, saveBrand } from "@/modules/marketing/brand";
-import { acceptSuggestion, briefFromItem, cancelItem, createItem, loadItems, setOwner, suggestEditorial } from "@/modules/marketing/editorial";
-import { generateImage } from "@/modules/studio/image";
+import { createItem, setOwner, suggestEditorial } from "@/modules/marketing/editorial";
 import { freshDb, seedWorkspace } from "./db-harness";
 import { pgClient } from "./pg-client";
 
@@ -147,28 +145,6 @@ describe("janela e frescor", () => {
 
 describe("calendário editorial e marca", () => {
   const day = "2026-11-16";
-  const event = (ws: string) => id("insert into calendar_events (workspace_id, name, year, month, starts_on, lead_days, source_name) values ($1,'Natal',2026,12,'2026-12-25',60,'teste')", [ws]);
-  const items = async (ws: string) => (await loadItems(db, ws, "2026-01-01")).items;
-
-  it("o briefing do diretor cria sugestões uma vez só; descartada não volta", async () => {
-    const { ws, user } = await seedWorkspace(pg, `cal${++n}`);
-    await event(ws);
-    const now = new Date(`${day}T12:00:00Z`);
-    await generateBriefing(db, ws, now);
-    await generateBriefing(db, ws, now);
-    const found = (await items(ws)).filter((i) => i.calendar_event_id);
-    expect(found).toMatchObject([{ status: "suggested", channel: "a definir", theme: "Campanha para Natal" }]);
-    const s = found[0].id;
-    expect((await loadItems(db, ws, "2027-06-01")).items.map((i) => i.id)).toContain(s);
-    expect(await briefFromItem(db, ws, s)).toEqual({ error: "Aceite a sugestão antes de criar o briefing." });
-    expect(await acceptSuggestion(db, ws, s, "Instagram", user, "2026-11-30")).toEqual({ ok: true });
-    expect(await cancelItem(db, ws, s)).toEqual({ ok: true });
-    await suggestEditorial(db, ws, day, { goalAtRisk: false });
-    expect((await items(ws)).filter((i) => i.calendar_event_id)).toEqual([]);
-    await suggestEditorial(db, ws, day, { goalAtRisk: true });
-    await suggestEditorial(db, ws, day, { goalAtRisk: true });
-    expect((await pg.query("select 1 from editorial_items where workspace_id = $1 and source_key like 'goal:%'", [ws])).rows).toHaveLength(1);
-  });
 
   it("responsável precisa ser da equipe da própria empresa", async () => {
     const a = await seedWorkspace(pg, `own${++n}`), b = await seedWorkspace(pg, `own${++n}`);
@@ -185,13 +161,6 @@ describe("calendário editorial e marca", () => {
     expect(await saveBrand(db, ws, user, form)).toEqual({ ok: true });
     const text = brandGuidance((await loadBrand(db, ws)).brand, "email");
     for (const part of ["#112233", "Gravação própria", "Fundo claro"]) expect(text).toContain(part);
-  });
-
-  it("custo da imagem só quando o provedor informa", async () => {
-    const content = { briefId: crypto.randomUUID(), format: "1:1" as const, size: "1024x1024", model: "m", prompt: "p" };
-    const provider = (usage: unknown) => (async () => new Response(JSON.stringify({ data: [{ b64_json: "AAAA" }], usage }))) as typeof fetch;
-    expect((await generateImage("k", content, provider({ total_tokens: 10 }))).costMicros).toBeNull();
-    expect((await generateImage("k", content, provider({ cost_usd: 0.04 }))).costMicros).toBe(40_000);
   });
 
   it("sem a 0058 nada quebra", async () => {

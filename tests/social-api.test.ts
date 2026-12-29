@@ -3,13 +3,10 @@ import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import type { PGlite } from "@electric-sql/pglite";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { encrypt } from "@/lib/crypto";
-import { deliveriesFor, loadDelivery } from "@/modules/marketing/deliveries";
+import { loadDelivery } from "@/modules/marketing/deliveries";
 import { ensureSocialConnection } from "@/modules/marketing/meta-social";
 import { cancel, loadPublications, markPublished, publicationLabel, schedule } from "@/modules/marketing/publications";
 import { approveForApi, confirmNotPublished, reconcile, revokeApproval, runDelivery, type Deps } from "@/modules/marketing/social-adapter";
-import { addResource, ensureConnector, syncConnector } from "@/modules/connectors/service";
-import { approveReplyForApi, checkReply, runReply, type Review } from "@/modules/reputation/google-reviews";
-import { approveReply, loadInbox, removeContent, saveReply } from "@/modules/reputation/service";
 import { freshDb, seedWorkspace } from "./db-harness";
 import { pgClient } from "./pg-client";
 
@@ -223,123 +220,6 @@ describe("Instagram", () => {
     await expect(runDelivery(a.job, db, stop.deps)).rejects.toThrow("emergência");
     expect(stop.posts).toEqual([]);
     expect(await state(a.id)).toBe("approved");
-  });
-});
-
-// ---------------------------------------------------------------- avaliações
-const LOC = "accounts/1/locations/2";
-const review = (id: string, at: string, extra: Partial<Review> = {}): Review =>
-  ({ name: `${LOC}/reviews/${id}`, reviewId: id, starRating: "TWO", comment: `Pedido atrasado ${id}`, createTime: at, updateTime: at, reviewer: { displayName: "Ana" }, ...extra });
-
-function google(store: { reviews: Review[]; pages?: number; put?: () => Response; state?: string }) {
-  const puts: string[] = [];
-  const f = (async (input: string | URL | Request, init?: RequestInit) => {
-    const url = new URL(String(input));
-    if (url.hostname === "oauth2.googleapis.com") return reply({ access_token: "acesso" });
-    if (url.hostname === "mybusinessaccountmanagement.googleapis.com") return reply({ accounts: [{ name: "accounts/1" }] });
-    if (url.hostname === "mybusinessbusinessinformation.googleapis.com") return reply({ locations: [{ name: "locations/2", title: "Loja" }] });
-    if (init?.method === "PUT") {
-      puts.push(url.pathname);
-      if (store.put) return store.put();
-      const comment = JSON.parse(String(init.body)).comment as string;
-      const target = store.reviews.find((r) => url.pathname.includes(r.name))!;
-      target.reviewReply = { comment, reviewReplyState: store.state ?? "APPROVED" };
-      return reply(target.reviewReply);
-    }
-    const single = store.reviews.find((r) => url.pathname === `/v4/${r.name}`);
-    if (single) return reply(single);
-    const size = store.pages ? Math.ceil(store.reviews.length / store.pages) : 50;
-    const from = Number(url.searchParams.get("pageToken") || 0);
-    const sorted = [...store.reviews].sort((a, b) => b.updateTime!.localeCompare(a.updateTime!));
-    return reply({ reviews: sorted.slice(from, from + size), ...(from + size < sorted.length ? { nextPageToken: String(from + size) } : {}) });
-  }) as typeof fetch;
-  return { deps: { fetch: f, client: { clientId: "c", clientSecret: "s" } }, puts };
-}
-
-async function business(deps: ReturnType<typeof google>["deps"]) {
-  const conn = await ensureConnector(db, ws, "google_business");
-  await pg.query("update connections set status='connected' where id=$1", [conn.id]);
-  await pg.query("insert into connection_secrets (connection_id,ciphertext) values ($1,$2) on conflict (connection_id) do nothing",
-    [conn.id, encrypt(JSON.stringify({ refresh_token: "r" }))]);
-  await addResource(db, conn, deps, LOC);
-  return conn;
-}
-const rows = async () => (await loadInbox(db, ws)).rows;
-
-describe("avaliações do Google", () => {
-  it("lê todas as páginas sem duplicar, é incremental e não ressuscita o apagado", async () => {
-    const store = { reviews: Array.from({ length: 12 }, (_, i) => review(`r${i}`, `2026-11-${String(i + 1).padStart(2, "0")}T10:00:00Z`)), pages: 12 };
-    const g = google(store);
-    const conn = await business(g.deps);
-    await syncConnector(db, conn, g.deps);
-    expect(await rows()).toHaveLength(5);
-    await syncConnector(db, conn, g.deps);
-    await syncConnector(db, conn, g.deps);
-    expect(await rows()).toHaveLength(12);
-    const gone = (await one("select id from feedback_items where external_ref=$1", [`${LOC}/reviews/r3`])).id;
-    await removeContent(db, ws, [gone]);
-    store.reviews[3] = review("r3", "2026-12-01T10:00:00Z", { comment: "Voltou" });
-    store.reviews[4] = review("r4", "2026-12-02T10:00:00Z", { comment: "Resolvido, obrigado", starRating: "FIVE" });
-    store.pages = 1;
-    await syncConnector(db, conn, g.deps);
-    expect(await rows()).toHaveLength(11);
-    expect((await one("select body from feedback_items where id=$1", [gone])).body).toBe("[removido]");
-    expect(await one("select rating,entry from feedback_items where external_ref=$1", [`${LOC}/reviews/r4`])).toMatchObject({ rating: 5, entry: "api" });
-  });
-
-  async function answer(g: ReturnType<typeof google>, ref: string) {
-    const f = (await one("select id from feedback_items where external_ref=$1", [`${LOC}/reviews/${ref}`])).id;
-    const made = await saveReply(db, ws, user, f, "Sentimos muito pelo ocorrido. Vamos verificar o que aconteceu.");
-    const replyId = (made as { id: string }).id;
-    expect(await approveReply(db, ws, user, replyId)).toEqual({ ok: true });
-    vi.stubEnv("ALLOW_LIVE_REVIEW_REPLIES", "true");
-    const res = await approveReplyForApi(db, ws, user, replyId);
-    expect(res).toHaveProperty("id");
-    const id = (res as { id: string }).id;
-    return { id, replyId, job: { workspace_id: ws, payload: { deliveryId: id } }, g };
-  }
-
-  it("responde uma vez; em análise só vira publicada quando o Google confirma", async () => {
-    const store = { reviews: [review("a1", "2026-12-10T10:00:00Z")], state: "PENDING" };
-    const g = google(store);
-    await syncConnector(db, await business(g.deps), g.deps);
-    const a = await answer(g, "a1");
-    await runReply(a.job, db, g.deps);
-    await runReply(a.job, db, g.deps);
-    expect(g.puts).toHaveLength(1);
-    expect(await state(a.id)).toBe("pending_review");
-    expect((await one("select status from feedback_replies where id=$1", [a.replyId])).status).toBe("approved");
-    store.reviews[0].reviewReply!.reviewReplyState = "APPROVED";
-    expect(await checkReply(db, ws, a.id, g.deps)).toEqual({ ok: true });
-    expect(await state(a.id)).toBe("published");
-    expect((await one("select status from feedback_replies where id=$1", [a.replyId])).status).toBe("published");
-  });
-
-  it("não sobrescreve resposta existente, respeita revogação e não reenvia o incerto", async () => {
-    const store = { reviews: [review("b1", "2026-12-11T10:00:00Z")] as Review[], put: undefined as undefined | (() => Response) };
-    const g = google(store);
-    const conn = await business(g.deps);
-    await syncConnector(db, conn, g.deps);
-    let a = await answer(g, "b1");
-    store.reviews[0].reviewReply = { comment: "Outra resposta" };
-    await runReply(a.job, db, g.deps);
-    expect(await state(a.id)).toBe("failed");
-    delete store.reviews[0].reviewReply;
-
-    a = await answer(g, "b1");
-    await pg.query("update connections set status='disabled' where id=$1", [conn.id]);
-    await runReply(a.job, db, g.deps);
-    expect(await state(a.id)).toBe("failed");
-    expect(g.puts).toEqual([]);
-    await pg.query("update connections set status='connected' where id=$1", [conn.id]);
-
-    store.put = () => reply({ error: { message: "x" } }, 503);
-    a = await answer(g, "b1");
-    await runReply(a.job, db, g.deps);
-    await runReply(a.job, db, g.deps);
-    expect(g.puts).toHaveLength(1);
-    expect(await state(a.id)).toBe("uncertain");
-    expect((await deliveriesFor(db, ws, "reply_id", [a.replyId])).available).toBe(true);
   });
 });
 

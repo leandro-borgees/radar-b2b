@@ -1,10 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { describe, expect, it } from "vitest";
-import { toCsv } from "@/modules/crm/util";
 import { opportunityBlocked, sweepProtected } from "@/modules/crm/protection";
-import { parseCsv } from "@/modules/reactivation/csv";
-import { importRows } from "@/modules/reactivation/import";
-import { autoMapping, FIELDS, KINDS, templateHeader, validateRows } from "@/modules/reactivation/mapping";
 
 /** Banco mínimo em memória: select/eq/in/order/range/insert/update. */
 function fakeDb(tables: Record<string, Record<string, unknown>[]>, isProtected: (company: string) => boolean = () => false) {
@@ -36,49 +32,7 @@ function fakeDb(tables: Record<string, Record<string, unknown>[]>, isProtected: 
   return { db: { from, rpc } as unknown as SupabaseClient, tables, touched };
 }
 
-describe("modelos CSV", () => {
-  it("cada modelo é reconhecido por inteiro pelo mapeamento automático", () => {
-    for (const kind of KINDS) {
-      const [header] = parseCsv(toCsv(templateHeader(kind), []));
-      expect(autoMapping(kind, header), kind).toEqual(Object.fromEntries(FIELDS[kind].map((f, i) => [f.key, i])));
-    }
-  });
-});
-
 describe("carteira protegida por planilha", () => {
-  const header = ["Razão social", "CNPJ", "Site", "Nome fantasia"];
-  const check = (lines: string[][]) => validateRows("protected", lines, autoMapping("protected", header));
-
-  it("normaliza domínio e CNPJ e recusa o que não protegeria", () => {
-    const r = check([["Acme Ltda", "1234567000199", "www.Acme.com.br/x", "Acme; Grupo A"],
-      ["Beta", "1,23457E+13", "", ""], ["Gama", "", "sem site", ""]]);
-    expect(r.rows[0]).toMatchObject({ document: "01234567000199", domain: "acme.com.br", aliases: ["Acme", "Grupo A"] });
-    expect(r.errors.map((e) => e.line)).toEqual([3, 4]);
-  });
-
-  it("grava só em protected_accounts, sem duplicar nem perder identificador", async () => {
-    const f = fakeDb({ protected_accounts: [] });
-    const { rows } = check([["Acme Ltda", "12345678000199", "", "Acme"], ["ACME LTDA", "", "acme.com", ""],
-      ["Acme Ltda", "98765432000100", "", ""]]);
-    const first = await importRows(f.db, "w", "b", "protected", rows, "p1");
-    expect(first).toMatchObject({ ok: 2, duplicates: 1 });
-    expect(f.tables.protected_accounts).toHaveLength(2);
-    expect(f.tables.protected_accounts[0]).toMatchObject({ partner_id: "p1", domain: "acme.com", document: "12345678000199" });
-    expect(await importRows(f.db, "w", "b", "protected", rows, "p1")).toMatchObject({ ok: 0, duplicates: 3 });
-    expect(f.tables.protected_accounts).toHaveLength(2);
-    expect(f.touched).not.toContain("companies");
-  });
-
-  it("conta desativada vira erro de linha, sem reativar", async () => {
-    const account = { id: "1", workspace_id: "w", company_name: "Acme", aliases: [], document: null, domain: null, rules: null, partner_id: "p", active: false };
-    const f = fakeDb({ protected_accounts: [account] });
-    const r = await importRows(f.db, "w", "b", "protected", check([["Acme", "", "", ""]]).rows, "p");
-    expect(r.errors[0].message).toMatch(/NÃO protegida/);
-    expect(f.tables.protected_accounts[0].active).toBe(false);
-  });
-
-  it("rede social não vale como domínio", () => expect(check([["X", "", "instagram.com/x", ""]]).errors).toHaveLength(1));
-
   it("manda para triagem só oportunidades em andamento de empresa protegida", async () => {
     const opp = (id: string, company_id: string, stage_id = "open") =>
       ({ id, company_id, stage_id, workspace_id: "w", needs_triage: false });

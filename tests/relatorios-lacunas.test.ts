@@ -1,8 +1,6 @@
 import type { PGlite } from "@electric-sql/pglite";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { beforeAll, describe, expect, it } from "vitest";
-import { loadFacts } from "@/modules/learning/data";
-import { group } from "@/modules/learning/stats";
 import { performance } from "@/modules/quality/performance";
 import { journeys, loadFunnelEvents } from "@/modules/reports/events";
 import { loadMoney } from "@/modules/reports/money";
@@ -67,11 +65,6 @@ describe("funil, dinheiro e gargalo de cotação", () => {
 });
 
 describe("Skill e agente", () => {
-  it("conversão por Skill só com o que foi registrado", async () => {
-    const facts = await loadFacts(db, ws, { from: "2026-11-01", to: "2026-11-30", timezone: TZ });
-    expect(group(facts, (f) => f.skill).rows).toMatchObject([{ key: "qualificar-inbound v2", n: 1, won: 1, insufficient: true }]);
-  });
-
   it("separa recusa de política de falha técnica e não inventa taxa", async () => {
     const got = await performance(db, ws, now);
     expect(got.agents).toMatchObject([{ key: "research", runs: 1, calls: 2, blocked: 1, blockRate: null, costMicros: 200, medianSeconds: 10 }]);

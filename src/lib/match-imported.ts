@@ -1,6 +1,8 @@
 /** Comparação entre compras importadas e vendas do Radar, usada por retenção e por memória da empresa. */
 import { fold } from "@/modules/radar/match";
-import { addDays } from "@/modules/reactivation/queue";
+
+const DAY = 86400000;
+const addDays = (day: string, n: number) => new Date(Date.parse(day) + n * DAY).toISOString().slice(0, 10);
 
 export type Purchase = { companyId: string; on: string; item: string; amountCents: number | null;
   marginCents: number | null; quantity: number | null; eventName: string | null; artReference: string | null };

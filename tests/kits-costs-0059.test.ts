@@ -7,10 +7,6 @@ import { materialPdf } from "@/modules/materials/assets";
 import { buildMaterial } from "@/modules/materials/templates";
 import { realizedMargin } from "@/modules/production/finance";
 import { sameSupply, writeCosts } from "@/modules/sales/quoting";
-import { submitQuote } from "@/modules/site/submit";
-import { publicKit } from "@/modules/site/kit";
-import { normalize } from "@/modules/site/landing";
-import { isObviousRobot } from "@/modules/site/robots-ua";
 import { toCents } from "@/lib/format";
 import { freshDb, seedWorkspace } from "./db-harness";
 import { pgClient } from "./pg-client";
@@ -64,7 +60,7 @@ async function scene(without0059 = false) {
 
 describe("banco (0059)", () => {
   it("custo do fornecedor entra no cálculo; par incompatível sai e a composição troca o item", async () => {
-    const { pg, db, ws, mug, pen, bag } = await scene();
+    const { pg, db, ws, mug, pen } = await scene();
     await pg.query("insert into product_supplier_costs (workspace_id,product_id,supplier,version,min_quantity,cost_cents) values ($1,$2,'Fábrica',1,100,800)", [ws, mug]);
     await pg.query("insert into kit_compatibility (workspace_id,product_a,product_b,reason) values ($1,$2,$3,'não cabe na mesma caixa')", [ws, pen, mug]);
     const products = await loadCatalog(db, ws);
@@ -76,12 +72,6 @@ describe("banco (0059)", () => {
     const built = buildOptions(products, [], req);
     expect(built.options.length).toBeGreaterThan(0);
     for (const o of built.options) expect(o.items.map((i) => i.product_id)).not.toEqual(expect.arrayContaining([mug, pen]));
-    // Kit salvo com item que passou a não combinar some da página pública.
-    const kit = (await pg.query<{ id: string }>("insert into kits (workspace_id,name,occasion,tier,items) values ($1,'K','x','economy',$2) returning id",
-      [ws, JSON.stringify([{ product_id: mug, per_kit: 1 }, { product_id: bag, per_kit: 2 }])])).rows[0].id;
-    expect((await publicKit(db, ws, kit))?.items).toHaveLength(2);
-    await pg.query("insert into kit_compatibility (workspace_id,product_a,product_b,reason) values ($1,$2,$3,'peso')", [ws, bag, mug]);
-    expect(await publicKit(db, ws, kit)).toBeNull();
   });
 
   it("qualidade só pontua quando todos os itens têm nota cadastrada", async () => {
@@ -131,15 +121,6 @@ describe("margem realizada, robôs, página e PDF", () => {
     expect(sameSupply(items, items, stored, { supply_cents: 100, packaging_cents: 0, other_direct_cents: 45 }, 45)).toBe(true);
     expect(sameSupply(items, items, stored, { supply_cents: 90, packaging_cents: 0, other_direct_cents: 45 }, 45)).toBe(false);
   });
-  it("robô óbvio não conta; navegador de aplicativo conta", () => {
-    for (const ua of ["", "Googlebot/2.1", "Slackbot-LinkExpanding 1.0", "facebookexternalhit/1.1", "Mozilla/5.0 HeadlessChrome/120", "curl/8.0"]) expect(isObviousRobot(ua)).toBe(true);
-    for (const ua of ["Mozilla/5.0 (iPhone) Instagram 300.0", "Mozilla/5.0 (Linux; Android 12; CUBOT NOTE) Chrome/120", "Mozilla/5.0 (Linux; Android 14) [FBAN/FB4A]", "Mozilla/5.0 (Windows NT 10.0) Chrome/130 Safari/537.36"])
-      expect(isObviousRobot(ua)).toBe(false);
-  });
-  it("kit faz parte da versão da página", () => {
-    expect(normalize({}).kit_id).toBe("");
-    expect(normalize({ kit_id: "lixo" }).kit_id).toBe("");
-  });
   it("PDF do material leva logo e foto do catálogo da própria operação", async () => {
     const content = buildMaterial("kit_catalog", {
       today: "2027-01-04", events: [], brand: { name: "M", whatsapp: null, site: "https://x.invalid", logo: "ws/brand/l.jpg" },
@@ -158,25 +139,5 @@ describe("margem realizada, robôs, página e PDF", () => {
     const other = Buffer.from(await materialPdf(null as never, "outra", content, load)).toString("latin1");
     expect(asked).toEqual([]);
     expect(other).not.toContain("/Subtype /Image");
-  });
-});
-
-describe("kit no pedido do site", () => {
-  it("só registra o kit marcado e ainda publicado", async () => {
-    const { pg, db, ws, mug } = await scene();
-    const kit = (await pg.query<{ id: string }>("insert into kits (workspace_id,name,occasion,tier,items) values ($1,'Boas-vindas','x','economy',$2) returning id",
-      [ws, JSON.stringify([{ product_id: mug, per_kit: 2 }])])).rows[0].id;
-    await pg.query("insert into landing_pages (workspace_id,slug,title,published,extras) values ($1,'p','Página',true,$2)", [ws, JSON.stringify({ kit_id: kit })]);
-    const send = async (kit_interest?: string) => {
-      const r = await submitQuote(db, { slug: "kits59", page: "p", idempotency_key: crypto.randomUUID(), name: "Ana Souza", phone: "11 98888-7777",
-        ...(kit_interest ? { kit_interest } : {}) }, null);
-      expect("error" in r ? r.error : "").toBe("");
-      return (await pg.query<{ description: string; origin: { landing_kit?: string } }>(
-        "select description,origin from quote_requests where protocol=$1", [(r as { protocol: string }).protocol])).rows[0];
-    };
-    const marked = await send(kit);
-    expect(marked.description).toContain("Kit escolhido: Boas-vindas (2 x caneca)");
-    expect(marked.origin.landing_kit).toBe(kit);
-    for (const other of [undefined, crypto.randomUUID()]) expect((await send(other)).description).not.toContain("Kit escolhido");
   });
 });
