@@ -10,7 +10,6 @@ export const CATEGORIES = {
   worker_heartbeat: { label: "Processamento ficou parado", path: "/configuracoes/saude" },
   limit_reached: { label: "Limite atingido", path: "/comando" },
   persistent_error: { label: "Erro persistente", path: "/configuracoes/tarefas" },
-  campaign_off_target: { label: "Campanha fora da meta", path: "/anuncios" },
   briefing_ready: { label: "Briefing do diretor", path: "/comando#briefing" },
   goal_risk: { label: "Meta do mês em risco", path: "/comando#briefing" },
   revenue_risk: { label: "Possível perda de receita", path: "/comando#briefing" },

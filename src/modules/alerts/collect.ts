@@ -90,9 +90,6 @@ export async function collect(db: SupabaseClient, ws: string, timeZone: string, 
   if (ceiling !== null && ceiling > 0 && spent >= ceiling) reached.push("IA");
   add("limit_reached", reached.map((r) => `${r}:${day}`), `Limite diário atingido: ${reached.join(", ")}`);
 
-  const recommendations = await rows("ad_recommendations", "id", (q) => q.eq("status", "open"));
-  add("campaign_off_target", ids(recommendations), `${recommendations.length} recomendação(ões) de mídia em aberto`);
-
   if (spent >= COST_FLOOR) {
     const weekAgo = new Date(Date.parse(`${day}T00:00:00Z`) - 7 * 86_400_000).toISOString().slice(0, 10);
     const average = (await tokensUsed(db, ws, weekAgo) - spent) / 7;
