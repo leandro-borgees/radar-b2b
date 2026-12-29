@@ -37,6 +37,7 @@ O Radar ficou com: CRM, radar de eventos, WhatsApp e cadência D0/D3/D7, orçame
 4. **Flags sem efeito.** Não são mais lidas pelo código: `ALLOW_LIVE_CONVERSIONS`, `ALLOW_LIVE_REVIEW_REPLIES`, `ALLOW_LIVE_GOOGLE_WRITES`, `STUDIO_IMAGE_DAILY_LIMIT` e `META_LEADS_VERIFY_TOKEN`. Ainda aparecem só como aviso em `setup/providers.ts`: `ALLOW_LIVE_ADS`, `ALLOW_LIVE_MEDIA`, `OPENAI_IMAGE_MODEL`, `VIDEO_PROVIDER` e `RUNWAYML_API_SECRET`. Decidir se somem da tela de setup.
 5. **`CLAUDE.md` (não alterado nesta tarefa).** Seu bloco de estado e a lista de rotas `s`, `p` e `arte` estão desatualizados. Atualização manual do dono.
 6. **Pendências anteriores que continuam valendo:** cálculo de impostos (07); anexos e escolha de thread em rascunho, se o fluxo voltar; vincular campanha externa; cota por conta; pós-execução consultar provedor (se voltar); LinkedIn, vídeo e carrossel por API; agregação de logs; estados de conexão da seção 10; orientação editável de `signal_read`.
+7. **Parada de emergência sem tela.** `src/modules/maintenance/{emergency,pause,resume}.ts` continuam intactos e o worker e os envios ainda respeitam a tabela `emergency_stops`. A única tela que gravava essa tabela era `/comando` (`applyEmergency` em `comando/actions.ts`), removida no corte. Hoje nada grava a parada. Decidir se devolve uma tela de parada (em `/configuracoes/saude` ou outra) ou se a parada fica só operacional.
 
 ## Próximos passos (antes da simplificação; ver a seção acima para o que mudou)
 1. Código: as pendências acima.
