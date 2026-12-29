@@ -45,7 +45,7 @@
 - Modify: `src/modules/ai/evals.ts` (hoje importa de `@/modules/studio/rules`)
 - Modify: `src/modules/ai/service.ts` (hoje importa `promptGuidance` de `@/modules/learning/texts`)
 - Create: `src/lib/catalog-url.ts` (ou outro destino de sua escolha dentro de `src/lib` — é o novo lar de `catalogUrl`, `parseVariants`, `parseOrigin`, `toSlug`, hoje em `site/data.ts`, `site/form.ts`, `site/origin.ts`)
-- Keep (trimmed): `src/modules/quality/preflight.ts`, `src/modules/quality/semantic.ts`, `src/modules/quality/rules.ts` — ficam; `src/modules/quality/media.ts`, `piece.ts`, `post-execution.ts`, `reviewer.ts` saem na Tarefa 8 (são só do estúdio)
+- Keep (trimmed): `src/modules/quality/preflight.ts`, `src/modules/quality/semantic.ts`, `src/modules/quality/rules.ts` — ficam; `src/modules/quality/media.ts`, `piece.ts`, `post-execution.ts`, `reviewer.ts` saem na Tarefa 4 (são só do estúdio)
 - Test: `tests/quality.test.ts` (conferir que os testes de `preflight`/`semantic`/`rules` continuam passando isolados dos que saem)
 
 **Interfaces:**
@@ -142,209 +142,112 @@ git commit -m "chore: remove módulos cortados do worker e do menu"
 
 ## Fase 3 — Remover módulo por módulo (grupos sem acoplamento entre si)
 
-### Task 3: Grupo A — módulos isolados sem rota dedicada conhecida
+### Task 3: Desacoplamento completo (2ª rodada) — tudo que a Tarefa 1 não cobriu
+
+> **Reescrita em 29/12/2026**, depois que o implementador da Tarefa 3 original parou sozinho (NEEDS_CONTEXT) ao achar dezenas de imports reais que a Tarefa 1 não cobriu, inclusive módulos-núcleo inteiros (`agents`, `alerts`, `privacy`, `reports`) e rotas-núcleo (`carteira`, `catalogo`, `cotacoes`, `funil`, `kits`, `relatorios`, `whatsapp`, `senha`) dependendo de módulos a cortar. O dono já decidiu os 3 pontos com impacto visível (ver Decisões do dono abaixo); o resto é a mesma mecânica da Tarefa 1.
+
+**Decisões do dono (perguntadas nesta rodada):**
+- `carteira` perde a seção de lembrete/satisfação/histórico de `retention` — some junto, sem extrair.
+- `catalogo` perde a sincronização de produtos via planilha Google (`connectors`/`downloadSheet`) — some junto, sem extrair.
+- `relatorios` perde a seção "relatório do diretor" (`learning/report`) **e** as análises de gargalo/meta/cenário (`reports/bottlenecks.ts`, `goal.ts`, `scenarios.ts`, que rodam sobre `learning/stats`) — tudo some junto com `learning`/`director`, sem extrair o motor estatístico.
 
 **Files:**
-- Delete: `src/modules/retention/`, `src/modules/connectors/`, `src/modules/processes/`
-- Delete: `src/app/(app)/skills/` fica para a Tarefa 7 (skills tem rota própria, ver abaixo) — **não** incluir aqui
-- Delete: `tests/retention.test.ts`, `tests/connectors.test.ts`, `tests/connectors-content.test.ts`, `tests/connectors-documents.test.ts`, `tests/processes.test.ts`
-- Modify: `src/app/api/oauth/connectors/` (rota de callback OAuth do connectors — apagar o diretório)
+- Modify: `src/app/(app)/carteira/actions.ts`, `page.tsx` (remove uso de `retention/rules` e `retention/service`: `reminders`, `SATISFACTION`, `loadLost`, `loadPurchases`, `Kind`, `Status`, `syncRetention` — e a seção de UI que esses dados alimentavam)
+- Modify: `src/app/(app)/catalogo/actions.ts` (remove `clientFromEnv`/`downloadSheet` de `connectors`; mantém `parseVariants`/`toSlug` que já vêm de `@/lib/catalog-url` — conferir se este arquivo ainda importa do caminho antigo `@/modules/site/form` e corrigir pro novo caminho da Tarefa 1)
+- Modify: `src/app/(app)/catalogo/[id]/page.tsx`, `src/app/(app)/kits/configurar/page.tsx` (corrigir import de `catalogUrl` pro caminho novo `@/lib/catalog-url`, não mais `@/modules/site/data` — mesma função, só import desatualizado)
+- Modify: `src/app/(app)/relatorios/actions.ts`, `director.tsx`, `export/route.ts` (remove a seção de relatório do diretor, `learning/report`: `saveReport`, `ReportContent`; apagar `director.tsx` inteiro se ele só existir pra essa seção)
+- Modify: `src/modules/reports/bottlenecks.ts`, `goal.ts`, `scenarios.ts` (removem as análises que dependem de `learning/stats` — `MIN_SAMPLE`, `wilson`, `reverseSimulate`, `SCENARIO_LABEL` — e de `learning/data` — `loadFacts`; se a análise inteira depender disso, o arquivo todo sai, não só o import)
+- Modify: `src/app/(app)/cotacoes/gerar/page.tsx`, `src/app/(app)/funil/[id]/page.tsx`, `src/app/(app)/kits/configurar/page.tsx` (remove o atalho de pré-preencher a partir de reunião confirmada — `meetings/confirmed`: `confirmedParams`, `loadConfirmed`, `quotePath` — a tela em si fica, só o atalho de `meetings` sai)
+- Modify: `src/app/(app)/marketing/materiais/actions.ts`, `page.tsx` (remove `quality/reviewer` — `contentReview`, exclusivo do estúdio — e `seasonal/service` — `missingTable`)
+- Modify: `src/modules/agents/handlers.ts` (remove o registro de agente de `attendance`, `director`, `learning`, `partnerships`, `retention`, `studio`, `tenders`, `processes`, `skills` — mesma mecânica do `worker/tick.ts` na Tarefa 2, só que este arquivo ficou de fora)
+- Modify: `src/modules/agents/approval-view.ts` (remove `estimatedUsd` de `studio/video`)
+- Modify: `src/modules/agents/core.ts`, `src/modules/cadence/agent.ts`, `src/modules/intel/research.ts`, `src/modules/intel/sources.ts` (fallback de `promptGuidance` sem `learning/texts`, mesmo padrão do `ai/service.ts` na Tarefa 1; `agents/core.ts` também perde `MIN_SAMPLE` de `learning/stats`)
+- Modify: `src/modules/agents/cycle.ts` (remove `pendingLeads` de `attendance/jobs`)
+- Modify: `src/modules/alerts/collect.ts` (remove `loadBriefing` de `director/briefing`, `readySince` de `processes/runs`, `slaStatus` de `skills/active`)
+- Modify: `src/modules/maintenance/jobs.ts` (remove o job que chama `runPostChecks` de `quality/post-execution`, exclusivo do estúdio)
+- Modify: `src/modules/marketing/brand.ts`, `deliveries.ts`, `editorial.ts`, `jobs.ts`, `publications.ts`, `social-adapter.ts` (removem `seasonal/due` — `missingTable` —, `studio/rules` — tipo `Finding` —, `reputation/google-reviews` — `runReply` —, `quality/piece` — `preflightPiece` —, `studio/service` — `loadAsset`/`recheckAsset`/`AssetRow`; `quality/preflight` fica, não mexer)
+- Modify: `src/modules/privacy/service.ts` (remove `revoke` de `meetings/service`, `anonymizeLandingEvents` de `site/landing`, `removeContent` de `reputation/service` — não há mais dado desses módulos pra revogar/anonimizar depois que saem)
+- Modify: `src/app/(app)/whatsapp/actions.ts` (2ª cópia de `attendance/response`/`noteResponse` que a Tarefa 1 não pegou — mesmo tratamento: inlinar, não extrair de novo)
+- Modify: `src/app/senha/actions.ts` (extrair `clientIp` de `site/hosts` pra `src/lib`, mesmo padrão da Tarefa 1 — pode ir no mesmo arquivo `src/lib/catalog-url.ts` ou um novo `src/lib/client-ip.ts`, sua escolha)
+- Modify: `src/modules/materials/service.ts`, `src/modules/sales/proposal-view.ts`, `src/modules/whatsapp/jobs.ts`, `src/modules/whatsapp/send.ts` — **conferir apenas**: esses arquivos importam `quality/preflight`, `quality/semantic`, `quality/rules` ou `site/data` (tipo `Brand`) — todos ficam (quality/preflight/semantic/rules sobrevivem; site/data como re-export sobrevive até a Tarefa 4). Nenhuma mudança esperada aqui; é só a lista de "não mexer" pra não confundir com o resto.
 
-**Interfaces:** nenhuma — estes três módulos, depois da Tarefa 1, não são importados por ninguém fora deles mesmos.
+**Interfaces:** nenhuma nova além do já definido na Tarefa 1. Produz: nenhum arquivo fora de `src/modules/{director,retention,connectors,processes,reputation,seasonal,skills,attendance,meetings,tenders,partnerships,studio,quality-partes-removidas,site,learning}` deveria importar de dentro deles depois deste task — a Tarefa 4 assume isso.
 
-- [ ] **Step 1: Confirmar que nada mais importa esses três módulos**
+- [ ] **Step 1: Confirmar a lista completa, sem confiar só na lista acima**
 
-Run: `grep -rln "modules/retention\|modules/connectors\|modules/processes" src/ tests/ --include=*.ts --include=*.tsx | grep -v "^src/modules/retention\|^src/modules/connectors\|^src/modules/processes"`
-Expected: saída vazia (depois da Tarefa 1 e 2)
+Run: `grep -rlE "@/modules/(director|retention|connectors|processes|reputation|seasonal|skills|attendance|meetings|tenders|partnerships|studio|quality|site|learning)/" src/app src/modules src/lib src/worker --include=*.ts --include=*.tsx | grep -vE "^src/modules/(director|retention|connectors|processes|reputation|seasonal|skills|attendance|meetings|tenders|partnerships|studio|quality|site|learning)/"`
+Compare a saída com a lista de Files acima. Se houver mais algum arquivo não listado, resolva com o mesmo padrão (extrair genérico pra `src/lib`, inlinar o mínimo, ou remover a seção/feature que dependia do módulo cortado) e registre no seu relatório — não precisa parar e perguntar de novo, a menos que seja outra mudança com impacto visível tão grande quanto as 3 que o dono já decidiu.
 
-- [ ] **Step 2: Apagar os diretórios e testes listados**
+- [ ] **Step 2: Aplicar as mudanças listadas, arquivo por arquivo**
 
-- [ ] **Step 3: Typecheck e lint**
+- [ ] **Step 3: Typecheck**
 
-Run: `npm run typecheck && npm run lint`
+Run: `npm run typecheck`
+Expected: PASS (todos os 15 módulos a cortar continuam existindo inteiros nesta tarefa — só perderam quem os chamava de fora)
+
+- [ ] **Step 4: Rodar a suíte completa**
+
+Run: `npm run lint && npm test`
 Expected: PASS
-
-- [ ] **Step 4: Testes**
-
-Run: `npm test`
-Expected: PASS (suíte sem os arquivos apagados)
 
 - [ ] **Step 5: Commit**
 
 ```bash
 git add -A
-git commit -m "feat: remove módulos retention, connectors e processes"
+git commit -m "refactor: 2ª rodada de desacoplamento — agents, alerts, privacy, reports, carteira, catalogo, relatorios, cotacoes, funil, kits, materiais, whatsapp, senha"
 ```
 
-### Task 4: Grupo B — `tenders`, `partnerships`, `seasonal`, `meetings`
+### Task 4: Expurgo atômico dos 15 módulos cortados
+
+> Os módulos a remover têm ciclos de dependência entre si (`director`↔`reputation`↔`connectors`↔`retention`↔`seasonal`↔`processes`↔`skills`; `studio`↔`quality`↔`learning`; `attendance` depende de vários). Não dá pra apagá-los em grupos separados sem deixar o build quebrado no meio de uma tarefa — por isso saem todos juntos, num commit só, depois que a Tarefa 3 garantiu que nada fora deles os importa mais.
 
 **Files:**
-- Delete: `src/modules/tenders/`, `src/modules/partnerships/`, `src/modules/seasonal/`, `src/modules/meetings/`
-- Delete: `src/app/(app)/licitacoes/`, `src/app/(app)/parceiros/`, `src/app/(app)/reunioes/`
-- Delete: `tests/tenders.test.ts`, `tests/partnerships.test.ts`, `tests/seasonal.test.ts`, `tests/seasonal-links.test.ts`, `tests/meetings.test.ts`, `tests/kits-meetings-0043.test.ts`
+- Delete: `src/modules/director/`, `src/modules/retention/`, `src/modules/connectors/`, `src/modules/processes/`, `src/modules/reputation/`, `src/modules/seasonal/`, `src/modules/meetings/`, `src/modules/skills/`, `src/modules/attendance/`, `src/modules/reactivation/`, `src/modules/tenders/`, `src/modules/partnerships/`, `src/modules/studio/`, `src/modules/site/`, `src/modules/learning/`
+- Delete: `src/modules/quality/media.ts`, `src/modules/quality/piece.ts`, `src/modules/quality/post-execution.ts`, `src/modules/quality/reviewer.ts` (o resto de `quality` fica)
+- Delete rotas: `src/app/(app)/comando/`, `src/app/(app)/reativacao/`, `src/app/(app)/atendimento/`, `src/app/(app)/licitacoes/`, `src/app/(app)/parceiros/`, `src/app/(app)/reunioes/`, `src/app/(app)/resultados/`, `src/app/(app)/estudio/`, `src/app/(app)/site/`, `src/app/(app)/skills/`, `src/app/(app)/carteira/feedback/` (depoimentos — só existe pra `reputation`), `src/app/(app)/configuracoes/conexoes/google/` (UI do `connectors` — achada nesta rodada, não estava no plano original), `src/app/(app)/configuracoes/qualidade/` (UI das partes de `quality` que saem — achada nesta rodada)
+- Delete rotas públicas: `src/app/s/`, `src/app/p/`, `src/app/arte/` (serviam só o site público de `site`)
+- Delete: `src/app/api/oauth/connectors/`
+- Modify: `src/app/api/public/` — conferir cada rota (`art`, `material`, `page-view`, `proposal`, `proposal/question`, `quote`, `quote/upload`, `webchat`, `whatsapp-click`) no Step 1: todas que existem só para alimentar o site público (`s/[slug]`) ou cotação pública saem junto; se alguma for usada por outra coisa que fica, mantenha só essa
+- Modify: `src/proxy.ts` (remove o desvio pro proxy de `site` antes da sessão interna)
+- Delete testes: `tests/retention.test.ts`, `tests/connectors.test.ts`, `tests/connectors-content.test.ts`, `tests/connectors-documents.test.ts`, `tests/processes.test.ts`, `tests/tenders.test.ts`, `tests/partnerships.test.ts`, `tests/seasonal.test.ts`, `tests/seasonal-links.test.ts`, `tests/meetings.test.ts`, `tests/kits-meetings-0043.test.ts`, `tests/attendance.test.ts`, `tests/attendance-proposals.test.ts`, `tests/attendance-reply.test.ts`, `tests/reactivation.test.ts`, `tests/director.test.ts`, `tests/director-delegation.test.ts`, `tests/director-reputation.test.ts`, `tests/learning.test.ts`, `tests/learning-versions.test.ts`, `tests/marketing-reputation.test.ts`, `tests/studio.test.ts`, `tests/studio-library.test.ts`, `tests/ads-marketing-studio-delta22.test.ts`, `tests/site.test.ts`, `tests/site-proxy.test.ts`, `tests/skills.test.ts`, `tests/skills-consumo.test.ts`
+- Modify: `tests/quality.test.ts` (reescrever sem os casos de `media`/`piece`/`post-execution`/`reviewer` — manter só `preflight`/`semantic`/`rules`)
 
-**Interfaces:** nenhuma externa, mesma checagem da Tarefa 3. `seasonal` não tem rota própria encontrada nesta checagem — conferir no Step 1 se existe uma antes de seguir sem apagar rota nenhuma pra ele.
+**Interfaces:** consome o resultado da Tarefa 3 (nada fora destes 15 módulos os importa mais). Nenhuma produzida — este é o fim da linha pra esses módulos.
 
-- [ ] **Step 1: Confirmar que nada mais importa, e procurar rota de `seasonal` se houver**
+- [ ] **Step 1: Confirmar, de novo, que nada fora dos 15 módulos + partes de `quality` listadas os importa**
 
-Run: `grep -rln "modules/tenders\|modules/partnerships\|modules/seasonal\|modules/meetings" src/ tests/ --include=*.ts --include=*.tsx | grep -v "^src/modules/tenders\|^src/modules/partnerships\|^src/modules/seasonal\|^src/modules/meetings"`
-Expected: saída vazia
+Run: `grep -rlE "@/modules/(director|retention|connectors|processes|reputation|seasonal|skills|attendance|meetings|tenders|partnerships|studio|site|learning|reactivation)/" src/app src/modules src/lib src/worker --include=*.ts --include=*.tsx | grep -vE "^src/modules/(director|retention|connectors|processes|reputation|seasonal|skills|attendance|meetings|tenders|partnerships|studio|site|learning|reactivation)/"`
+Run também pra `quality/(media|piece|post-execution|reviewer)`: `grep -rlE "@/modules/quality/(media|piece|post-execution|reviewer)" src/app src/modules src/lib src/worker --include=*.ts --include=*.tsx`
+Expected: ambos vazios. Se não estiverem, **pare e reporte BLOCKED** — não convém decidir mais uma mudança de escopo sozinho nesta tarefa; já foram duas rodadas de desacoplamento, uma terceira supresa é sinal de que o levantamento original do plano era mais incompleto do que o normal, e o controlador deve decidir se leva de volta ao dono de novo.
 
-- [ ] **Step 2: Apagar os diretórios, rotas e testes listados**
+- [ ] **Step 2: Mapear as rotas de `src/app/api/public/`**
 
-- [ ] **Step 3: Typecheck, lint, testes**
+Run: `grep -rln "modules/site" src/app/api/public/`
+Decida, por rota, se sai (alimenta só o site público) ou fica.
+
+- [ ] **Step 3: Apagar tudo listado (módulos, partes de `quality`, rotas internas e públicas, API pública decidida no Step 2, testes)**
+
+- [ ] **Step 4: Remover o desvio de `site` em `src/proxy.ts`**
+
+- [ ] **Step 5: Reescrever `tests/quality.test.ts`**
+
+- [ ] **Step 6: Typecheck, lint, testes**
 
 Run: `npm run typecheck && npm run lint && npm test`
 Expected: PASS
 
-- [ ] **Step 4: Commit**
+- [ ] **Step 7: Commit**
 
 ```bash
 git add -A
-git commit -m "feat: remove módulos tenders, partnerships, seasonal e meetings"
-```
-
-### Task 5: Grupo C — `attendance`, `reactivation`
-
-**Files:**
-- Delete: `src/modules/attendance/`, `src/modules/reactivation/`
-- Delete: `src/app/(app)/atendimento/`, `src/app/(app)/reativacao/`
-- Delete: `tests/attendance.test.ts`, `tests/attendance-proposals.test.ts`, `tests/attendance-reply.test.ts`, `tests/reactivation.test.ts`
-- Modify: `src/modules/cadence/send.ts:21` (removido já na Tarefa 1? **Não** — essa linha (`ingestReply` de `@/modules/attendance/email`) não estava na lista da Tarefa 1; tratar aqui)
-
-**Interfaces:** `cadence/send.ts` usa `ingestReply` de `attendance/email` — confirmar no Step 1 o que essa função faz e decidir: se for só log/registro de resposta recebida por cadência, inlinar o mínimo necessário dentro de `cadence`; se for mais, é sinal de que `attendance` não é tão isolado quanto pensado — nesse caso, parar e levar de volta ao dono antes de apagar (ver Review Focus).
-
-- [ ] **Step 1: Ler `cadence/send.ts` e `attendance/email.ts` e decidir a extração**
-
-Run: `grep -n "ingestReply" -r src/modules/cadence src/modules/attendance`
-
-- [ ] **Step 2: Extrair ou inlinar o mínimo de `ingestReply` em `cadence`, remover o import de `attendance`**
-
-- [ ] **Step 3: Confirmar que nada mais importa `attendance`/`reactivation`**
-
-Run: `grep -rln "modules/attendance\|modules/reactivation" src/ tests/ --include=*.ts --include=*.tsx | grep -v "^src/modules/attendance\|^src/modules/reactivation"`
-Expected: saída vazia
-
-- [ ] **Step 4: Apagar os diretórios, rotas e testes**
-
-- [ ] **Step 5: Typecheck, lint, testes**
-
-Run: `npm run typecheck && npm run lint && npm test`
-Expected: PASS
-
-- [ ] **Step 6: Commit**
-
-```bash
-git add -A
-git commit -m "feat: remove módulos attendance e reactivation"
-```
-
-### Task 6: Grupo D — `director`, `learning`, `resultados`, `comando`
-
-**Files:**
-- Delete: `src/modules/director/`, `src/modules/learning/`
-- Delete: `src/app/(app)/comando/`, `src/app/(app)/resultados/`
-- Delete: `tests/director.test.ts`, `tests/director-delegation.test.ts`, `tests/learning.test.ts`, `tests/learning-versions.test.ts`
-- Note: `tests/director-reputation.test.ts` fica para a Tarefa 7 (depende também de `reputation`)
-
-**Interfaces:** nenhuma — depois da Tarefa 1 (que tratou `ai/service.ts`), nada fora de `director`/`learning` os importa.
-
-- [ ] **Step 1: Confirmar**
-
-Run: `grep -rln "modules/director\|modules/learning" src/ tests/ --include=*.ts --include=*.tsx | grep -v "^src/modules/director\|^src/modules/learning\|director-reputation"`
-Expected: saída vazia
-
-- [ ] **Step 2: Apagar**
-
-- [ ] **Step 3: Typecheck, lint, testes**
-
-Run: `npm run typecheck && npm run lint && npm test`
-Expected: PASS
-
-- [ ] **Step 4: Commit**
-
-```bash
-git add -A
-git commit -m "feat: remove módulos director e learning"
-```
-
-### Task 7: Grupo E — `reputation` e o acoplamento com `carteira/feedback`
-
-**Files:**
-- Delete: `src/modules/reputation/`
-- Delete: `src/app/(app)/carteira/feedback/` (depoimentos/avaliação — único propósito é `reputation`)
-- Delete: `tests/director-reputation.test.ts`, `tests/marketing-reputation.test.ts`
-- Modify: `src/modules/marketing/report-data.ts` e `report.ts` (conferir e remover qualquer seção de relatório que só exista pra mostrar dado de `reputation`)
-
-**Interfaces:** nenhuma — `carteira/feedback` e os dois relatórios de `marketing` são os únicos consumidores fora do próprio módulo (achados nesta conversa).
-
-- [ ] **Step 1: Confirmar o uso em `marketing/report-data.ts` e `report.ts`**
-
-Run: `grep -n "reputation\|google-reviews" src/modules/marketing/report-data.ts src/modules/marketing/report.ts`
-
-- [ ] **Step 2: Remover a seção de reputação desses dois arquivos**
-
-- [ ] **Step 3: Confirmar que nada mais importa `reputation`**
-
-Run: `grep -rln "modules/reputation" src/ tests/ --include=*.ts --include=*.tsx | grep -v "^src/modules/reputation"`
-Expected: saída vazia
-
-- [ ] **Step 4: Apagar `src/modules/reputation/`, `src/app/(app)/carteira/feedback/` e os testes listados**
-
-- [ ] **Step 5: Typecheck, lint, testes**
-
-Run: `npm run typecheck && npm run lint && npm test`
-Expected: PASS
-
-- [ ] **Step 6: Commit**
-
-```bash
-git add -A
-git commit -m "feat: remove módulo reputation e a página de depoimentos"
-```
-
-### Task 8: Grupo F — `studio`, `quality` (trimmed), `site`, `skills`
-
-**Files:**
-- Delete: `src/modules/studio/`
-- Delete: `src/modules/quality/media.ts`, `src/modules/quality/piece.ts`, `src/modules/quality/post-execution.ts`, `src/modules/quality/reviewer.ts` (o resto de `quality` fica, ver Tarefa 1)
-- Delete: `src/modules/site/` (depois de confirmar que `data.ts`, `form.ts`, `origin.ts` já não têm as 4 funções extraídas na Tarefa 1)
-- Delete: `src/modules/skills/`
-- Delete: `src/app/(app)/estudio/`, `src/app/(app)/site/`, `src/app/s/`, `src/app/p/`, `src/app/arte/` (rotas públicas — existiam só pra servir o site público e cotação pública de `site`), `src/app/(app)/skills/`
-- Delete: `tests/studio.test.ts`, `tests/studio-library.test.ts`, `tests/ads-marketing-studio-delta22.test.ts`, `tests/quality.test.ts` (reescrever, não só apagar — ver Step 2), `tests/quality-media-post.test.ts`, `tests/site.test.ts`, `tests/site-proxy.test.ts`, `tests/skills.test.ts`, `tests/skills-consumo.test.ts`
-- Modify: `src/proxy.ts` (hoje desvia pro proxy de `site` antes da sessão interna — remover esse desvio; conferir `src/modules/site/proxy.ts` antes de apagar)
-
-**Interfaces:** consome o resultado da Tarefa 1 (as 4 funções já extraídas de `site`, `quality` já trimmed). `src/app/api/public/quote` (fluxo de cotação pública citado em `ARQUITETURA.md`) também depende de `site` — confirmar no Step 1 e decidir se esse endpoint de API sai junto (provavelmente sim, já que não há mais site público pra gerar o lead).
-
-- [ ] **Step 1: Mapear tudo que depende de `site`/`studio`/`skills` antes de apagar, incluindo API pública**
-
-Run: `grep -rln "modules/site\|modules/studio\|modules/skills" src/app/api src/app/s src/app/p src/app/arte src/proxy.ts`
-
-- [ ] **Step 2: Reescrever `tests/quality.test.ts` sem os casos de `media`/`piece`/`post-execution`/`reviewer`**
-
-Manter só os testes de `preflight`/`semantic`/`rules`.
-
-- [ ] **Step 3: Remover o desvio de `site` em `src/proxy.ts`**
-
-- [ ] **Step 4: Apagar os módulos, rotas e testes listados (depois de resolver o Step 1)**
-
-- [ ] **Step 5: Typecheck, lint, testes**
-
-Run: `npm run typecheck && npm run lint && npm test`
-Expected: PASS
-
-- [ ] **Step 6: Commit**
-
-```bash
-git add -A
-git commit -m "feat: remove módulos studio, site e skills; reduz quality ao preflight/semântica"
+git commit -m "feat: remove os 15 módulos cortados (director, retention, connectors, processes, reputation, seasonal, meetings, skills, attendance, reactivation, tenders, partnerships, studio, site, learning) e reduz quality ao preflight/semântica/regras"
 ```
 
 ---
 
 ## Fase 4 — Simplificar (não remover) `ads`, `intel`, `marketing`, `cadence`
 
-### Task 9: Trimar `ads` para conexão + leitura de métrica, `intel` sem concorrência/calendário
+### Task 5: Trimar `ads` para conexão + leitura de métrica, `intel` sem concorrência/calendário
 
 **Files:**
 - Delete em `src/modules/ads/`: `executor.ts`, `publish.ts`, `send.ts`, `leads.ts`, `lead-intake.ts`, `form.ts`, `funnel.ts`, `audience.ts`, `placements.ts`, `reservation.ts`, `proposals.ts`, `studio-piece.ts`, `conversions.ts`, `conversion-payloads.ts`, `check.ts`, `emergency-pause.ts`, `gate.ts`, `terms.ts`, `consent.ts`, `import.ts`, `reconcile-job.ts`, `external.ts`, `spec.ts` (conferir cada um no Step 1 — alguns podem ser usados por `metrics.ts`/`analysis.ts`/`recommend.ts` e precisam ficar ou ser fundidos)
@@ -353,7 +256,7 @@ git commit -m "feat: remove módulos studio, site e skills; reduz quality ao pre
 - Delete: `src/app/(app)/calendario/`, `src/app/(app)/concorrencia/`
 - Modify: `src/lib/roles.ts` (os itens `/calendario` e `/concorrencia` já saíram na Tarefa 2 — conferir)
 - Modify: `src/app/(app)/anuncios/` (telas que hoje criam/editam campanha saem; fica só o painel de métrica — mapear no Step 1)
-- Delete: `tests/ads-marketing-studio-delta22.test.ts` (se ainda não apagado na Tarefa 8), outros testes de `ads` específicos de criação de campanha (mapear no Step 1)
+- Delete: `tests/ads-marketing-studio-delta22.test.ts` (se ainda não apagado na Tarefa 4), outros testes de `ads` específicos de criação de campanha (mapear no Step 1)
 
 **Interfaces:**
 - Produz: `src/modules/ads` só exporta funções de conexão (`connectAccount`, etc., nomes a conferir no código) e leitura (`fetchMetrics`, `analyze`, `recommend` — nomes a conferir). Nenhum código fora de `ads` deveria depender dos arquivos removidos; conferir no Step 1.
@@ -385,13 +288,13 @@ git add -A
 git commit -m "refactor: ads vira leitura de métrica; intel perde concorrência e calendário"
 ```
 
-### Task 10: Trimar `marketing` (sem agente de tráfego) e confirmar `cadence`
+### Task 6: Trimar `marketing` (sem agente de tráfego) e confirmar `cadence`
 
 **Files:**
 - Delete em `src/modules/marketing/`: `agent.ts` (agente `traffic`), e qualquer arquivo só usado por ele (mapear no Step 1)
-- Keep: `attribution.ts`, `channels.ts`, `report.ts`, `report-data.ts` (já trimmed na Tarefa 7), `jobs.ts` (sem o job do agente de tráfego)
+- Keep: `attribution.ts`, `channels.ts`, `report.ts`, `report-data.ts` (confirmado na Tarefa 3 que não depende de reputation — nada a trimar), `jobs.ts` (sem o job do agente de tráfego)
 - Modify: `src/worker/tick.ts` (remover o job do agente `traffic` de `marketing`, se registrado à parte)
-- Test: `tests/cadence*.test.ts` — rodar sem alterar; é só confirmação de que `cadence` não quebrou com as remoções das Tarefas 3–9
+- Test: `tests/cadence*.test.ts` — rodar sem alterar; é só confirmação de que `cadence` não quebrou com as remoções das Tarefas 3-4
 
 **Interfaces:** nenhuma nova.
 
@@ -405,7 +308,7 @@ Run: `grep -rln "marketing/agent" src/`
 - [ ] **Step 3: Rodar a suíte completa de `cadence`**
 
 Run: `npm test -- cadence`
-Expected: PASS (confirma que a Tarefa 5, Step 1-2, não deixou `cadence` quebrado)
+Expected: PASS (confirma que as Tarefas 3-4 não deixaram `cadence` quebrado)
 
 - [ ] **Step 4: Typecheck, lint, testes**
 
@@ -423,7 +326,7 @@ git commit -m "refactor: marketing perde o agente de tráfego"
 
 ## Fase 5 — Verificação final, migração e documentação
 
-### Task 11: Suíte completa e verificador de telas
+### Task 7: Suíte completa e verificador de telas
 
 **Files:** nenhum arquivo de produto — só verificação.
 
@@ -437,9 +340,9 @@ Expected: PASS em tudo (o `build` precisa das variáveis fictícias, como no CI 
 Run: `npm run test:ui`
 Expected: PASS, sem link morto pras rotas apagadas (ele navega pelo menu; se um item de menu sumiu mas a rota ficou, ou vice-versa, aparece aqui)
 
-- [ ] **Step 3: Se algo falhar, voltar à tarefa correspondente, corrigir, re-rodar este step — não seguir pra Tarefa 12 com falha pendente**
+- [ ] **Step 3: Se algo falhar, voltar à tarefa correspondente, corrigir, re-rodar este step — não seguir pra Tarefa 8 com falha pendente**
 
-### Task 12: Migração 0065 — `DROP` das tabelas dos módulos removidos (não aplicada)
+### Task 8: Migração 0065 — `DROP` das tabelas dos módulos removidos (não aplicada)
 
 **Files:**
 - Create: `supabase/migrations/0065_remove_cut_modules.sql`
@@ -473,7 +376,7 @@ git add supabase/migrations/0065_remove_cut_modules.sql tests/rls-matrix.test.ts
 git commit -m "feat: migração 0065 (não aplicada) remove tabelas dos módulos cortados"
 ```
 
-### Task 13: Atualizar a documentação
+### Task 9: Atualizar a documentação
 
 **Files:**
 - Modify: `README.md` (visão, estrutura resumida, lista de migrações)
