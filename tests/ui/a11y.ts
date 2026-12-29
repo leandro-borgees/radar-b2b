@@ -9,7 +9,7 @@ import { TOKENS } from "./seed";
 
 const ROUTES = [
   "/operacoes", "/inicio", "/hoje", "/agentes", "/agentes/{task}", "/anuncios", "/anuncios/autorizacoes", "/anuncios/conexoes", "/anuncios/metricas",
-  "/anuncios/recomendacoes", "/anuncios/{campaign}", "/artes", "/artes/{quote}", "/assistente", "/atendimento", "/atendimento/conhecimento",
+  "/anuncios/{campaign}", "/artes", "/artes/{quote}", "/assistente", "/atendimento", "/atendimento/conhecimento",
   "/atendimento/webchat", "/atendimento/{opp}", "/cadencias", "/calendario", "/carteira", "/catalogo", "/catalogo/pendencias", "/catalogo/{product}",
   "/comando", "/comando/aprovacoes", "/concorrencia", "/concorrencia/coleta", "/configuracoes", "/configuracoes/auditoria", "/configuracoes/carteira",
   "/configuracoes/conexoes", "/configuracoes/provedores", "/configuracoes/equipe", "/configuracoes/etapas", "/configuracoes/operacao", "/configuracoes/radar", "/configuracoes/tarefas",

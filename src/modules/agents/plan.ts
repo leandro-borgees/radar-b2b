@@ -2,7 +2,7 @@
 export type PlanFacts = {
   day: string; newSignals: number; overdueFollowups: number; openTasksDue: number; classA: number;
   unanswered: number; pendingApprovals: number; failedTasks: number; waitingHuman: number; failedSources: number;
-  slaOverdue?: number; adRecommendations?: number; connectionErrors?: number; expiringAuthorizations?: number;
+  slaOverdue?: number; connectionErrors?: number; expiringAuthorizations?: number;
 };
 
 /** Zero em `limitCents` = verba não informada; `spentCents` nulo = nenhum gasto registrado no mês. */
@@ -39,7 +39,6 @@ export function buildPlan(f: PlanFacts): Priority[] {
     [f.classA, "oportunidade(s) classe A em aberto", "/hoje?classe=A", true],
     [f.newSignals, "sinal(is) novo(s) para triar", "/sinais", true],
     [f.connectionErrors ?? 0, "conta(s) de anúncio ou canal com erro", "/anuncios/conexoes", true],
-    [f.adRecommendations ?? 0, "recomendação(ões) de anúncio para decidir", "/anuncios/recomendacoes", true],
     [f.waitingHuman, "tarefa(s) de agente pedindo sua revisão", "/agentes?status=waiting_human", true],
     [f.failedTasks, "tarefa(s) de agente com falha", "/agentes?status=failed", false],
     [f.failedSources, "fonte(s) com falha de coleta", "/sinais/fontes", false],

@@ -1,4 +1,4 @@
-/** Os 13 agentes operacionais: objetivo, ferramentas permitidas e nível de modelo padrão. Sem banco. */
+/** Os 12 agentes operacionais: objetivo, ferramentas permitidas e nível de modelo padrão. Sem banco. */
 import type { Tier } from "@/modules/ai/provider";
 import type { ToolDef } from "./types";
 
@@ -28,9 +28,6 @@ export const AGENTS: AgentDef[] = [
   { key: "attendance", label: "Atendimento comercial", tier: "standard",
     objective: "Receber, qualificar, recomendar produtos e passar para o operador.",
     tools: [read("crm.read", "Ler oportunidades"), read("catalog.read", "Ler catálogo"), read("knowledge.read", "Ler base de conhecimento"), draft("qualification.save", "Salvar qualificação e resposta sugerida"), write("quotes.draft", "Criar rascunho de cotação"), external("whatsapp.reply", "Responder o cliente no WhatsApp (resposta automática)")] },
-  { key: "traffic", label: "Gestor de tráfego", tier: "standard",
-    objective: "Analisar mídia, recomendar e executar apenas mudanças autorizadas.",
-    tools: [read("ads.read", "Ler campanhas e métricas"), draft("recommendations.save", "Registrar recomendações")] },
   { key: "creative", label: "Estúdio criativo", tier: "standard",
     objective: "Gerar textos, imagens, vídeos e materiais comerciais originais.",
     tools: [read("catalog.read", "Ler catálogo"), draft("assets.save", "Salvar rascunhos de material"), external("media.generate", "Gerar mídia em provedor pago")] },

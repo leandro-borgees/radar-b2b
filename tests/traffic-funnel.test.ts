@@ -1,7 +1,6 @@
 import { beforeAll, describe, expect, it } from "vitest";
 import type { PGlite } from "@electric-sql/pglite";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { analyze, saveRecommendations } from "@/modules/ads/analysis";
 import { diagnose, loadFunnel, type FunnelLead } from "@/modules/ads/funnel";
 import { DEFAULT_STAGES } from "@/modules/crm/types";
 import { freshDb, seedWorkspace } from "./db-harness";
@@ -75,24 +74,5 @@ describe("funil por campanha", () => {
     const f = await loadFunnel(db, ws, "media", PERIOD, TZ, "first", NOW);
     expect(f.can.pipeline).toBe(false);
     expect(f.rows[0].quoted).toBeNull();
-  });
-
-  it("recomendações antigas sobrevivem junto das do funil", async () => {
-    const list = await analyze(db, ws, TZ, NOW);
-    await saveRecommendations(db, ws, list);
-    const again = await saveRecommendations(db, ws, await analyze(db, ws, TZ, NOW));
-    expect(again.created).toBe(0);
-    expect(list.map((r) => r.kind)).toContain("sample");
-    expect((await pg.query("select 1 from ad_recommendations where workspace_id = $1", [ws])).rows).toHaveLength(list.length);
-  });
-
-  it("não culpa a página de quem capta pelo formulário da plataforma", async () => {
-    await pg.query(`insert into ad_metrics (workspace_id, channel, campaign_external_id, day, cost_cents, impressions, clicks, source)
-      values ($1,'google_search','333','2026-06-05',10000,9000,400,'api')`, [ws]);
-    const id = await opp({ campaign: "333", key: "formulário" });
-    const kinds = async () => (await analyze(db, ws, TZ, NOW)).filter((r) => r.dedupe_key.includes(":333:")).map((r) => r.kind);
-    expect(await kinds()).toContain("landing_page");
-    await pg.query("update opportunities set attributed_origin = attributed_origin || '{\"form_id\":\"9\"}' where id = $1", [id]);
-    expect(await kinds()).not.toContain("landing_page");
   });
 });

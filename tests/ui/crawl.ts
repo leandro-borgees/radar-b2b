@@ -123,7 +123,7 @@ async function main() {
     const only = process.env.UI_ONLY?.split(",");
     const listed: [string, string][] = [
       "/", "/operacoes", "/inicio", "/hoje", "/agentes", `/agentes/{task}`, "/anuncios", "/anuncios/autorizacoes", "/anuncios/conexoes", "/anuncios/metricas",
-      "/anuncios/recomendacoes", "/anuncios/{campaign}", "/artes", "/artes/{quote}", "/assistente",
+      "/anuncios/{campaign}", "/artes", "/artes/{quote}", "/assistente",
       "/cadencias", "/carteira", "/catalogo", "/catalogo/pendencias", "/catalogo/{product}",
       "/configuracoes", "/configuracoes/auditoria", "/configuracoes/carteira", "/configuracoes/conexoes", "/configuracoes/provedores", "/configuracoes/equipe", "/configuracoes/etapas",
       "/configuracoes/operacao", "/configuracoes/radar", "/configuracoes/tarefas", "/cotacoes", "/cotacoes/financeiro", "/cotacoes/gerar", "/cotacoes/pedido/{request}",

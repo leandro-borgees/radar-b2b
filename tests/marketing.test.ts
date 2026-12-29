@@ -3,9 +3,6 @@ import { join } from "node:path";
 import { beforeAll, describe, expect, it } from "vitest";
 import type { PGlite } from "@electric-sql/pglite";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { analyze, saveRecommendations } from "@/modules/ads/analysis";
-import { recommend, type MetricRow } from "@/modules/ads/recommend";
-import { parseTermsCsv, storeTerms } from "@/modules/ads/terms";
 import { moveStage } from "@/modules/crm/service";
 import { DEFAULT_STAGES } from "@/modules/crm/types";
 import { syncTouchpoints } from "@/modules/marketing/attribution";
@@ -84,34 +81,6 @@ describe("relatório por canal", () => {
   });
 });
 
-describe("recomendações e termos", () => {
-  const row = (extra: Partial<MetricRow>): MetricRow => ({
-    channel: "google_search", campaign_external_id: "10", creative_key: "", currency: "BRL", source: "api",
-    cost_cents: 5000, impressions: 5000, clicks: 200, ...extra,
-  });
-  it("amostra insuficiente, rastreamento ausente, desperdício e termo", () => {
-    expect(recommend({ metrics: [row({ clicks: 5 })], terms: [], leads: new Map() })[0]).toMatchObject({ kind: "sample", confidence: "insufficient" });
-    expect(recommend({ metrics: [row({})], terms: [], leads: new Map() })[0].kind).toBe("tracking");
-    const other = row({ campaign_external_id: "11", clicks: 5 });
-    const found = (gaps?: Set<string>) => recommend({ metrics: [row({}), other], terms: [], leads: new Map([["11", 1]]), gaps })[0].kind;
-    expect(found()).toBe("waste");
-    // Lead pago sem campanha no mesmo canal: pode ser desta campanha.
-    expect(found(new Set(["google_search"]))).toBe("tracking");
-    // Lead identificado só em outro canal não prova que o rastreamento deste funciona.
-    expect(recommend({ metrics: [row({}), { ...other, channel: "instagram" }], terms: [], leads: new Map([["11", 1]]) })[0].kind).toBe("tracking");
-    expect(recommend({ metrics: [row({ source: "demo" })], terms: [], leads: new Map() })).toEqual([]);
-    const term = { campaign_external_id: "10", term: "grátis", cost_cents: 500, clicks: 6, conversions: 0, source: "file" };
-    expect(recommend({ metrics: [], terms: [term, term], leads: new Map() })[0]).toMatchObject({ kind: "negative_term", sample_size: 12 });
-    expect(recommend({ metrics: [], terms: [{ ...term, clicks: 50, conversions: 1 }], leads: new Map() })).toEqual([]);
-  });
-  it("CSV soma linhas repetidas e recusa valor inválido", () => {
-    const head = "data;campanha_id;termo;custo;cliques;conversoes\n";
-    expect(parseTermsCsv(`${head}2026-12-20;10;Caneca;1,00;2;0\n20/12/2026;10;caneca;2,00;3;1`).rows)
-      .toEqual([expect.objectContaining({ term: "caneca", cost_cents: 300, clicks: 5, conversions: 1 })]);
-    expect(parseTermsCsv(`${head}2026-13-40;10;x;1;2;0`).errors).toHaveLength(1);
-  });
-});
-
 describe("fluxo no banco", () => {
   let pg: PGlite, db: SupabaseClient, ws: string, accountB: string;
   const one = async <T>(sql: string, params: unknown[] = []) => (await pg.query<T>(sql, params)).rows[0];
@@ -169,15 +138,5 @@ describe("fluxo no banco", () => {
     await pg.query("insert into quote_requests (workspace_id, protocol, idempotency_key, name, phone, origin, opportunity_id) select $1,'P-1','k1','Ana','11999998888','{\"channel\":\"site\"}', id from opportunities limit 1", [ws]);
     expect(await syncTouchpoints(db, ws)).toBe(1);
     expect(await syncTouchpoints(db, ws)).toBe(0);
-  });
-
-  it("recomendações são gravadas uma vez e o descarte é respeitado", async () => {
-    const today = new Date().toISOString().slice(0, 10);
-    await storeTerms(db, ws, [{ campaign_external_id: "900", term: "grátis", day: today, cost_cents: 900, clicks: 15, conversions: 0, source: "file" }]);
-    const list = await analyze(db, ws, TZ);
-    expect((await saveRecommendations(db, ws, list)).created).toBeGreaterThan(0);
-    await pg.query("update ad_recommendations set status = 'dismissed'");
-    expect((await saveRecommendations(db, ws, list)).created).toBe(0);
-    expect((await pg.query("select 1 from ad_recommendations where status = 'open'")).rows).toHaveLength(0);
   });
 });

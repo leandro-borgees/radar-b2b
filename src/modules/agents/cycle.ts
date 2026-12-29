@@ -1,7 +1,7 @@
 /**
  * Ciclo comercial do diretor: um grafo durável em agent_tasks (parent_task_id = o ciclo, depends_on = ordem).
  * plano do dia e da semana -> descoberta -> aceite dos sinais aptos -> enriquecimento -> qualidade -> score -> abordagem -> cadência;
- * em paralelo, atendimento, mídia, criação, parcerias, compras públicas e retenção; depois análise e consolidação.
+ * em paralelo, atendimento, criação, parcerias, compras públicas e retenção; depois análise e consolidação.
  * As dependências só apontam para tarefas já criadas, então não há como formar ciclo; nenhuma etapa cria outro ciclo.
  */
 import { today } from "@/lib/format";
@@ -36,7 +36,6 @@ type Step = Pick<NewTask, "agent" | "kind" | "title" | "createdBy" | "priority" 
  * Opcionais: a falha de uma não derruba o ciclo.
  */
 const SIDE: Step[] = [
-  { key: "traffic", agent: "traffic", kind: "analyze", title: "Analisar mídia dos últimos 30 dias", priority: 50 },
   { key: "creative", agent: "creative", kind: "creative.draft", title: "Rascunhar material dos briefings sem peça", priority: 40 },
   { key: "partners", agent: "partners", kind: "partners.discover", title: "Localizar potenciais parceiros na base", priority: 35 },
   { key: "tenders", agent: "tenders", kind: "tenders.scan", title: "Buscar editais no PNCP", priority: 35 },

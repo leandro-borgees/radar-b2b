@@ -2,11 +2,9 @@
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import type { PGlite } from "@electric-sql/pglite";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { proposeAudience } from "@/modules/ads/audience";
 import { loadFreshness } from "@/modules/ads/freshness";
 import { diagnose } from "@/modules/ads/funnel";
 import { json, waiting } from "@/modules/ads/http";
-import { propose } from "@/modules/ads/proposals";
 import { brandGuidance, loadBrand, saveBrand } from "@/modules/marketing/brand";
 import { createItem, setOwner, suggestEditorial } from "@/modules/marketing/editorial";
 import { freshDb, seedWorkspace } from "./db-harness";
@@ -30,37 +28,6 @@ describe("429 e quota", () => {
     const f = vi.fn<typeof fetch>().mockResolvedValue(reply(429, {}, { "retry-after": "3600" }));
     await expect(json(f, "https://x.invalid", {}, { read: true })).rejects.toMatchObject({ status: 429 });
     expect(f).toHaveBeenCalledTimes(1);
-  });
-});
-
-describe("pausa e público só com dado real", () => {
-  const campaign = { external_id: "1", channel: "google_search" as const, daily_budget_cents: 2000, spec: {}, name: "C" };
-  const row = (over: Record<string, unknown> = {}) => ({ channel: "google_search", campaign_external_id: "1", creative_key: "", currency: "BRL", source: "api", cost_cents: 9000, impressions: 5000, clicks: 400, day: "2026-12-25", ...over });
-  const kinds = (o: { metrics?: ReturnType<typeof row>[]; leads?: number }) => propose({
-    metrics: o.metrics ?? [row()], terms: [], hasPiece: false, today: "2026-12-26", campaigns: [campaign],
-    // Outra campanha do canal com lead prova que o rastreamento funciona.
-    leads: new Map([["2", 1], ...(o.leads ? [["1", o.leads] as [string, number]] : [])]),
-  }).map((r) => r.kind);
-  const other = row({ campaign_external_id: "2", clicks: 1, cost_cents: 1 });
-  it("sugere pausa no lugar da redução de verba", () => {
-    const list = kinds({ metrics: [row(), other] });
-    expect(list).toContain("pause");
-    expect(list).not.toContain("budget");
-  });
-  it.each([
-    ["demonstração", { metrics: [row({ source: "demo" }), other] }],
-    ["dado velho", { metrics: [row({ day: "2026-12-10" }), other] }],
-    ["amostra pequena", { metrics: [row({ clicks: 120 }), other] }],
-    ["sem gasto recente", { metrics: [row({ day: "2026-12-10" }), row({ cost_cents: 0 }), other] }],
-    ["com lead", { metrics: [row(), other], leads: 1 }],
-  ])("não sugere pausa com %s", (_n, o) => expect(kinds(o)).not.toContain("pause"));
-  it("público exige duas faixas com amostra e diferença", () => {
-    const c = [{ external_id: "1", name: "C", spec: {} }];
-    const age = (a: string, impressions: number, clicks: number) => ({ campaign_id: "1", age: a, impressions: String(impressions), clicks: String(clicks) });
-    expect(proposeAudience([age("25-34", 2000, 60), age("45-54", 2000, 10)], c)[0]).toMatchObject({ kind: "audience", title: expect.stringContaining("25-34") });
-    expect(proposeAudience([age("25-34", 2000, 60), age("45-54", 500, 1)], c)).toEqual([]);
-    expect(proposeAudience([age("25-34", 2000, 20), age("45-54", 2000, 18)], c)).toEqual([]);
-    expect(proposeAudience([age("Unknown", 2000, 90), age("45-54", 2000, 10)], c)).toEqual([]);
   });
 });
 

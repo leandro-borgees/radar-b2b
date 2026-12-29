@@ -33,10 +33,10 @@ describe("interrupção geral", () => {
 
 describe("plano do diretor", () => {
   const facts: PlanFacts = { day: "2026-12-10", newSignals: 0, overdueFollowups: 0, openTasksDue: 0, classA: 0, unanswered: 0,
-    pendingApprovals: 0, failedTasks: 0, waitingHuman: 0, failedSources: 0, slaOverdue: 2, adRecommendations: 1 };
+    pendingApprovals: 0, failedTasks: 0, waitingHuman: 0, failedSources: 0, slaOverdue: 2, connectionErrors: 1 };
 
   it("aponta atraso, anúncios e ritmo de verba", () => {
-    expect(buildPlan(facts).map((p) => p.href)).toEqual(["/atendimento", "/anuncios/recomendacoes"]);
+    expect(buildPlan(facts).map((p) => p.href)).toEqual(["/atendimento", "/anuncios/conexoes"]);
     expect(buildRisks(facts, { limitCents: 100_000, spentCents: 50_000 }).join(" ")).toContain("No ritmo atual");
     expect(buildRisks({ ...facts, slaOverdue: 0 }, { limitCents: 0, spentCents: null })).toEqual([]);
   });

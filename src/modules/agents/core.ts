@@ -31,7 +31,6 @@ export async function planFacts(ctx: AgentContext): Promise<PlanFacts> {
     classA: await count(ctx, "opportunities", (q) => q.eq("score_class", "A").is("won_at", null).is("loss_reason", null)),
     unanswered: leads.waiting,
     slaOverdue: leads.overdue,
-    adRecommendations: await count(ctx, "ad_recommendations", (q) => q.eq("status", "open")),
     connectionErrors: await count(ctx, "connections", (q) => q.eq("status", "error")),
     expiringAuthorizations: await count(ctx, "ad_authorizations", (q) => q.is("revoked_at", null)
       .gt("expires_at", now).lte("expires_at", new Date(Date.now() + 3 * 86_400_000).toISOString())),

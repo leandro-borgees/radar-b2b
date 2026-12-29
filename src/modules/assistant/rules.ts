@@ -16,7 +16,7 @@ export const fold = (s: string) => s.normalize("NFD").replace(/[\u0300-\u036f]/g
 const AGENT_ALIASES: [string, string][] = [
   ["plano do dia", "director"], ["diretor", "director"], ["qualidade", "quality"], ["conferencia", "quality"],
   ["mercado", "market"], ["pesquisa", "research"], ["enriquecimento", "enrichment"], ["prospeccao", "prospecting"],
-  ["atendimento", "attendance"], ["trafego", "traffic"], ["criativo", "creative"], ["estudio", "creative"],
+  ["atendimento", "attendance"], ["criativo", "creative"], ["estudio", "creative"],
   ["parceria", "partners"], ["retencao", "retention"], ["compras publicas", "tenders"], ["licitac", "tenders"],
   ["analista", "analyst"], ["resultados", "analyst"],
 ];

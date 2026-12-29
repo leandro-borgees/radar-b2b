@@ -2,8 +2,6 @@
 import type { PGlite } from "@electric-sql/pglite";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
-import { analyze, saveRecommendations } from "@/modules/ads/analysis";
-import { propose } from "@/modules/ads/proposals";
 import type { AiDeps } from "@/modules/ai/client";
 import { decide, preflight, preflightContent, type Reviewer } from "@/modules/quality/preflight";
 import { forReview, semanticReview } from "@/modules/quality/semantic";
@@ -73,43 +71,6 @@ describe("fiscal do conteúdo publicado", () => {
     }
   });
 
-});
-
-describe("propostas", () => {
-  const metric = (o: Record<string, unknown> = {}) => ({ channel: "google_search", campaign_external_id: "1", creative_key: "", day: "2026-01-01",
-    currency: "BRL", source: "api", cost_cents: 5000, impressions: 5000, clicks: 200, ...o });
-  const campaign = { external_id: "1", channel: "google_search" as const, daily_budget_cents: 5000, name: "C",
-    spec: { cpcBidCents: 100 } };
-  const other = { external_id: "2", channel: "google_search" as const, daily_budget_cents: 5000, name: "D", spec: {} };
-  const term = { campaign_external_id: "1", term: "copo térmico", cost_cents: 100, clicks: 12, conversions: 1, source: "api" };
-  const run = (o: Partial<Parameters<typeof propose>[0]>) =>
-    propose({ metrics: [], terms: [], leads: new Map(), campaigns: [campaign, other], hasPiece: false, ...o });
-
-  it("abaixo do mínimo ou com dado de demonstração não há proposta", () => {
-    expect(run({ metrics: [metric({ clicks: 50, impressions: 900 })], terms: [{ ...term, clicks: 9 }] })).toEqual([]);
-    expect(run({ metrics: [metric({ source: "demo" })], terms: [{ ...term, source: "demo" }] })).toEqual([]);
-    // Sem rastreamento comprovado, falta de lead não vira corte de verba.
-    expect(run({ metrics: [metric()] }).map((r) => r.kind)).toEqual(["ab_test"]);
-  });
-
-  it("palavra, verba, lance, texto e teste A/B com antes e depois", () => {
-    const list = run({ metrics: [metric(), metric({ campaign_external_id: "2" })], terms: [term], leads: new Map([["2", 1]]) });
-    expect(list.filter((r) => r.dedupe_key.includes(":1:")).map((r) => r.kind)).toEqual(["keyword", "budget", "bid", "ab_test"]);
-    expect(list.find((r) => r.kind === "budget")!.evidence).toMatchObject({ antes: "R$ 50,00", depois: "R$ 40,00" });
-    expect(run({ metrics: [metric({ creative_key: "a", clicks: 150 }), metric({ creative_key: "b", clicks: 20 })] }).map((r) => r.kind)).toContain("copy");
-    const up = run({ metrics: Array.from({ length: 7 }, (_, i) => metric({ day: `2026-01-0${i + 1}` })), leads: new Map([["1", 6]]) });
-    expect(up.find((r) => r.kind === "budget")!.evidence).toMatchObject({ depois: "R$ 60,00" });
-  });
-
-  it("entram na mesma lista da análise, sem repetir", async () => {
-    await pg.query("insert into campaigns (workspace_id, channel, name, daily_budget_cents, external_id, spec) values ($1,'google_search','Real',5000,'77',$2)",
-      [ws, JSON.stringify(campaign.spec)]);
-    await pg.query("insert into ad_metrics (workspace_id, channel, campaign_external_id, day, cost_cents, impressions, clicks, source) values ($1,'google_search','77',current_date,5000,5000,200,'api')", [ws]);
-    const list = await analyze(db, ws, "America/Sao_Paulo");
-    expect(list.map((r) => r.kind)).toContain("ab_test");
-    await saveRecommendations(db, ws, list);
-    expect((await saveRecommendations(db, ws, list)).created).toBe(0);
-  });
 });
 
 describe("o que vai para a revisão por IA de mensagens", () => {
