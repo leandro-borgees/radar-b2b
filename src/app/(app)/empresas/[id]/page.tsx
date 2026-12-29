@@ -55,10 +55,10 @@ export default async function Page({ params, searchParams }:
       <div className="grid gap-4 lg:grid-cols-2">
         <Card title="Perfil">
           <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-sm">
-            {facts.map(([k, v]) => <div key={k} className="contents"><dt className="text-stone-600">{k}</dt><dd className="break-words">{or(v)}</dd></div>)}
-            <dt className="text-stone-600">Site</dt>
+            {facts.map(([k, v]) => <div key={k} className="contents"><dt className="text-muted">{k}</dt><dd className="break-words">{or(v)}</dd></div>)}
+            <dt className="text-muted">Site</dt>
             <dd className="break-all">{site ? <a className="underline" href={site} target="_blank" rel="noreferrer">{site}</a> : "não informado"}</dd>
-            <dt className="text-stone-600">Enriquecimento</dt>
+            <dt className="text-muted">Enriquecimento</dt>
             <dd>{ENRICHMENT_LABEL[c.enrichment_status] ?? c.enrichment_status}{c.enriched_at && ` · ${date(c.enriched_at, workspace.timezone)}`}</dd>
           </dl>
         </Card>
@@ -67,7 +67,7 @@ export default async function Page({ params, searchParams }:
             <p>{dossier.context}</p>
             <div>
               <h3 className="font-medium">Sinais e eventos</h3>
-              {!dossier.signals.length ? <p className="text-stone-600">Nenhum registrado.</p> : (
+              {!dossier.signals.length ? <p className="text-muted">Nenhum registrado.</p> : (
                 <ul className="list-disc pl-5">{dossier.signals.map((s, i) => (
                   <li key={i}>{s.label}{s.date && ` · ${date(s.date)}`}{" "}
                     {httpOnly(s.url) && <a className="underline" href={s.url!} target="_blank" rel="noreferrer">fonte</a>}</li>))}
@@ -76,7 +76,7 @@ export default async function Page({ params, searchParams }:
             </div>
             <div>
               <h3 className="font-medium">Produtos sugeridos do catálogo</h3>
-              {!dossier.products.length ? <p className="text-stone-600">Nenhuma sugestão.</p> : (
+              {!dossier.products.length ? <p className="text-muted">Nenhuma sugestão.</p> : (
                 <ul className="list-disc pl-5">{dossier.products.map((p) => (
                   <li key={p.id}><Link className="underline" href={`/catalogo/${p.id}`}>{p.name}</Link> (mínimo {p.minQuantity}): {p.reason}</li>))}
                 </ul>
@@ -87,7 +87,7 @@ export default async function Page({ params, searchParams }:
             <p><strong>Próximo passo:</strong> {dossier.nextStep}</p>
             <div>
               <h3 className="font-medium">Limitações dos dados</h3>
-              <ul className="list-disc pl-5 text-stone-600">{dossier.limitations.map((l) => <li key={l}>{l}</li>)}</ul>
+              <ul className="list-disc pl-5 text-muted">{dossier.limitations.map((l) => <li key={l}>{l}</li>)}</ul>
             </div>
           </div>
         </Card>
@@ -103,12 +103,12 @@ export default async function Page({ params, searchParams }:
                 <li key={p.id}>
                   <div className="flex flex-wrap items-center gap-2">
                     <Link className="underline" href={`/empresas/contatos/${p.id}`}>{p.name}</Link>
-                    <span className="text-stone-600">{p.job_title}</span>
+                    <span className="text-muted">{p.job_title}</span>
                     <Badge>{KIND_LABEL[effectiveKind(p)]}</Badge>
                     <Badge tone={status === "validated" ? "good" : usableStatus(status) ? "neutral" : "bad"}>{STATUS_LABEL[status]}</Badge>
                     <Badge tone={p.whatsapp_permission === "opted_out" ? "bad" : "neutral"}>WhatsApp: {PERMISSION_LABEL[p.whatsapp_permission as Permission]}</Badge>
                   </div>
-                  <p className="break-all text-stone-600">{[p.email, p.phone].filter(Boolean).join(" · ") || "sem e-mail nem telefone"}</p>
+                  <p className="break-all text-muted">{[p.email, p.phone].filter(Boolean).join(" · ") || "sem e-mail nem telefone"}</p>
                 </li>);
             })}</ul>
           )}

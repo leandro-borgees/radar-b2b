@@ -90,7 +90,7 @@ export default async function Page({ params, searchParams }:
           )}
         </Card>
         <Card title="Evidências">
-          {!evidence?.length ? <p className="text-sm text-stone-600">Sem evidência registrada (origem: {c.source}).</p> : (
+          {!evidence?.length ? <p className="text-sm text-muted">Sem evidência registrada (origem: {c.source}).</p> : (
             <ul className="space-y-2 text-sm">{evidence.map((e) => (
               <li key={e.id} className="break-all">
                 <strong>{e.value}</strong> · {e.method} · confiança {e.confidence ?? "não informada"} · {date(e.observed_at, workspace.timezone)}
@@ -102,7 +102,7 @@ export default async function Page({ params, searchParams }:
       </div>
       <div className="mt-4">
         <Card title="Oportunidades deste contato">
-          {!opportunities?.length ? <p className="text-sm text-stone-600">Nenhuma oportunidade ligada.</p> : (
+          {!opportunities?.length ? <p className="text-sm text-muted">Nenhuma oportunidade ligada.</p> : (
             <ul className="space-y-1 text-sm">{opportunities.map((o) => <li key={o.id}><Link className="inline-block py-1 underline" href={`/funil/${o.id}`}>{o.title}</Link></li>)}</ul>
           )}
         </Card>

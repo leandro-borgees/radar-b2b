@@ -71,7 +71,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<Rec
       {target && approach && oppId && (
         <div className="mb-4"><Card title={`Mensagem e inscrição: ${target.name}`}>
           <p className="text-sm">{approach.label} — base: {approach.evidence}</p>
-          <p className="my-2 whitespace-pre-wrap break-words rounded-md bg-stone-50 p-2 text-sm">{approach.text}</p>
+          <p className="my-2 whitespace-pre-wrap break-words rounded-md bg-bg2 p-2 text-sm">{approach.text}</p>
           {target.opp.needs_triage || target.protectedAccount || target.blocked ? (
             <p className="text-sm text-amber-900">Contato bloqueado: {target.blocked ?? "carteira protegida"}.</p>
           ) : (
@@ -102,7 +102,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<Rec
           const block = channelBlock(m.channel as Channel, contact, suppressions, context.purpose ?? "prospecting");
           return (
             <Card key={m.id} title={`${title(m.opportunities)} · ${CHANNEL_NAME[m.channel as Channel]}`}>
-              <p className="text-xs text-stone-600">{[context.simulated_at && "Simulado (nada saiu)", context.approach, context.evidence && `base: ${context.evidence}`, date(m.created_at, tz)].filter(Boolean).join(" · ")}</p>
+              <p className="text-xs text-muted">{[context.simulated_at && "Simulado (nada saiu)", context.approach, context.evidence && `base: ${context.evidence}`, date(m.created_at, tz)].filter(Boolean).join(" · ")}</p>
               {block && <p className="text-sm text-amber-900">Não elegível: {block}.</p>}
               <form action={handleDraft} className="mt-2 space-y-2">
                 <input type="hidden" name="id" value={m.id} />
@@ -134,7 +134,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<Rec
         <>
           <h2 className="mb-2 mt-6 font-medium">E-mails pelo provedor (últimos)</h2>
           <ul className="space-y-2">{sentQ.data.map((m) => (
-            <li key={m.id} className="rounded-lg border border-stone-200 bg-white p-3 text-sm">
+            <li key={m.id} className="rounded-lg border border-line bg-surface p-3 text-sm">
               <Link className="underline" href={`/funil/${m.opportunity_id}`}>{title(m.opportunities)}</Link>{" "}
               <Badge tone={m.status === "failed" || m.status === "bounced" ? "warn" : "good"}>{DELIVERY_LABEL[deliveryStatus(m)]}</Badge>{" "}
               {m.occurred_at && date(m.occurred_at, tz)}{m.result ? ` · ${m.result}` : ""}
@@ -153,7 +153,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<Rec
           const c = cadences.find((x) => x.id === e.cadence_id);
           const total = parseSteps(c?.steps).length;
           return (
-            <li key={e.id} className="rounded-lg border border-stone-200 bg-white p-3 text-sm">
+            <li key={e.id} className="rounded-lg border border-line bg-surface p-3 text-sm">
               <p><Link className="font-medium underline" href={`/funil/${e.opportunity_id}`}>{title(e.opportunities)}</Link> · {c?.name}</p>
               <p className="my-1 flex flex-wrap gap-1">
                 <Badge tone={e.status === "active" ? "good" : e.status === "paused" ? "warn" : "neutral"}>{STATUS[e.status as keyof typeof STATUS]}</Badge>
@@ -198,12 +198,12 @@ export default async function Page({ searchParams }: { searchParams: Promise<Rec
                   <form action={saveCadence} className="mt-2 space-y-3">
                     <input type="hidden" name="id" value={c.id} /><input type="hidden" name="count" value={steps.length} />
                     {steps.map((s, i) => (
-                      <fieldset key={i} className="grid gap-2 border-t border-stone-100 pt-2 sm:grid-cols-3">
+                      <fieldset key={i} className="grid gap-2 border-t border-line pt-2 sm:grid-cols-3">
                         <Field label="Dia"><input className={inputCls} type="number" min={0} max={365} name={`day_${i}`} defaultValue={s.day} /></Field>
                         <Field label="Canal"><select className={inputCls} name={`channel_${i}`} defaultValue={s.channel}>
                           {Object.entries(CHANNEL_NAME).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></Field>
                         <Field label="Título"><input className={inputCls} name={`title_${i}`} defaultValue={s.title} required /></Field>
-                        <label className="block text-sm sm:col-span-3"><span className="mb-1 block text-stone-700">Texto (vazio = mensagem pelo contexto; aceita {"{empresa}"} e {"{minha_empresa}"})</span>
+                        <label className="block text-sm sm:col-span-3"><span className="mb-1 block text-ink2">Texto (vazio = mensagem pelo contexto; aceita {"{empresa}"} e {"{minha_empresa}"})</span>
                           <textarea className={inputCls} rows={2} name={`template_${i}`} defaultValue={s.template} /></label>
                       </fieldset>
                     ))}

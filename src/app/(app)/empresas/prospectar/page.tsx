@@ -29,9 +29,9 @@ export default async function ProspectarPage() {
                   <td>
                     {pitch ? (
                       <details>
-                        <summary className="cursor-pointer underline">{pitch.argument}</summary>
-                        <p className="mt-1 text-sm text-muted-foreground">Opções: {pitch.options.join(" / ")}</p>
-                        <textarea readOnly className="mt-1 w-full rounded border p-2 text-sm" rows={3}
+                        <summary className="cursor-pointer text-ink underline">{pitch.argument}</summary>
+                        <p className="mt-1 text-sm text-muted">Opções: {pitch.options.join(" / ")}</p>
+                        <textarea readOnly className="mt-1 w-full rounded-control border border-line bg-bg2 p-2 text-sm text-ink" rows={3}
                           value={pitch.message(c.name)} />
                       </details>
                     ) : "—"}

@@ -13,7 +13,7 @@ export function SignalContact(props: { signalId: string; phone: string | null; s
   // `revalidatePath` na action refaz esta prop com o valor normalizado; sincroniza o estado salvo quando ela mudar.
   useEffect(() => { setSavedPhone(props.phone); setPhoneInput(props.phone ?? ""); }, [props.phone]);
   return (
-    <div className="mt-2 space-y-2 rounded-md border border-stone-200 p-2">
+    <div className="mt-2 space-y-2 rounded-md border border-line p-2">
       <form action={saveSignalPhone} className="flex flex-wrap items-center gap-2">
         <input type="hidden" name="id" value={props.signalId} />
         <input className={inputCls + " !w-44"} name="phone" value={phoneInput} onChange={(e) => setPhoneInput(e.target.value)}
@@ -26,7 +26,7 @@ export function SignalContact(props: { signalId: string; phone: string | null; s
           href={`https://wa.me/${savedPhone}?text=${encodeURIComponent(draft)}`}>
           Entrar em contato (WhatsApp)
         </a>
-      ) : <p className="text-sm text-stone-600">Salve um telefone para abrir o WhatsApp.</p>}
+      ) : <p className="text-sm text-muted">Salve um telefone para abrir o WhatsApp.</p>}
     </div>
   );
 }

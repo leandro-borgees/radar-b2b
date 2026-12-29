@@ -38,10 +38,10 @@ export async function FirstSteps({ supabase, workspace }: Pick<Ctx, "supabase" |
       <Card title="Primeiros passos">
         <ol className="space-y-2 text-sm">
           {steps.map((s, i) => (
-            <li key={s.title} className="flex flex-wrap items-baseline gap-2 border-t border-stone-100 pt-2">
+            <li key={s.title} className="flex flex-wrap items-baseline gap-2 border-t border-line pt-2">
               <Link className="font-medium underline" href={s.href}>{i + 1}. {s.title}</Link>
               <Badge tone={BADGE[s.state][0]}>{BADGE[s.state][1]}</Badge>
-              <span className="text-stone-600">{s.detail}</span>
+              <span className="text-muted">{s.detail}</span>
             </li>
           ))}
         </ol>

@@ -20,7 +20,7 @@ export function CopyButton({ text }: { text: string }) {
         try { await navigator.clipboard.writeText(text); setStatus("Copiado"); }
         catch { setStatus(copyBySelection(text) ? "Copiado" : "Não foi possível copiar"); }
       }}>Copiar texto</button>
-      <span role="status" className="text-stone-600">{status}</span>
+      <span role="status" className="text-muted">{status}</span>
     </>
   );
 }

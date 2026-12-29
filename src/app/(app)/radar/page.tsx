@@ -38,9 +38,9 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ q
         <ul className="space-y-2">
           {data.slice(0, SIZE).map((e) => (
             <li key={e.id}>
-              <Link href={`/radar/eventos/${e.id}`} className="block rounded-lg border border-stone-200 bg-white p-3">
+              <Link href={`/radar/eventos/${e.id}`} className="block rounded-lg border border-line bg-surface p-3">
                 <p className="font-medium">{e.name} · {e.edition}</p>
-                <p className="text-sm text-stone-600">{date(e.starts_on)} · {[e.city, e.state].filter(Boolean).join("/") || "cidade não informada"} · verificado em {date(e.verified_at, workspace.timezone)}</p>
+                <p className="text-sm text-muted">{date(e.starts_on)} · {[e.city, e.state].filter(Boolean).join("/") || "cidade não informada"} · verificado em {date(e.verified_at, workspace.timezone)}</p>
                 <p className="mt-1 flex flex-wrap gap-1">
                   <Badge>{LIST_LABEL[e.list_status]}</Badge>
                   {e.date_changed_at && <Badge tone="warn">Data mudou</Badge>}

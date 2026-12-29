@@ -24,18 +24,18 @@ export function ContactLinks({ contact, suppressions, purpose, text, opportunity
           <input type="hidden" name="id" value={opportunityId} /><input type="hidden" name="contact_id" value={contact.id} />
           <input type="hidden" name="text" value={text} /><input type="hidden" name="back" value={back} />
           <button className={ghostCls + " disabled:opacity-50"} disabled={!!wa}>WhatsApp</button>
-          {wa && <span className="text-xs text-stone-600">{wa}</span>}
+          {wa && <span className="text-xs text-muted">{wa}</span>}
         </form>
       )}
       <CopyButton text={text} />
       {discard && (
         <form action={discardContact}>
           <input type="hidden" name="back" value={back} /><input type="hidden" name="contact_id" value={contact.id} />
-          <button className="text-stone-500 underline">Contato errado</button>
+          <button className="text-muted underline">Contato errado</button>
         </form>
       )}
       <details>
-        <summary className="cursor-pointer text-stone-500">Pediu descadastro?</summary>
+        <summary className="cursor-pointer text-muted">Pediu descadastro?</summary>
         <form action={optOutContact} className="mt-1">
           <input type="hidden" name="back" value={back} /><input type="hidden" name="contact_id" value={contact.id} />
           <button className={ghostCls}>Confirmar descadastro em todos os canais</button>

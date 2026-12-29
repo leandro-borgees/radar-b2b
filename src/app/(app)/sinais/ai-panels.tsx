@@ -26,36 +26,36 @@ export function SmartSearch() {
         </div>
         <button className={buttonCls} disabled={pending}>{pending ? "Pesquisando…" : "Pesquisar"}</button>
       </form>
-      {pending && <p role="status" className="mt-2 text-sm text-stone-600">Pode levar alguns minutos.</p>}
+      {pending && <p role="status" className="mt-2 text-sm text-muted">Pode levar alguns minutos.</p>}
       {result && "error" in result && <Problem text={result.error} />}
       {result && "items" in result && (
         <div className="mt-3">
-          {result.notice && <p className="mb-2 text-sm text-stone-600">{result.notice}</p>}
-          {!result.items.length ? <p className="text-sm text-stone-600">Nada encontrado.</p> : (
+          {result.notice && <p className="mb-2 text-sm text-muted">{result.notice}</p>}
+          {!result.items.length ? <p className="text-sm text-muted">Nada encontrado.</p> : (
             <form action={save}>
               <ul className="space-y-2">
                 {result.items.map((c: FoundItem, i) => (
-                  <li key={`${i}-${c.sourceUrl}`} className="rounded-md border border-stone-200 p-3">
+                  <li key={`${i}-${c.sourceUrl}`} className="rounded-md border border-line p-3">
                     <label className="flex gap-3 text-sm">
                       <input type="checkbox" name="pick" value={JSON.stringify(c)} />
                       <span>
                         <span className="block font-medium">{c.companyName}{c.inCrm ? " (já cadastrada ou parecida)" : " (nova)"}</span>
                         <span className="block">{c.description}</span>
-                        <span className="block text-stone-600">
+                        <span className="block text-muted">
                           {KIND_LABEL[c.kind]} · {c.occursOn ? date(c.occursOn) : "sem data"} · {c.city || "cidade não informada"}
                         </span>
-                        {c.evidence && <span className="block whitespace-pre-line text-stone-600">{c.evidence}</span>}
-                        {c.publishedOn && <span className="block text-stone-600">Página datada de {date(c.publishedOn)}</span>}
+                        {c.evidence && <span className="block whitespace-pre-line text-muted">{c.evidence}</span>}
+                        {c.publishedOn && <span className="block text-muted">Página datada de {date(c.publishedOn)}</span>}
                       </span>
                     </label>
                     {c.sourceUrl && <a className="ml-7 text-sm underline" href={c.sourceUrl} target="_blank" rel="noreferrer">{c.sourceName}</a>}
                   </li>
                 ))}
               </ul>
-              <p className="my-2 text-sm text-stone-600">Confira a fonte antes de salvar: a IA pode errar.</p>
+              <p className="my-2 text-sm text-muted">Confira a fonte antes de salvar: a IA pode errar.</p>
               <button className={buttonCls} disabled={saving}>Salvar marcados</button>
               {saved.error && <Problem text={saved.error} />}
-              {saved.ok && <p role="status" className="mt-2 text-sm text-emerald-900">{saved.ok}</p>}
+              {saved.ok && <p role="status" className="mt-2 text-sm text-green-ink">{saved.ok}</p>}
             </form>
           )}
         </div>
@@ -79,7 +79,7 @@ export function NewSignal() {
         </form>
         {result && "error" in result && <Problem text={result.error} />}
         {result && "draft" in result && (
-          <p role="status" className="mt-3 text-sm text-emerald-900">
+          <p role="status" className="mt-3 text-sm text-green-ink">
             Formulário abaixo preenchido. Revise antes de registrar. {result.notice}
           </p>
         )}

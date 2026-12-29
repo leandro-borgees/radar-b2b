@@ -44,7 +44,7 @@ export default async function Page({ params, searchParams }: {
         {isStale(e.verified_at) && <Badge tone="warn">Sinal desatualizado</Badge>}
         <SafeLink url={e.url} label="Página do evento" />
       </p>
-      <p className="mb-4 text-sm text-stone-600">Ausência de uma empresa na lista não significa que ela não vá participar.</p>
+      <p className="mb-4 text-sm text-muted">Ausência de uma empresa na lista não significa que ela não vá participar.</p>
       <div id="abordagem" className="mb-4">
         <Card title="Mensagem de abordagem">
           <form action={saveApproachText} className="space-y-3">
@@ -53,7 +53,7 @@ export default async function Page({ params, searchParams }: {
               <textarea className={inputCls} name="approach_text" rows={5} maxLength={APPROACH_MAX}
                 defaultValue={e.approach_text ?? ""} placeholder={DEFAULT_APPROACH} />
             </Field>
-            <p className="text-sm text-stone-600">Use {"{empresa}"}, {"{feira}"} e {"{minha_empresa}"}. Deixe em branco para usar o texto padrão: {DEFAULT_APPROACH}</p>
+            <p className="text-sm text-muted">Use {"{empresa}"}, {"{feira}"} e {"{minha_empresa}"}. Deixe em branco para usar o texto padrão: {DEFAULT_APPROACH}</p>
             <button className={buttonCls}>Salvar mensagem</button>
           </form>
         </Card>
@@ -64,13 +64,13 @@ export default async function Page({ params, searchParams }: {
           <button className={ghostCls}>Buscar</button>
         </form>
         {!parts.length ? <Empty>Nenhuma participação registrada.</Empty> : (
-          <ul className="divide-y divide-stone-100">
+          <ul className="divide-y divide-line">
             {parts.slice(0, SIZE).map((p) => {
               const history = p.history as History[];
               return (
                 <li key={p.id} className="py-3 text-sm">
                   <p className="font-medium">{(p.companies as unknown as { name: string }).name}</p>
-                  <p className="text-stone-600">{p.role} · estande {p.booth ?? "não informado"} · <SafeLink url={p.evidence_url} label="evidência" /> · observado {date(p.observed_at, workspace.timezone)} · verificado {date(p.verified_at, workspace.timezone)}</p>
+                  <p className="text-muted">{p.role} · estande {p.booth ?? "não informado"} · <SafeLink url={p.evidence_url} label="evidência" /> · observado {date(p.observed_at, workspace.timezone)} · verificado {date(p.verified_at, workspace.timezone)}</p>
                   {history.length > 0 && (
                     <details className="mt-1">
                       <summary>Histórico ({history.length})</summary>

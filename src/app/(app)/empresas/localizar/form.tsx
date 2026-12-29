@@ -32,17 +32,17 @@ function Companies({ state, origin }: { state: Results; origin: "busca" | "lista
             {state.companies.map((c) => (
               <tr key={c.cnpj}>
                 <td><input type="checkbox" name="cnpj" value={c.cnpj} disabled={!canRegister(c.cnpj)} aria-label={`Selecionar ${c.name}`} /></td>
-                <td>{c.name}{c.tradeName && <span className="block text-xs text-stone-600">{c.tradeName}</span>}</td>
+                <td>{c.name}{c.tradeName && <span className="block text-xs text-muted">{c.tradeName}</span>}</td>
                 <td className="whitespace-nowrap">{formatCnpj(c.cnpj)}</td>
-                <td>{c.cnae}{c.cnaeLabel && <span className="block text-xs text-stone-600">{c.cnaeLabel}</span>}</td>
-                <td>{[c.city, c.state].filter(Boolean).join("/")}{(c.zone || c.district) && <span className="block text-xs text-stone-600">{[c.zone && ZONES[c.zone], c.district].filter(Boolean).join(" · ")}</span>}</td>
+                <td>{c.cnae}{c.cnaeLabel && <span className="block text-xs text-muted">{c.cnaeLabel}</span>}</td>
+                <td>{[c.city, c.state].filter(Boolean).join("/")}{(c.zone || c.district) && <span className="block text-xs text-muted">{[c.zone && ZONES[c.zone], c.district].filter(Boolean).join(" · ")}</span>}</td>
                 <td>{c.size}</td>
                 <td><Badge tone={c.status === "ATIVA" ? "good" : "warn"}>{c.status ?? "?"}</Badge></td>
               </tr>
             ))}
           </Table>
           <button className={buttonCls} disabled={saving}>{saving ? "Cadastrando..." : "Cadastrar marcadas"}</button>
-          <p className="text-xs text-stone-600">Marque até 30 por vez.</p>
+          <p className="text-xs text-muted">Marque até 30 por vez.</p>
         </form>
       )}
       {saved.error && <Alert>{saved.error}</Alert>}
