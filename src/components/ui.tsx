@@ -37,7 +37,7 @@ export function Table({ head, label, children }: { head: string[]; label?: strin
       className="relative overflow-x-auto rounded-card border border-line bg-surface shadow-card">
       <table className="w-full min-w-[640px] text-left text-sm [&_td]:border-t [&_td]:border-line [&_td]:px-4 [&_td]:py-3 [&_th]:bg-surface2 [&_th]:px-4 [&_th]:py-3">
         <thead><tr>{head.map((h) => (
-          <th key={h} scope="col" className="text-xs font-bold uppercase tracking-wide text-faint">{h || <span className="sr-only">Ações</span>}</th>
+          <th key={h} scope="col" className="text-xs font-bold uppercase tracking-wide text-muted">{h || <span className="sr-only">Ações</span>}</th>
         ))}</tr></thead>
         <tbody>{children}</tbody>
       </table>

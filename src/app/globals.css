@@ -12,7 +12,8 @@
   --color-surface2: #FBF8F0;
   --color-ink: #18221C;
   --color-ink2: #3D4A41;
-  --color-muted: #6B776D;
+  /* Escurecido em relação ao mockup (#6B776D) para passar AA de contraste sobre --surface/--surface2 (LOTE 5). */
+  --color-muted: #5C675E;
   --color-faint: #98A29A;
   --color-line: #E2DAC9;
   --color-line2: #D5CBB4;

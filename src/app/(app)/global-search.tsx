@@ -77,7 +77,7 @@ export function GlobalSearch({ entries }: { entries: Entry[] }) {
                 <li key={r.href}>
                   <button type="button" onClick={() => go(r.href)}
                     className={`block w-full rounded-control px-3 py-2 text-left text-sm ${i === index ? "bg-green-soft text-green-ink" : "text-ink2 hover:bg-bg2"}`}>
-                    {r.label} <span className="ml-1 font-mono text-xs text-faint">{r.href}</span>
+                    {r.label} <span className="ml-1 font-mono text-xs text-muted">{r.href}</span>
                   </button>
                 </li>
               ))}
