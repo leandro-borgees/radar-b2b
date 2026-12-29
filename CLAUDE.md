@@ -11,7 +11,7 @@ Interface, mensagens, documentação e commits são em português.
 Confira com `git log` antes de confiar nisto.
 
 - `main` e produção: 3.8 + busca de leads com contexto de evento e disparo por WhatsApp em `/sinais` (PR #3, mesclado em 29/12/2026 com pedido explícito do dono). Migrações aplicadas até a **0066** (`signal_phone`).
-- Branch `captacao-automatica-leads` (worktree `.worktrees/captacao-automatica`): feature nova em design — captação automática de empresas por CNAE/segmento/cidade, com fila própria "Empresas para prospectar" (design: `docs/superpowers/specs/2026-12-29-captacao-automatica-leads-design.md`). Ainda sem plano nem código; próxima migração é a **0067**.
+- Branch `captacao-automatica-leads` (worktree `.worktrees/captacao-automatica`): captação automática de empresas por CNAE/segmento/cidade, com fila própria "Empresas para prospectar" (design: `docs/superpowers/specs/2026-12-29-captacao-automatica-leads-design.md`; plano: `docs/superpowers/plans/2026-12-29-captacao-automatica-leads.md`). Código completo (migração 0067, `discover.ts`, job diário no worker, tela `/empresas/prospectar`), `npm test` e `npm run test:ui` passando. Migração 0067 **não aplicada** em produção; branch não mesclada nem com push. Falta: dono validar a lista de CNAEs do seed antes do primeiro ciclo real.
 - Monitoramento de anúncios (Google/Meta Ads) segue pendente, deixado para depois por decisão do dono.
 - Nenhum provedor homologado; não há staging.
 - Onde paramos e o que falta: `docs/radar-4.0/CONTINUACAO.md`. O que é o Radar e a origem da ideia: `docs/sobre-o-radar.txt`.
