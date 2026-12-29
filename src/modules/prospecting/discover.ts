@@ -2,7 +2,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { cityCode, search, type Deps } from "./receita";
 import { registerCompanies } from "./register";
 
-export type Target = { id: string; cnae: string; uf: string; city: string; priority: "A" | "B" | "C"; weight: number };
+export type Target = { id: string; cnae: string; uf: string; city: string; priority: "A" | "B" | "C"; weight: number; segment: string };
 
 const PRIORITY_SCORE: Record<Target["priority"], number> = { A: 100, B: 60, C: 30 };
 
@@ -34,6 +34,7 @@ export async function discoverDaily(db: SupabaseClient, workspaceId: string, tar
           prospect_status: "new",
           prospect_score: PRIORITY_SCORE[t.priority] + t.weight,
           prospect_found_at: new Date().toISOString(),
+          prospect_segment: t.segment,
         }).eq("workspace_id", workspaceId).eq("id", r.id);
         if (error) { errors.push(`${t.cnae}/${t.uf}/${t.city}: ${error.message}`); continue; }
         created += 1;

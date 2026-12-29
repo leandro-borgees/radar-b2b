@@ -25,7 +25,7 @@ export const jobs: ModuleJobs = {
     [KIND]: async (job, db) => {
       if (!job.workspace_id) throw new Error("Job sem operação.");
       const { data, error } = await db.from("prospect_targets")
-        .select("id, cnae, uf, city, priority, weight")
+        .select("id, cnae, uf, city, priority, weight, segment")
         .eq("workspace_id", job.workspace_id).eq("active", true)
         .order("last_run_at", { ascending: true, nullsFirst: true });
       if (error) throw new Error(error.message);

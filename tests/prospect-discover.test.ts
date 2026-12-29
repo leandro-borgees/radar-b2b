@@ -4,7 +4,7 @@ import * as receita from "../src/modules/prospecting/receita";
 import * as register from "../src/modules/prospecting/register";
 
 const target = (over: Partial<Target> = {}): Target =>
-  ({ id: "t1", cnae: "6201501", uf: "SP", city: "São Paulo", priority: "A", weight: 10, ...over });
+  ({ id: "t1", cnae: "6201501", uf: "SP", city: "São Paulo", priority: "A", weight: 10, segment: "Tecnologia", ...over });
 const company = (cnpj: string) => ({ cnpj, name: `Empresa ${cnpj}`, tradeName: null, cnae: "6201501", cnaeLabel: null,
   city: "São Paulo", state: "SP", size: null, status: "ATIVA", district: null, zone: null });
 
