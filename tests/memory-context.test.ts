@@ -20,12 +20,12 @@ async function scene() {
   const db = pgClient(pg);
   const add = (over: Partial<FactInput> = {}) => addFact(db, ws, { companyId: company, kind: "preference", key: "cor", value: "Prefere azul",
     sourceType: "conversation", eventDate: "2026-03-01", confidence: "high", ...over });
-  const read = async (purpose: "attendance" | "proposal" | "director" = "attendance", workspace = ws, id = opp) =>
+  const read = async (purpose: "proposal" | "director" = "proposal", workspace = ws, id = opp) =>
     (await memoryForOpportunities(db, workspace, [id], purpose, TODAY)).get(id)?.facts ?? [];
   return { pg, ws, user, company, opp, stage, db, add, read, one };
 }
 
-describe("memória no contexto de atendimento, proposta e diretor", () => {
+describe("memória no contexto de proposta e diretor", () => {
   it("traz fonte, data e confiança, só da finalidade, sem restritos, vencidos nem contestados", async () => {
     const s = await scene();
     await s.add();
@@ -55,7 +55,7 @@ describe("memória no contexto de atendimento, proposta e diretor", () => {
     const s = await scene();
     await s.add();
     const other = await seedWorkspace(s.pg, "outra");
-    expect(await s.read("attendance", other.ws)).toEqual([]);
+    expect(await s.read("proposal", other.ws)).toEqual([]);
     expect(await asUser(s.pg, other.user, () => s.read())).toEqual([]);
     expect(await asUser(s.pg, s.user, () => s.read())).toHaveLength(1);
     await s.pg.query("update memberships set role = 'finance' where user_id = $1", [s.user]);
@@ -67,26 +67,26 @@ describe("memória no contexto de atendimento, proposta e diretor", () => {
     const loose = await s.one(`insert into opportunities (workspace_id,title,stage_id,signal,signal_reason)
       values ($1,'Sem empresa',$2,'quote_received','t') returning id`, [s.ws, s.stage]);
     expect([...(await memoryForOpportunities(s.db, s.ws, [loose, s.opp], "director", TODAY)).keys()]).toEqual([]);
-    expect([...(await memoryForOpportunities(s.db, s.ws, [loose, s.opp], "attendance", TODAY)).keys()]).toEqual([s.opp]);
-    expect((await memoryForOpportunities(s.db, s.ws, [s.opp], "attendance", TODAY, 0)).size).toBe(0);
+    expect([...(await memoryForOpportunities(s.db, s.ws, [loose, s.opp], "proposal", TODAY)).keys()]).toEqual([s.opp]);
+    expect((await memoryForOpportunities(s.db, s.ws, [s.opp], "proposal", TODAY, 0)).size).toBe(0);
   });
-  it("retenção e marketing recebem só o mínimo da finalidade", async () => {
+  it("prospecção e marketing recebem só o mínimo da finalidade", async () => {
     const s = await scene();
     await s.add();
     await s.add({ key: "evento", value: "SIPAT em agosto", kind: "fact" });
     await s.add({ key: "preco", value: "Achou caro", kind: "objection" });
-    const values = async (purpose: "retention" | "marketing") =>
+    const values = async (purpose: "prospecting" | "marketing") =>
       (await memoryForCompanies(s.db, s.ws, [s.company, null], purpose, TODAY)).get(s.company)?.facts.map((f) => f.value).sort();
-    expect(await values("retention")).toEqual(["Prefere azul", "SIPAT em agosto"]);
+    expect(await values("prospecting")).toEqual(["Prefere azul", "SIPAT em agosto"]);
     expect(await values("marketing")).toEqual(["Prefere azul"]);
     await s.pg.query("update memberships set role = 'finance' where user_id = $1", [s.user]);
-    expect(await asUser(s.pg, s.user, () => values("retention"))).toBeUndefined();
+    expect(await asUser(s.pg, s.user, () => values("prospecting"))).toBeUndefined();
   });
   it("sem tabela ou com falha devolve vazio", async () => {
     const s = await scene();
     await s.add();
     const broken = { from: () => { throw new Error("banco fora"); } } as unknown as typeof s.db;
-    expect((await memoryForOpportunities(broken, s.ws, [s.opp], "attendance", TODAY)).size).toBe(0);
+    expect((await memoryForOpportunities(broken, s.ws, [s.opp], "proposal", TODAY)).size).toBe(0);
     await s.pg.exec("drop table company_memory, company_memory_settings");
     expect(await s.read()).toEqual([]);
   });

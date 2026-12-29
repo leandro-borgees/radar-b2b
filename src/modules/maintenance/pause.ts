@@ -37,7 +37,7 @@ export const JOB_CHANNEL: Record<string, Channel | null> = {
   "ads.import": null, "agent.run": null, "cadence.advance": null, "contacts.find": null, "intel.collect": null,
   "intel.refresh": null, "maintenance.orphan_files": null, "radar.collect": null, "scoring.recalculate": null,
   "connector.sync": null, "meeting.transcribe": "media",
-  "signals.pncp": null, "tenders.pncp": null, "tenders.pncp.extras": null,
+  "signals.pncp": null,
 };
 /** Periódicos que o agendador recria: são cancelados em vez de retidos, para não se acumularem. */
 export const RECREATED = new Set(["cadence.send"]);

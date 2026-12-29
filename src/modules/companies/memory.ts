@@ -19,8 +19,8 @@ export type Kind = keyof typeof KINDS;
 
 /** O que cada agente pode receber, por finalidade. Informação restrita nunca vai para agente. */
 export const PURPOSES = {
-  prospecting: ["fact", "preference"], attendance: ["fact", "preference", "objection"], proposal: ["fact", "preference", "objection"],
-  retention: ["fact", "preference"], director: ["fact", "objection", "inference"], marketing: ["preference"],
+  prospecting: ["fact", "preference"], proposal: ["fact", "preference", "objection"],
+  director: ["fact", "objection", "inference"], marketing: ["preference"],
 } as const satisfies Record<string, readonly Kind[]>;
 export type Purpose = keyof typeof PURPOSES;
 

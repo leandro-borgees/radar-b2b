@@ -105,8 +105,8 @@ export async function seed(pg: PGlite) {
   await add("assistant_messages", { user_id: USER.id, role: "user", body: `${F} pergunta` });
   await add("assistant_messages", { user_id: USER.id, role: "assistant", body: `${F} resposta`, sources: [] });
 
-  const task = await add("agent_tasks", { agent: "attendance", kind: "qualify", title: `${F} tarefa`, status: "waiting_approval", summary: "resumo fictício", created_by: USER.id });
-  const run = await add("agent_runs", { task_id: task.id, agent: "attendance", config_version: 1, status: "ok", source: "rules", summary: "fictício", started_at: at(), finished_at: at(), evidence: [], actions: [] });
+  const task = await add("agent_tasks", { agent: "prospecting", kind: "qualify", title: `${F} tarefa`, status: "waiting_approval", summary: "resumo fictício", created_by: USER.id });
+  const run = await add("agent_runs", { task_id: task.id, agent: "prospecting", config_version: 1, status: "ok", source: "rules", summary: "fictício", started_at: at(), finished_at: at(), evidence: [], actions: [] });
   await add("tool_calls", { run_id: run.id, tool: "ler", ok: true, detail: "fictício" });
   await add("approvals", { action_kind: "message.send", subject: "msg-1", title: `${F} aprovação`, content: { texto: "fictício" }, content_hash: "abc", expires_at: at(5), task_id: task.id });
 
@@ -140,7 +140,7 @@ export async function seed(pg: PGlite) {
   await add("audit_log", { actor_id: USER.id, action: "operation_time", entity: "operation_time", detail: { day: day(0), activity: `${F} Responder leads e revisar propostas pendentes`, minutes: 30, method: "timed", intervention: "conferir preço", result: "enviado", baselineMinutes: 60 } });
   await add("director_reports", { kind: "daily", period_start: day(0), content: { priorities: [{ text: `${F} responder lead atrasado`, href: "/hoje", you: true }], risks: ["risco fictício"], week: { from: day(0), to: day(6), objectives: { goals: `${F} meta`, segments: ["feiras"], regions: ["São Paulo"] }, capacity: { perDay: 10, workDays: 5, perWeek: 50, overdueFollowups: 1, openTasks: 2, classA: 1, drafts: 1 }, quotas: { emailPerDay: 20, emailMode: "manual", whatsappPerDay: null }, budget: { spentCents: null, limitCents: null }, channels: [{ channel: "site", label: "Site", leads: 3, won: 1, contacts: 2, replies: 1, spentCents: null, action: "responder mais rápido" }] } } });
   const cycle = await add("agent_tasks", { agent: "director", kind: "director.cycle", title: "Ciclo comercial completo", status: "running", created_by: USER.id, output: { skipped: ["mídia (agente desligado)"] } });
-  await add("agent_tasks", { agent: "attendance", kind: "qualify", title: `${F} etapa do ciclo`, status: "failed", error: "erro-ficticio-sem-espacos-muito-comprido-para-testar-quebra-de-linha-na-tabela-do-ciclo", parent_task_id: cycle.id, depends_on: [cycle.id] });
+  await add("agent_tasks", { agent: "prospecting", kind: "qualify", title: `${F} etapa do ciclo`, status: "failed", error: "erro-ficticio-sem-espacos-muito-comprido-para-testar-quebra-de-linha-na-tabela-do-ciclo", parent_task_id: cycle.id, depends_on: [cycle.id] });
   await add("partnerships", { company_id: company2.id, name: `${F} Parceiro achado na web`, kind: "events", dedupe_key: "pt-2", evidence_url: "https://fonte-ficticia.invalid/parceiro", evidence: "A conferir na fonte. trecho fictício", history: [] });
 
   // Telas do Radar 3.0: uma linha por tela de detalhe e o mínimo para as listas não ficarem vazias.

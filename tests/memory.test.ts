@@ -78,7 +78,7 @@ describe("memória comercial da empresa", () => {
     const marketing = await recall(s.db, s.ws, s.company, "marketing", TODAY);
     expect(marketing.map((f) => f.value)).toEqual(["Prefere azul"]);
     expect(marketing[0].source).toContain("https://exemplo.invalid/c1");
-    expect((await recall(s.db, s.ws, s.company, "attendance", TODAY)).map((f) => f.value).sort()).toEqual(["Achou caro", "Prefere azul"]);
+    expect((await recall(s.db, s.ws, s.company, "proposal", TODAY)).map((f) => f.value).sort()).toEqual(["Achou caro", "Prefere azul"]);
   });
   it("recusa dado sensível ou credencial e respeita a memória desligada", async () => {
     const s = await scene();
