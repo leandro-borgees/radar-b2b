@@ -1,5 +1,7 @@
 # Conformidade — lacunas da 3.6 revisitadas
 
+> **Atualização de 28/12/2026 (simplificação):** nesta branch saíram módulos inteiros (diretor, Skills, processos, estúdio, atendimento, reputação, conectores Google, reuniões, sazonal, aprendizado, site público, licitações, parceiros, reativação) e anúncios ficaram só com conexão, leitura de métricas e funil. Linhas que citam esses módulos, telas ou flags são registro do estado da 3.8 e não refletem o código atual. Motivo e escopo: [design](../superpowers/specs/2026-12-28-simplificacao-radar-design.md); estado e pendências: [CONTINUACAO](CONTINUACAO.md).
+
 **As 156 exigências não foram recontadas.** O número 109 atendidas / 46 parciais / 1 ausente é histórico (3.6, [CONFORMIDADE 3.0](../radar-3.0/CONFORMIDADE.md)) e não vale como resultado desta branch. Aquele documento lista as 46+1 só em resumo por melhoria, sem correspondência item a item; aqui o denominador é **cada lacuna nomeada** nesse resumo. Não há percentual.
 
 Estados: **ATENDIDA** (no código, só N1) · **PARCIAL** · **AUSENTE** · **BLOQUEADO EXTERNO**. Em "quando": 3.7 (publicada), O1 (commit `76c2d6b`), O2 (segundo commit sobre `76c2d6b`).

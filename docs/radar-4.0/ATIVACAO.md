@@ -1,5 +1,9 @@
 # Ativação — lista única do dono
 
+> **Atualização de 28/12/2026 (simplificação):** nesta branch saíram módulos inteiros (diretor, Skills, processos, estúdio, atendimento, reputação, conectores Google, reuniões, sazonal, aprendizado, site público, licitações, parceiros, reativação) e anúncios ficaram só com conexão, leitura de métricas e funil. Linhas que citam esses módulos, telas ou flags são registro do estado da 3.8 e não refletem o código atual. Motivo e escopo: [design](../superpowers/specs/2026-12-28-simplificacao-radar-design.md); estado e pendências: [CONTINUACAO](CONTINUACAO.md).
+
+> Os passos com `/skills`, `/processos`, `/comando`, `/site`, `/atendimento` e `/estudio` não se aplicam mais. Ativação só vale para o que continua no menu.
+
 Substitui a [lista 2.2](../radar-2.2/ATIVACAO.md) como lista de trabalho; o passo a passo de cada painel continua lá e no [2.1](../radar-2.1/ATIVACAO_AGEU.md). Segredos só no painel. Custos não verificados. Contas e variáveis já cadastradas **não foram conferidas**.
 
 ## Estado por canal

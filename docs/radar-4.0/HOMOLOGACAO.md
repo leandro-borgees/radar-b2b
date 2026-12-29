@@ -1,5 +1,7 @@
 # Homologação — 4.0
 
+> **Atualização de 28/12/2026 (simplificação):** nesta branch saíram módulos inteiros (diretor, Skills, processos, estúdio, atendimento, reputação, conectores Google, reuniões, sazonal, aprendizado, site público, licitações, parceiros, reativação) e anúncios ficaram só com conexão, leitura de métricas e funil. Linhas que citam esses módulos, telas ou flags são registro do estado da 3.8 e não refletem o código atual. Motivo e escopo: [design](../superpowers/specs/2026-12-28-simplificacao-radar-design.md); estado e pendências: [CONTINUACAO](CONTINUACAO.md).
+
 **Nada homologado.** Nenhum roteiro foi executado, nenhum provedor chamado, nenhum ID remoto ou custo real existe. SHA avaliado por teste local: [EXECUCAO](EXECUCAO.md). Estados usados: NÃO TESTADO, BLOQUEADO EXTERNO (falta acesso). Quando rodar, registrar: ID, SHA, data/fuso, ambiente, versão da API, pré-condição, ação, esperado, observado, ID remoto sanitizado, custo, estado, responsável.
 
 ## H4

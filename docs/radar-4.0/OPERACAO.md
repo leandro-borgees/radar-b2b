@@ -1,13 +1,16 @@
 # Operação do gestor único
 
+> **Atualização de 28/12/2026 (simplificação):** nesta branch saíram módulos inteiros (diretor, Skills, processos, estúdio, atendimento, reputação, conectores Google, reuniões, sazonal, aprendizado, site público, licitações, parceiros, reativação) e anúncios ficaram só com conexão, leitura de métricas e funil. Linhas que citam esses módulos, telas ou flags são registro do estado da 3.8 e não refletem o código atual. Motivo e escopo: [design](../superpowers/specs/2026-12-28-simplificacao-radar-design.md); estado e pendências: [CONTINUACAO](CONTINUACAO.md).
+
+> Os passos de rotina com `/comando`, `/atendimento`, `/resultados`, `/processos`, `/configuracoes/qualidade` e `/anuncios/autorizacoes` não se aplicam mais; ver a tabela abaixo.
+
 Base de rotina, pausa e incidentes: [OPERACAO 2.2](../radar-2.2/OPERACAO.md). Diferenças abaixo valem só depois de publicar esta branch.
 
 ## Rotina
 | Quando | Onde |
 |---|---|
-| Diária | `/hoje`, `/comando` (aprovações, riscos), `/atendimento`, `/configuracoes/saude` |
-| Diária (novo) | revisar imagens/vídeos pendentes na peça; achados de pós-execução em `/configuracoes/qualidade`; envios incertos |
-| Semanal | `/resultados`, `/processos` (retorno), campanhas externas em `/anuncios` |
+| Diária | `/hoje`, `/configuracoes/saude` |
+| Semanal | `/relatorios`, campanhas externas em `/anuncios` |
 | Mensal | pedidos válidos, faturado/recebido/margem, `/configuracoes/privacidade` |
 
 ## Parar
