@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { buttonCls, inputCls } from "@/components/ui";
 import { saveSignalPhone } from "./actions";
 
@@ -10,8 +10,13 @@ export function SignalContact(props: { signalId: string; phone: string | null; s
   // `savedPhone` é o telefone já validado (phoneE164) e persistido pelo servidor — só ele habilita o link.
   const [savedPhone, setSavedPhone] = useState(props.phone);
   const [draft, setDraft] = useState(props.suggested);
-  // `revalidatePath` na action refaz esta prop com o valor normalizado; sincroniza o estado salvo quando ela mudar.
-  useEffect(() => { setSavedPhone(props.phone); setPhoneInput(props.phone ?? ""); }, [props.phone]);
+  // `revalidatePath` na action refaz esta prop com o valor normalizado; sincroniza o estado salvo durante a renderização quando ela mudar (sem efeito).
+  const [prevPhone, setPrevPhone] = useState(props.phone);
+  if (prevPhone !== props.phone) {
+    setPrevPhone(props.phone);
+    setSavedPhone(props.phone);
+    setPhoneInput(props.phone ?? "");
+  }
   return (
     <div className="mt-2 space-y-2 rounded-md border border-line p-2">
       <form action={saveSignalPhone} className="flex flex-wrap items-center gap-2">
