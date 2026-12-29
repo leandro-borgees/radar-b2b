@@ -25,7 +25,7 @@ export class EmergencyHold extends Error {
   constructor(readonly channel: Channel) { super(EMERGENCY); }
 }
 
-/** `available: false` = migração 0026 ainda não aplicada (não há como ativar a emergência). */
+/** `available: false` = migração 0026 ausente. Quem vai produzir efeito externo trata como bloqueio. */
 export async function emergencyState(db: SupabaseClient, ws: string): Promise<{ available: boolean; channels: Channel[] }> {
   const { data, error } = await db.from("emergency_stops").select("channels").eq("workspace_id", ws).maybeSingle();
   if (error) {
@@ -50,7 +50,10 @@ export async function stoppedWorkspaces(db: SupabaseClient, channel: Channel): P
 /** Motivo do bloqueio ou null. Falha de leitura também bloqueia. Para conferir logo antes da chamada remota. */
 export async function emergencyReason(db: SupabaseClient, ws: string, channel: Channel): Promise<string | null> {
   try {
-    return covers((await emergencyState(db, ws)).channels, channel) ? EMERGENCY : null;
+    const state = await emergencyState(db, ws);
+    // Sem a tabela não há como saber se alguém mandou parar: nada sai.
+    if (!state.available) return UNREADABLE;
+    return covers(state.channels, channel) ? EMERGENCY : null;
   } catch (e) {
     console.error(e);
     return UNREADABLE;
@@ -59,7 +62,9 @@ export async function emergencyReason(db: SupabaseClient, ws: string, channel: C
 
 /** Para jobs: lança EmergencyHold (o worker retém o job). Falha de leitura lança o erro comum (repete). */
 export async function assertNotStopped(db: SupabaseClient, ws: string, channel: Channel) {
-  if (covers((await emergencyState(db, ws)).channels, channel)) throw new EmergencyHold(channel);
+  const state = await emergencyState(db, ws);
+  if (!state.available) throw new Error(UNREADABLE);
+  if (covers(state.channels, channel)) throw new EmergencyHold(channel);
 }
 
 /**

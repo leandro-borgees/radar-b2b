@@ -1,10 +1,7 @@
 import type { PGlite } from "@electric-sql/pglite";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { beforeAll, describe, expect, it } from "vitest";
-import { loadFacts } from "@/modules/learning/data";
-import { group } from "@/modules/learning/stats";
 import { performance } from "@/modules/quality/performance";
-import { areaBottlenecks } from "@/modules/reports/bottlenecks";
 import { journeys, loadFunnelEvents } from "@/modules/reports/events";
 import { loadMoney } from "@/modules/reports/money";
 import { freshDb, seedWorkspace } from "./db-harness";
@@ -65,21 +62,9 @@ describe("funil, dinheiro e gargalo de cotação", () => {
     expect(owner.freshness.find((f) => f.label === "Métricas de anúncios")).toMatchObject({ status: "sem dados", asOf: null });
     expect((await loadMoney(db, ws, "commercial_manager", TZ, now)).ai).toBeNull();
   });
-
-  it("demora de cotação conta quem passou do prazo e ignora quem ainda está nele", async () => {
-    const area = (await areaBottlenecks(db, ws, "owner", TZ, now)).find((a) => a.area === "quote_time")!;
-    // Vendida cotou em 1 dia útil; a parada está atrasada; a de hoje fica fora.
-    expect(area).toMatchObject({ n: 2, state: "small_sample" });
-    expect(area.note).toContain("1 de 2");
-  });
 });
 
 describe("Skill e agente", () => {
-  it("conversão por Skill só com o que foi registrado", async () => {
-    const facts = await loadFacts(db, ws, { from: "2026-11-01", to: "2026-11-30", timezone: TZ });
-    expect(group(facts, (f) => f.skill).rows).toMatchObject([{ key: "qualificar-inbound v2", n: 1, won: 1, insufficient: true }]);
-  });
-
   it("separa recusa de política de falha técnica e não inventa taxa", async () => {
     const got = await performance(db, ws, now);
     expect(got.agents).toMatchObject([{ key: "research", runs: 1, calls: 2, blocked: 1, blockRate: null, costMicros: 200, medianSeconds: 10 }]);

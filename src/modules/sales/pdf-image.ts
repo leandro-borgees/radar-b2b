@@ -1,7 +1,8 @@
 /**
- * Imagem para o PDF sem biblioteca: JPEG entra como está; PNG de 8 bits sem entrelaçamento é reaproveitado
- * ou, com transparência, separado em cor e máscara. Outro formato ou arquivo quebrado vira null: a imagem
- * é omitida e o PDF continua válido.
+ * Imagem para o PDF. `pdfImage` não usa biblioteca: JPEG entra como está; PNG de 8 bits sem entrelaçamento é
+ * reaproveitado ou, com transparência, separado em cor e máscara. `loadPdfImage` converte antes, com `sharp`, o que
+ * ele não lê (WebP, GIF, TIFF, AVIF, PNG entrelaçado ou de 16 bits, JPEG CMYK) ou o que é grande demais.
+ * Arquivo quebrado ou fora dos limites vira null: quem monta o PDF avisa que a imagem ficou de fora.
  */
 import { deflateSync, inflateSync } from "node:zlib";
 
@@ -14,6 +15,65 @@ export type PdfImage = {
 };
 
 const MAX_PIXELS = 16_000_000, MAX_DECODED = 4_000_000;
+/** Entrada maior que isto não é processada; saída nativa acima de `KEEP` é reduzida. */
+const MAX_INPUT = 12_000_000, KEEP = 300_000, SIDE = 1000, PARALLEL = 4;
+
+/** Só imagem de pixels reconhecida pelos primeiros bytes; SVG e o resto nunca chegam ao conversor. */
+function known(b: Buffer) {
+  const at = (from: number, to: number) => b.toString("latin1", from, to);
+  return (b[0] === 0xff && b[1] === 0xd8) || b.subarray(0, 8).toString("hex") === "89504e470d0a1a0a"
+    || (at(0, 4) === "RIFF" && at(8, 12) === "WEBP") || /^GIF8[79]a/.test(at(0, 6))
+    || at(0, 4) === "II*\0" || at(0, 4) === "MM\0*" || (at(4, 8) === "ftyp" && /^avi[fs]$/.test(at(8, 12)));
+}
+
+let running = 0;
+const waiting: (() => void)[] = [];
+/** A rota do PDF é pública: poucas conversões por vez no mesmo processo. */
+async function slot<T>(work: () => Promise<T>): Promise<T> {
+  if (running >= PARALLEL) await new Promise<void>((go) => waiting.push(go));
+  else running++;
+  try {
+    return await work();
+  } finally {
+    const next = waiting.shift();
+    if (next) next();
+    else running--;
+  }
+}
+
+/** Primeiro quadro em sRGB de 8 bits, na orientação certa: JPEG, ou PNG quando há transparência. */
+export async function convertImage(bytes: Uint8Array): Promise<{ bytes: Buffer; mime: "image/jpeg" | "image/png" } | null> {
+  const b = Buffer.from(bytes);
+  if (b.length > MAX_INPUT || !known(b)) return null;
+  return slot(async () => {
+    try {
+      const sharp = (await import("sharp")).default;
+      const open = () => sharp(b, { limitInputPixels: MAX_PIXELS });
+      const alpha = (await open().metadata()).hasAlpha;
+      const image = open().rotate().resize({ width: SIDE, height: SIDE, fit: "inside", withoutEnlargement: true }).toColourspace("srgb");
+      return alpha
+        ? { bytes: await image.png({ progressive: false }).toBuffer(), mime: "image/png" as const }
+        : { bytes: await image.jpeg({ quality: 80 }).toBuffer(), mime: "image/jpeg" as const };
+    } catch {
+      return null;
+    }
+  });
+}
+
+const weight = (i: PdfImage) => i.data.length + (i.mask?.length ?? 0);
+
+/** O que o PDF consegue embutir: o arquivo como está quando serve e é leve; senão, convertido. */
+export async function loadPdfImage(bytes: Uint8Array): Promise<PdfImage | null> {
+  const native = bytes.length <= MAX_INPUT ? pdfImage(bytes) : null;
+  if (native && weight(native) <= KEEP) return native;
+  const converted = await convertImage(bytes);
+  const small = converted && pdfImage(converted.bytes);
+  return small && (!native || weight(small) < weight(native)) ? small : native;
+}
+
+/** Frase única para o PDF quando alguma imagem não entrou. */
+export const omittedNote = (count: number) =>
+  `${count === 1 ? "Uma imagem não pôde ser incluída" : `${count} imagens não puderam ser incluídas`} neste PDF. Peça o arquivo ou veja a versão online.`;
 
 export function pdfImage(bytes: Uint8Array): PdfImage | null {
   try {

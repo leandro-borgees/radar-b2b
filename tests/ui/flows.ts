@@ -4,7 +4,6 @@
  *   bash -c ". tests/ui/env.sh && UI_ONLY=/inicio UI_PHASES=cheia UI_SCRIPT=tests/ui/flows.ts npx tsx tests/ui/crawl.ts"
  */
 import { session, USER } from "./fake-supabase";
-import { TOKENS } from "./seed";
 
 /* eslint-disable @typescript-eslint/no-explicit-any -- contexto do crawl */
 export default async function flows({ fake, go, js, size, cdp, report, fail, APP }: any) {
@@ -44,7 +43,6 @@ export default async function flows({ fake, go, js, size, cdp, report, fail, APP
   const alert = (text: string) => role_("alert", text);
   const status = (text: string) => role_("status", text);
   const has = (text: string) => `document.body.innerText.includes(${JSON.stringify(text)})`;
-  const count = async (sql: string) => (await fake.pg.query(sql)).rows.length as number;
 
   await go("/login");
   await submit("login errado", "main form", { email: USER.email, password: "senha-errada" });
@@ -68,14 +66,6 @@ export default async function flows({ fake, go, js, size, cdp, report, fail, APP
   await submit("produto", product, { name: "Produto Fluxo" });
   await expect("produto criado abre o cadastro", `/^\\/catalogo\\/[0-9a-f-]{36}$/.test(location.pathname)`);
 
-  const competitor = "main form:has([name=site_url])";
-  await go("/concorrencia");
-  await submit("concorrente", competitor, { name: "[FICTÍCIO] Concorrente Fluxo" });
-  await expect("concorrente cadastrado", status("Concorrente cadastrado."));
-  await go("/concorrencia");
-  await submit("concorrente repetido", competitor, { name: "[FICTÍCIO] Concorrente Fluxo" });
-  await expect("concorrente repetido é recusado", alert("já está cadastrado"));
-
   const email = "main form:has([name=start_hour])";
   await go("/configuracoes/email");
   await submit("e-mail inválido", email, { mode: "off", start_hour: "18", end_hour: "9" });
@@ -83,34 +73,6 @@ export default async function flows({ fake, go, js, size, cdp, report, fail, APP
   await go("/configuracoes/email");
   await submit("e-mail", email, { mode: "off", start_hour: "9", end_hour: "18" });
   await expect("e-mail salvo", `location.search.startsWith('?ok=')`);
-
-  const quote = "form:has([name=idempotency_key])";
-  const before = await count("select 1 from quote_requests");
-  await go("/s/ficticia-cheia/cotar");
-  await submit("pedido inválido", quote, { name: "Pessoa Fictícia", phone: "123" });
-  await expect("cotação pública com telefone inválido", "document.querySelector('form [role=alert]')");
-  await submit("pedido", quote, { name: "Pessoa Fictícia", phone: "11 90000-0000" });
-  await expect("cotação pública devolve protocolo", status("protocolo"));
-  done++;
-  if (await count("select 1 from quote_requests") !== before + 1) fail("fluxo cotação pública: o pedido não foi gravado uma única vez");
-
-  const proposal = `form[action="/api/public/proposal"]`;
-  // A proposta da semente já está aprovada: publica uma versão 2 para responder.
-  await fake.pg.query(`insert into quote_versions (workspace_id, quote_id, version, status, valid_until, items, freight_cents, total_cents, delivery_estimate, supply_confirmed, published_at)
-    select workspace_id, quote_id, 2, 'draft', valid_until, items, freight_cents, total_cents, delivery_estimate, supply_confirmed, now() from quote_versions where version = 1`);
-  // O aceite revalida a margem: a versão 2 precisa dos custos, como uma versão publicada de verdade.
-  await fake.pg.query(`insert into quote_version_costs (workspace_id, quote_version_id, supply_cents, engraving_cents, margin_bps, min_margin_bps, lead_days)
-    select c.workspace_id, n.id, c.supply_cents, c.engraving_cents, c.margin_bps, c.min_margin_bps, c.lead_days
-    from quote_version_costs c, quote_versions n where n.version = 2`);
-  await fake.pg.query("update quote_versions set status = 'published' where version = 2");
-  await go(`/p/${TOKENS.proposal}`);
-  await submit("revisão sem comentário", proposal, { name: "Pessoa Fictícia" }, "[value=changes_requested]");
-  await expect("proposta: revisão exige comentário", alert("Descreva o ajuste desejado."));
-  await go(`/p/${TOKENS.proposal}`);
-  await submit("aprovação", proposal, { name: "Pessoa Fictícia" }, "[value=approved]");
-  await expect("proposta aprovada", has("Proposta aprovada."));
-  done++;
-  if (await count("select 1 from quote_versions where version = 2 and status = 'approved'") !== 1) fail("fluxo proposta: a versão 2 não ficou aprovada no banco");
 
   await go("/configuracoes/provedores");
   await expect("configuração guiada lista os provedores sem valores", `document.querySelectorAll('main li section').length === 8
@@ -130,11 +92,9 @@ export default async function flows({ fake, go, js, size, cdp, report, fail, APP
   }
   // Radar 3.0: telas e arquivos novos negam quem não tem o papel (produção em todos; vendedor nos de gestão).
   const i = fake.ids;
-  const restricted = ["/anuncios/funil", "/configuracoes/conexoes/google", "/configuracoes/qualidade", `/site/paginas/${i.page}/previa?versao=${i.version}`];
-  const commercial = ["/calendario/campanhas", "/carteira/feedback", `/carteira/feedback/${i.feedback}`, `/empresas/${i.company}/memoria`,
-    "/estudio/calendario", "/estudio/marca", "/kits/configurar", "/marketing/materiais", "/processos", `/processos/${i.process}`,
-    "/reunioes", `/reunioes/${i.meeting}`, "/skills", `/skills/${i.skill}`];
-  const files = [`/empresas/${i.company}/memoria/exportar`, `/reunioes/${i.meeting}/exportar`, `/marketing/materiais/${i.material}`,
+  const restricted = ["/anuncios/funil"];
+  const commercial = [`/empresas/${i.company}/memoria`, "/kits/configurar", "/marketing/materiais"];
+  const files = [`/empresas/${i.company}/memoria/exportar`, `/marketing/materiais/${i.material}`,
     `/configuracoes/privacidade/${i.contact}/exportar`];
   const cookie = `sb-127-auth-token=base64-${Buffer.from(JSON.stringify(session())).toString("base64url")}; ws=${fake.full}`;
   try {

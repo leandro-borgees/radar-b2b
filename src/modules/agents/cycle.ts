@@ -1,11 +1,10 @@
 /**
  * Ciclo comercial do diretor: um grafo durável em agent_tasks (parent_task_id = o ciclo, depends_on = ordem).
  * plano do dia e da semana -> descoberta -> aceite dos sinais aptos -> enriquecimento -> qualidade -> score -> abordagem -> cadência;
- * em paralelo, atendimento, mídia, criação, parcerias, compras públicas e retenção; depois análise e consolidação.
+ * em paralelo, as frentes extras habilitadas (hoje nenhuma); depois análise e consolidação.
  * As dependências só apontam para tarefas já criadas, então não há como formar ciclo; nenhuma etapa cria outro ciclo.
  */
 import { today } from "@/lib/format";
-import { pendingLeads } from "@/modules/attendance/jobs";
 import { needsEnrichment, unchecked } from "@/modules/contacts/classify";
 import { loadContacts } from "@/modules/contacts/find";
 import { isProtected } from "@/modules/crm/service";
@@ -36,13 +35,7 @@ type Step = Pick<NewTask, "agent" | "kind" | "title" | "createdBy" | "priority" 
  * Frentes paralelas: rodam os executores existentes (só leitura, rascunho e sugestão; nada sai do Radar).
  * Opcionais: a falha de uma não derruba o ciclo.
  */
-const SIDE: Step[] = [
-  { key: "traffic", agent: "traffic", kind: "analyze", title: "Analisar mídia dos últimos 30 dias", priority: 50 },
-  { key: "creative", agent: "creative", kind: "creative.draft", title: "Rascunhar material dos briefings sem peça", priority: 40 },
-  { key: "partners", agent: "partners", kind: "partners.discover", title: "Localizar potenciais parceiros na base", priority: 35 },
-  { key: "tenders", agent: "tenders", kind: "tenders.scan", title: "Buscar editais no PNCP", priority: 35 },
-  { key: "retention", agent: "retention", kind: "retention.scan", title: "Sugerir pós-venda, recompra e recuperação", priority: 45 },
-];
+const SIDE: Step[] = [];
 
 /** Cria uma etapa (idempotente). Cada criação passa por ctx.tool: cancelar ou pausar interrompe o plano no meio. */
 const node = async (ctx: AgentContext, cycle: string, step: Step, dependsOn: string[]) =>
@@ -198,12 +191,6 @@ const dispatch: AgentHandler = {
       sides.push(await node(ctx, cycle, { ...step, input: { ...step.input, optional: true } }, [ctx.taskId]));
       created.push(sides.at(-1)!);
     };
-    // Quem já procurou vem primeiro. Resposta automática ao cliente fica fora do ciclo: segue só a política própria.
-    if (!on.has("attendance")) skipped.push("Qualificar leads novos: agente desligado");
-    else for (const id of await ctx.tool("tasks.read", () => pendingLeads(ctx.db, ctx.workspaceId))) {
-      await side({ key: `qualify:${id}`, dedupeKey: `qualify:${id}`, agent: "attendance", kind: "attendance.qualify",
-        title: "Qualificar lead novo", priority: 75, input: { opportunityId: id } });
-    }
     for (const step of SIDE) {
       if (on.has(step.agent)) await side(step);
       else skipped.push(`${step.title}: agente desligado`);

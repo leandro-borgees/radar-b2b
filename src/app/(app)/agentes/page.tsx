@@ -52,9 +52,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<Par
 
   return (
     <>
-      <PageHeader title="Agentes de IA" hint="Agentes começam desligados. Sem chave de IA, os executores usam regras.">
-        <Link className={ghostCls} href="/comando">Central de comando</Link>
-      </PageHeader>
+      <PageHeader title="Agentes de IA" hint="Agentes começam desligados. Sem chave de IA, os executores usam regras." />
       <Flash params={params} />
       {settings.data?.automations_paused && <p role="status" className="mb-4 rounded-md bg-amber-50 p-3 text-sm text-amber-900">Automações interrompidas. {PAUSE_NOTE}</p>}
 

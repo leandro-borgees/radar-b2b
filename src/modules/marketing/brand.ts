@@ -1,9 +1,10 @@
 /** Perfil de marca por operação. Orienta a escrita; nunca serve de prova para afirmação (só o catálogo). */
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { missingTable } from "@/modules/seasonal/due";
-import type { Finding } from "@/modules/studio/rules";
+import { missingTable } from "@/modules/reports/sales";
 
 export const UNAVAILABLE = "Aplique a migração 0040 para usar este recurso.";
+
+export type Finding = { code: string; label: string; excerpt: string };
 
 export type Brand = {
   logo_url: string | null; rights_note: string | null; colors: string[]; voice: string | null; audience: string | null;

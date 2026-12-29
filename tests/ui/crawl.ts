@@ -18,7 +18,7 @@ const APP = "http://localhost:3000";
 const CHROME = [process.env.CHROME_PATH, "C:/Program Files/Google/Chrome/Application/chrome.exe",
   "C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe", "/usr/bin/google-chrome"].find((p) => p && existsSync(p));
 const SHOTS = process.argv[2];
-const SHOOT = new Set(["/inicio", "/hoje", "/funil", "/funil/{opp}", "/empresas", "/cotacoes/{quote}", "/whatsapp/{conv}", "/comando", "/p/{token}", "/s/ficticia-cheia"]);
+const SHOOT = new Set(["/inicio", "/hoje", "/funil", "/funil/{opp}", "/empresas", "/cotacoes/{quote}", "/whatsapp/{conv}"]);
 /** O que aparece e não é regressão: cada exceção diz em que fase vale e por quê. */
 const EXCEPTIONS: { phase: RegExp; problem: RegExp; why: string }[] = [
   { phase: /^inexistente$/, problem: /^(status 404|página não encontrada|HTTP 404 )/,
@@ -122,26 +122,23 @@ async function main() {
     // UI_ONLY=/rota,/rota abre só essas telas, sem as variações nem as rotas de arquivo.
     const only = process.env.UI_ONLY?.split(",");
     const listed: [string, string][] = [
-      "/", "/operacoes", "/inicio", "/hoje", "/agentes", `/agentes/{task}`, "/anuncios", "/anuncios/autorizacoes", "/anuncios/conexoes", "/anuncios/metricas",
-      "/anuncios/recomendacoes", "/anuncios/{campaign}", "/artes", "/artes/{quote}", "/assistente", "/atendimento", "/atendimento/conhecimento", "/atendimento/{opp}",
-      "/cadencias", "/calendario", "/carteira", "/catalogo", "/catalogo/pendencias", "/catalogo/{product}", "/comando", "/comando/aprovacoes", "/concorrencia",
+      "/", "/operacoes", "/inicio", "/hoje", "/agentes", `/agentes/{task}`, "/anuncios", "/anuncios/conexoes", "/anuncios/metricas",
+      "/artes", "/artes/{quote}", "/assistente",
+      "/cadencias", "/carteira", "/catalogo", "/catalogo/pendencias", "/catalogo/{product}",
       "/configuracoes", "/configuracoes/auditoria", "/configuracoes/carteira", "/configuracoes/conexoes", "/configuracoes/provedores", "/configuracoes/equipe", "/configuracoes/etapas",
       "/configuracoes/operacao", "/configuracoes/radar", "/configuracoes/tarefas", "/cotacoes", "/cotacoes/financeiro", "/cotacoes/gerar", "/cotacoes/pedido/{request}",
       "/cotacoes/{quote}", "/empresas", "/empresas/contatos", "/empresas/contatos/{contact}", "/empresas/localizar", "/empresas/qualidade", "/empresas/{company}",
-      "/estudio", "/estudio/briefing/{brief}", "/estudio/{asset}", "/funil", "/funil/triagem", "/funil/{opp}", "/kits", "/licitacoes", "/licitacoes/{tender}",
-      "/marketing", "/marketing/canais", "/parceiros", "/parceiros/{partnership}", "/producao", "/producao/{order}", "/radar", "/radar/eventos/{event}",
-      "/radar/fontes", "/radar/fontes/{source}", "/radar/importar", "/radar/pesquisa", "/radar/revisoes", "/reativacao", "/reativacao/assistente",
-      "/reativacao/importar", "/reativacao/importar/{batch}", "/reativacao/{company}", "/relatorios", "/resultados", "/resultados/estrategia",
-      "/resultados/experimentos", "/resultados/simulador", "/sinais", "/sinais/fontes", "/site", "/site/paginas/{page}", "/vendas", "/whatsapp",
+      "/funil", "/funil/triagem", "/funil/{opp}", "/kits",
+      "/marketing", "/marketing/canais", "/producao", "/producao/{order}", "/radar", "/radar/eventos/{event}",
+      "/radar/fontes", "/radar/fontes/{source}", "/radar/importar", "/radar/pesquisa", "/radar/revisoes",
+      "/relatorios", "/sinais", "/sinais/fontes", "/vendas", "/whatsapp",
       "/whatsapp/automacoes", "/whatsapp/conexao", "/whatsapp/modelos", "/whatsapp/{conv}",
-      "/s/ficticia-cheia", "/s/ficticia-cheia/cotar", "/s/ficticia-cheia/produto/caneca", "/s/ficticia-cheia/categoria/canecas", "/s/ficticia-cheia/campanha/feira",
-      "/anuncios/funil", "/calendario/campanhas", "/carteira/feedback", "/carteira/feedback/{feedback}", "/configuracoes/conexoes/google", "/configuracoes/qualidade", "/empresas/{company}/memoria", "/estudio/calendario", "/estudio/marca", "/kits/configurar", "/marketing/materiais", "/processos", "/processos/{process}", "/reunioes", "/reunioes/{meeting}", "/skills", "/skills/{skill}", "/site/paginas/{page}/previa?versao={version}", "/s/ficticia-cheia/material/checklist",
-      "/resultados/estrategia/textos", "/concorrencia/coleta", "/marketing/contato", "/atendimento/webchat",
+      "/anuncios/funil", `/empresas/{company}/memoria`, "/kits/configurar", "/marketing/materiais",
+      "/marketing/contato",
       "/sinais/pesquisas", "/configuracoes/email", "/configuracoes/saude", "/configuracoes/privacidade", "/configuracoes/privacidade/{contact}",
-      "/resultados/tempo",
-      "/p/{token}", "/arte/{arttoken}", "/convite/{invite}", "/sem-acesso", "/login", "/senha", "/senha/nova",
+      "/convite/{invite}", "/sem-acesso", "/login", "/senha", "/senha/nova",
     ].map((p) => [p, p] as [string, string]).filter(([p]) => !only || only.includes(p));
-    const values: Record<string, string> = { ...i, token: TOKENS.proposal, arttoken: TOKENS.art, invite: TOKENS.invite,
+    const values: Record<string, string> = { ...i, invite: TOKENS.invite,
       request: (await fake.pg.query<{ id: string }>("select id from quote_requests")).rows[0].id };
     const real = (p: string) => p.replace(/\{(\w+)\}/g, (_, k) => values[k]);
 
@@ -195,7 +192,7 @@ async function main() {
       found.clear();
       const routes = phase === "cheia" ? listed
         // Vazia: listas e telas sem id; ids da outra operação não valem aqui.
-        : listed.filter(([p]) => !p.includes("{") && !p.startsWith("/s/")).concat(only ? [] : [["/s/ficticia-vazia", "/s/ficticia-vazia"], ["/s/ficticia-vazia/cotar", "/s/ficticia-vazia/cotar"]]);
+        : listed.filter(([p]) => !p.includes("{"));
       for (const [label] of routes) {
         for (const mobile of [false, true]) await visit(label, real(label), phase, mobile);
         seen.add(phase + real(label));
@@ -226,11 +223,11 @@ async function main() {
 
     // Rotas que devolvem arquivo ou redirecionam (sem tela).
     const cookie = `sb-127-auth-token=base64-${Buffer.from(JSON.stringify(session())).toString("base64url")}; ws=${full}`;
-    for (const path of [`/artes/arquivo/${i.art}`, `/artes/mockup/${i.mockup}`, "/empresas/exportar", `/estudio/${i.asset}/exportar`,
-      `/funil/${i.opp}/anexos/${i.anexo}`, "/relatorios/export", "/resultados/export", "/configuracoes/carteira/modelo", "/whatsapp/media/00000000-0000-4000-8000-000000000000",
-      "/senha/confirmar", `/marketing/materiais/${i.material}`, `/empresas/${i.company}/memoria/exportar`, `/reunioes/${i.meeting}/exportar`,
-      `/configuracoes/privacidade/${i.contact}/exportar`, "/api/oauth/connectors", "/api/oauth/connectors/callback", `/convite/${TOKENS.invite}/confirmar`, "/api/cron", "/api/oauth/google", "/api/oauth/google/callback", "/api/oauth/meta",
-      "/api/oauth/meta/callback", "/api/webhooks/whatsapp", "/api/webhooks/meta-leads"]) {
+    for (const path of [`/artes/arquivo/${i.art}`, `/artes/mockup/${i.mockup}`, "/empresas/exportar",
+      `/funil/${i.opp}/anexos/${i.anexo}`, "/relatorios/export", "/whatsapp/media/00000000-0000-4000-8000-000000000000",
+      "/senha/confirmar", `/marketing/materiais/${i.material}`, `/empresas/${i.company}/memoria/exportar`,
+      `/configuracoes/privacidade/${i.contact}/exportar`, `/convite/${TOKENS.invite}/confirmar`, "/api/cron", "/api/oauth/google", "/api/oauth/google/callback", "/api/oauth/meta",
+      "/api/oauth/meta/callback", "/api/webhooks/whatsapp"]) {
       const logFrom = serverLog.length, errFrom = fake.errors.length;
       const res = await fetch(APP + path, { headers: { cookie }, redirect: "manual" });
       await res.arrayBuffer();

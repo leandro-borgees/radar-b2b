@@ -9,16 +9,15 @@ import { COMMERCIAL } from "@/lib/roles";
 import { memoryForOpportunities } from "@/modules/companies/memory-context";
 import { ENTRY_LABEL, realizedMargin } from "@/modules/production/finance";
 import { artReleases } from "@/modules/sales/art";
-import { aiDeps } from "@/modules/ai/service";
-import { activeSkill } from "@/modules/skills/active";
-import { PROPOSAL_SKILL, proposalSkillKey } from "@/modules/sales/proposal-skill";
 import { loadCatalog } from "@/modules/kits/catalog";
 import { kindOf } from "@/modules/kits/rules";
 import { approvalReasons, stockWarnings } from "@/modules/sales/briefing";
 import { COST_FIELDS, fingerprint, maxDiscountCents, priceQuote, publicItems, type Costs } from "@/modules/sales/pricing";
 import { breaches, policiesFor, policyFloor } from "@/modules/sales/margin-policy";
 import { marginFloor } from "@/modules/sales/quoting";
-import { addEntry, approveMargin, createOrder, createProposalLink, newVersion, publishVersion, revokeLink, saveDraft, suggestProposalText } from "../actions";
+import { OriginCard } from "../origin-card";
+import { addEntry, approveMargin, createOrder, createProposalLink, newVersion, publishVersion, revokeLink, saveDraft, suggestMarginException } from "../actions";
+import { ExceptionForm } from "../exception-form";
 import { LinkButton } from "../link-button";
 
 const reais = (cents: number | undefined) => (cents ? (cents / 100).toFixed(2).replace(".", ",") : "");
@@ -58,11 +57,6 @@ export default async function Quote({ params, searchParams }: { params: Promise<
   const memory = sales ? (await memoryForOpportunities(supabase, workspace.id, [quote.opportunity_id], "proposal", today(workspace.timezone)))
     .get(quote.opportunity_id) : undefined;
   const draft = current.status === "draft" && sales;
-  const ai = aiDeps(workspace.id);
-  const proposalSkill = sales && ai.apiKey && ai.model ? await activeSkill(supabase, workspace.id, PROPOSAL_SKILL) : null;
-  const suggestion = proposalSkill
-    ? (await supabase.from("agent_tasks").select("id").eq("workspace_id", workspace.id)
-        .eq("dedupe_key", proposalSkillKey(current.id, proposalSkill.versionId, current)).maybeSingle()).data : null;
   const items = publicItems(current.items);
   // Antes de confirmar o insumo, quem publica vê o que está cadastrado para cada produto vinculado.
   const linked = new Set((current.items as { product_id?: string }[]).map((i) => i.product_id));
@@ -158,11 +152,8 @@ export default async function Quote({ params, searchParams }: { params: Promise<
           {draft && (
             <div className="mt-3 flex flex-wrap items-center gap-3 border-t border-stone-200 pt-3">
               {manager && current.needs_margin_approval && !current.margin_approved_by && (role === "owner" || (!belowFloor && rule?.approver !== "owner")) && (
-                <form action={approveMargin} className="flex flex-wrap gap-2">
-                  {hidden}<input type="hidden" name="fingerprint" value={fingerprint(current, costs)} />
-                  <input className={`${inputCls} max-w-xs`} name="justification" required minLength={10} maxLength={500} placeholder="Justificativa da exceção" aria-label="Justificativa da exceção" />
-                  <button className={ghostCls}>Aprovar exceção (margem ou prazo)</button>
-                </form>
+                <ExceptionForm approve={approveMargin} suggest={suggestMarginException}
+                  hidden={{ quote_id: id, version_id: current.id, fingerprint: fingerprint(current, costs) }} />
               )}
               {!!stockLines.length && (
                 <ul className="w-full text-sm" aria-label="Estoque e tamanho cadastrados">{stockLines.map((l) => <li key={l}>{l}</li>)}</ul>
@@ -177,13 +168,7 @@ export default async function Quote({ params, searchParams }: { params: Promise<
           {!draft && sales && current.status !== "draft" && <form action={newVersion} className="mt-3">{hidden}<button className={ghostCls}>Alterar (criar nova versão)</button></form>}
         </Card>
 
-        {proposalSkill && (
-          <Card title="Texto sugerido e revisão">
-            <p className="mb-2 text-sm text-stone-600">Skill {proposalSkill.name} v{proposalSkill.number}. A sugestão não altera a proposta: copie o que quiser para o escopo.</p>
-            {suggestion ? <Link className="text-sm underline" href={`/agentes/${suggestion.id}`}>Ver a sugestão desta versão</Link>
-              : <form action={suggestProposalText}>{hidden}<button className={ghostCls}>Sugerir texto da v{current.version}</button></form>}
-          </Card>
-        )}
+        {costs && <OriginCard items={items} costs={costs} />}
 
         <Card title="Versões e respostas">
           <ul className="space-y-1 text-sm">

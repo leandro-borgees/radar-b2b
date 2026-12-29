@@ -12,6 +12,8 @@ export const HEARTBEAT_ALERT = "health:heartbeat:";
 const HEARTBEAT_LIMIT_S = 5 * 60;
 const QUEUE_LIMIT_S = 15 * 60;
 const STUCK_MS = 10 * 60_000;
+/** Falha isolada é rotina (provedor fora, dado inválido) e já vira alerta interno; o monitor externo só a partir daqui. */
+const MONITOR_FAILED_24H = 5;
 
 type Db = SupabaseClient;
 type Q = { data?: unknown; count?: number | null; error: { message: string } | null };
@@ -70,7 +72,9 @@ export async function readHealth(db: Db, now = new Date()) {
   const queue = await queueHealth(db, now);
   const status: "ok" | "degraded" | "down" = heartbeatSeconds === null || heartbeatSeconds > HEARTBEAT_LIMIT_S ? "down"
     : problems(queue).length ? "degraded" : "ok";
-  return { status, heartbeatSeconds, ...queue, checkedAt: now.toISOString() };
+  // Só o que pede intervenção: tarefa presa, fila atrasada ou falhas repetidas.
+  const alert = status !== "ok" && (status === "down" || queue.stuck > 0 || queue.oldestPendingSeconds > QUEUE_LIMIT_S || queue.failed24h >= MONITOR_FAILED_24H);
+  return { status, alert, heartbeatSeconds, ...queue, checkedAt: now.toISOString() };
 }
 
 export function problems(q: Queue) {

@@ -15,14 +15,15 @@ import { loadCatalog } from "@/modules/kits/catalog";
 import { optionalCents } from "@/modules/kits/enrich";
 import { artReleases } from "@/modules/sales/art";
 import { aiDeps } from "@/modules/ai/service";
-import { requestProposalText } from "@/modules/sales/proposal-skill";
 import { approvalReasons, isOption, kitOption, productOption, type Briefing, type Kit } from "@/modules/sales/briefing";
-import { breaches, policiesFor } from "@/modules/sales/margin-policy";
+import { suggestException } from "@/modules/sales/exception-suggestion";
+import { APPROVER_LABEL, breaches, policiesFor } from "@/modules/sales/margin-policy";
 import { createOptionVersion, marginFloor, sameSupply, writeCosts } from "@/modules/sales/quoting";
+import { reviseOrigins, type Origins } from "@/modules/sales/origins";
 import { followProposal, issueLink } from "@/modules/sales/proposal-link";
 import { copyExternalLogo } from "@/modules/sales/proposal-logo";
 import { must, text } from "@/modules/sales/db";
-import { addDays, fingerprint, forecastDays, money, parseCosts, parseItems, priceQuote, publicItems, withFee, type Costs, type Item } from "@/modules/sales/pricing";
+import { addDays, COST_FIELDS, fingerprint, forecastDays, money, parseCosts, parseItems, priceQuote, publicItems, withFee, type Costs, type Item } from "@/modules/sales/pricing";
 
 const MANAGERS = ["owner", "commercial_manager"] as const;
 const STALE_ART = "A arte aprovada é de itens diferentes dos da proposta. Envie a arte novamente e peça nova aprovação.";
@@ -34,17 +35,6 @@ async function advanceFunnel(db: Parameters<typeof advanceStage>[0], workspaceId
   } catch (e) {
     console.error("avanço do funil", stage, (e as Error).message);
   }
-}
-
-/** Pede à Skill vigente o texto e a revisão da proposta. O resultado fica na tarefa; a cotação não muda. */
-export async function suggestProposalText(form: FormData) {
-  const { workspace, user } = await requireContext(COMMERCIAL);
-  const back = `/cotacoes/${text(form, "quote_id")}`;
-  const ai = aiDeps(workspace.id);
-  if (!ai.apiKey || !ai.model) fail(back, "IA não configurada.");
-  const task = await requestProposalText(adminClient(), workspace.id, text(form, "version_id"), user.id).catch((e: Error) => e);
-  if (task instanceof Error) fail(back, task.message);
-  redirect(`/agentes/${(task as { id: string }).id}`);
 }
 
 export async function createQuote(form: FormData) {
@@ -128,7 +118,7 @@ export async function saveDraft(form: FormData) {
   const quoteId = text(form, "quote_id");
   const versionId = text(form, "version_id");
   const back = `/cotacoes/${quoteId}`;
-  const { data: version } = await supabase.from("quote_versions").select("status,margin_approved_by,created_at,items")
+  const { data: version } = await supabase.from("quote_versions").select("status,margin_approved_by,created_at,items,freight_cents,discount_cents")
     .eq("workspace_id", workspace.id).eq("id", versionId).eq("quote_id", quoteId).single();
   if (version?.status !== "draft") fail(back, "Só rascunhos podem ser editados. Crie uma nova versão.");
   // Alterar números invalida a aprovação de margem; só a gestão consegue removê-la.
@@ -164,11 +154,27 @@ export async function saveDraft(form: FormData) {
     delivery_estimate: text(form, "delivery_estimate") || null, valid_until: validUntil,
     needs_margin_approval: reasons.length > 0 || !!rule, margin_approved_by: null,
   }).eq("workspace_id", workspace.id).eq("id", versionId).select("id"), back);
+  const sameAsStored = !!stored && sameSupply(version!.items, items, stored, costs, fee);
+  // Valores digitados (sem a taxa calculada em "outros diretos"); custo vazio não entra.
+  const typed = (c: Record<string, unknown>, taxed: number, skip: string[], charged: number, off: number) => ({
+    ...Object.fromEntries(COST_FIELDS.filter(([k]) => !skip.includes(k))
+      .map(([k]) => [k, Number(c[k]) - (k === "other_direct_cents" ? taxed : 0)])),
+    freight_cents: charged, discount_cents: off,
+  });
+  const origins = reviseOrigins(
+    { items: publicItems(version!.items), values: stored
+      ? typed(stored, Number(stored.fee_cents ?? 0), stored.pending_costs ?? [], Number(version!.freight_cents), Number(version!.discount_cents))
+      : { freight_cents: Number(version!.freight_cents), discount_cents: Number(version!.discount_cents) } },
+    stored?.value_origins as Origins | null | undefined,
+    { items: publicItems(items), values: typed(costs, fee, pending, freight, discount) },
+    sameAsStored,
+  );
   const { error } = await writeCosts(supabase, {
+    value_origins: origins,
     quote_version_id: versionId, workspace_id: workspace.id, ...costs, margin_bps: priced.marginBps,
     pending_costs: pending, fee_cents: fee, floor_bps: minMarginBps,
     // Itens ou custos do catálogo mudados à mão: a origem por fornecedor deixa de valer.
-    ...(stored?.cost_sources && !sameSupply(version!.items, items, stored, costs, fee) ? { cost_sources: null } : {}),
+    ...(stored?.cost_sources && !sameAsStored ? { cost_sources: null } : {}),
   }, "upsert");
   if (error) fail(back, error.message);
   done(back, "Rascunho salvo.");
@@ -208,6 +214,35 @@ export async function approveMargin(form: FormData) {
   await audit({ workspace, user }, "margin_exception_justified", "quote_versions", versionId,
     { justificativa: justification.slice(0, 500), margem_bps: priced.marginBps, piso_bps: minMarginBps, ...(rule ? { regra: rule.reason } : {}) });
   done(back, "Exceção aprovada.");
+}
+
+/** Só lê e sugere: não aprova nem altera a versão. */
+export async function suggestMarginException(_: unknown, form: FormData) {
+  const { supabase, workspace, user } = await requireContext(MANAGERS);
+  const versionId = text(form, "version_id");
+  const [{ data: v }, { data: costs }] = await Promise.all([
+    supabase.from("quote_versions").select("quote_id,status,items,freight_cents,discount_cents,total_cents,scope")
+      .eq("workspace_id", workspace.id).eq("id", versionId).maybeSingle(),
+    supabase.from("quote_version_costs").select("*").eq("workspace_id", workspace.id).eq("quote_version_id", versionId).maybeSingle(),
+  ]);
+  if (v?.status !== "draft" || !costs) return { error: "Salve o rascunho com os custos antes." };
+  if (costs.pending_costs?.length) return { error: "Há custo não informado: sem ele não há cálculo para sugerir." };
+  try {
+    const items = publicItems(v.items);
+    const floor = await marginFloor(supabase, workspace.id, items, workspace.commercial_rules.min_margin_bps, costs.min_margin_bps, v.quote_id);
+    const priced = priceQuote({ items, freightCents: v.freight_cents, discountCents: v.discount_cents, costs: costs as Costs, minMarginBps: floor });
+    const rule = breaches(await policiesFor(supabase, workspace.id, v.quote_id, items), priced);
+    const suggestion = await suggestException(aiDeps(workspace.id), {
+      totalCents: priced.total, costCents: priced.cost, feeCents: Number(costs.fee_cents ?? 0), feeBps: workspace.commercial_rules.fee_bps ?? 0,
+      marginBps: priced.marginBps, requiredBps: Math.max(floor, rule?.bps ?? 0),
+      approver: priced.marginBps < floor ? "proprietário" : APPROVER_LABEL[rule?.approver ?? "commercial_manager"],
+      context: [...items.map((i) => `Item: ${i.description}`), ...(v.scope ? [`Escopo: ${v.scope}`] : [])],
+    });
+    await audit({ workspace, user }, "margin_exception_suggested", "quote_versions", versionId, { origem: suggestion.source });
+    return suggestion;
+  } catch (e) {
+    return { error: (e as Error).message };
+  }
 }
 
 export async function publishVersion(form: FormData) {

@@ -14,9 +14,6 @@ export const CHANNEL_LABEL: Record<(typeof CHANNELS)[number], string> = {
   repurchase: "Recompra", partnership: "Parceria", tender: "Compra pública", marketplace: "Diretório/marketplace",
   import: "Importação", manual: "Cadastro manual", unknown: "Desconhecida",
 };
-/** moveStage localiza a etapa de qualificação por este nome. */
-export const LOCKED_STAGE = "Qualificada";
-
 export const pageNumber = (p: unknown) => Math.min(10_000, Math.max(1, Math.floor(Number(p)) || 1));
 
 /** Remove o que quebraria um filtro .or() do PostgREST e escapa curingas do LIKE. */

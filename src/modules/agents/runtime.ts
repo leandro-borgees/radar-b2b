@@ -9,7 +9,6 @@ import { today } from "@/lib/format";
 import { askJson, type AiDeps } from "@/modules/ai/client";
 import { asData } from "@/modules/ai/mask";
 import { costMicros, type Tier } from "@/modules/ai/provider";
-import { requestApproval } from "./approvals";
 import { dailyCap } from "./budget";
 import { agentDef, denial, type Autonomy } from "./registry";
 import type { AgentContext, AgentHandler, AgentResult } from "./types";
@@ -264,7 +263,6 @@ export async function executeTask(db: SupabaseClient, taskId: string, deps: Deps
       if (depth >= 2) return;
       await createTask(db, ws, { ...next, parentTaskId: taskId });
     },
-    requestApproval: (a) => requestApproval(db, ws, { ...a, taskId }),
   };
 
   const finish = async (status: string, patch: { summary?: string; output?: unknown; error?: string; evidence?: unknown }) => {

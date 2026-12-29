@@ -1,3 +1,4 @@
+import { canonicalStage } from "@/modules/crm/stages";
 import Link from "next/link";
 import { Badge, Card, Empty, Field, Flash, PageHeader, Pagination, Table, buttonCls, ghostCls, inputCls } from "@/components/ui";
 import { requireContext } from "@/lib/auth";
@@ -50,7 +51,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<Par
     ? must(await supabase.from("contacts").select("id, name, phone, whatsapp_permission").eq("workspace_id", ws).in("id", contactIds)) ?? [] : [];
   const opps = oppIds.length
     ? must(await supabase.from("opportunities").select("id, title, owner_id, stage_id").eq("workspace_id", ws).in("id", oppIds)) ?? [] : [];
-  const stages = must(await supabase.from("funnel_stages").select("id, name, kind").eq("workspace_id", ws)) ?? [];
+  const stages = must(await supabase.from("funnel_stages").select("*").eq("workspace_id", ws)) ?? [];
   const sequences = contactIds.length
     ? must(await supabase.from("sequences").select("contact_id").eq("workspace_id", ws).eq("status", "active").in("contact_id", contactIds)) ?? [] : [];
 
@@ -65,7 +66,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<Par
         phoneMatches: !!contact?.phone && phoneVariants(r.phone).includes(contact.phone),
         optedOut: contact?.whatsapp_permission === "opted_out",
         activeSequences: sequences.filter((s) => s.contact_id === r.contact_id).length, assigneeId: r.assignee_id,
-        opportunity: opp && stage ? { stageName: stage.name, stageKind: stage.kind, ownerId: opp.owner_id } : null,
+        opportunity: opp && stage ? { stageName: canonicalStage(stage), stageKind: stage.kind, ownerId: opp.owner_id } : null,
       }),
     };
   });

@@ -1,6 +1,8 @@
 /** Briefing -> opções. Tudo calculado no servidor a partir do catálogo; nenhum preço é criado por markup. */
 import { unitCost, type CostSource } from "@/modules/kits/costs";
 import { kindOf, kitItems, kitViability, tiersOf, viability, type CatalogProduct, type Rules, type Tier } from "@/modules/kits/rules";
+import { breaches, matchPolicies, policyFloor } from "./margin-policy";
+import { costOrigin, itemOrigin, type Origins, type Source } from "./origins";
 import { addDays, COST_FIELDS, priceQuote, withFee, type Costs, type Item } from "./pricing";
 
 /** Valores da proposta informados pelo operador; null = não informado. */
@@ -35,6 +37,10 @@ export type Option = {
   totalCents: number; costCents: number; marginBps: number; reasons: string[]; missingCosts: string[]; pending: (keyof Costs)[]; feeCents: number;
   /** Fornecedor e versão de cada custo que veio do cadastro por fornecedor. */
   costSources: CostSource[];
+  /** Maior exigência entre o piso e as regras de margem que não dependem do cliente. */
+  requiredBps: number;
+  /** De onde veio cada valor (0064). Interno. */
+  origins: Origins;
 };
 export type Excluded = { title: string; problems: string[] };
 
@@ -65,13 +71,38 @@ function assemble(base: Pick<Option, "key" | "label" | "title" | "kind" | "refId
   const pending = ([["engraving_cents", x.engravingCostCents], ["packaging_cents", packaging], ["freight_cost_cents", x.freightCostCents]] as const)
     .filter(([, v]) => v === null).map(([k]) => k);
   const deliveryEstimate = addDays(b.today, lead);
+  // Regras por segmento ou campanha dependem do cliente: o rascunho as confere em `policiesFor`.
+  const rules = [...new Map(lines.flatMap((l) => l.product.marginRules ?? []).map((r) => [r.id, r])).values()];
+  const matched = matchPolicies(rules, { segment: null, campaign: null, today: b.today }, items);
+  const rule = breaches(matched, priced);
+  const origins: Origins = {
+    items: items.map((item, n) => {
+      const cost = unitCost(lines[n].product, item.quantity);
+      return itemOrigin(item, {
+        description: "catalogo", quantity: base.kind === "kit" ? "kit" : "digitado", unit_price_cents: "catalogo",
+        ...(item.variant ? { variant: "digitado" as const } : {}), ...(item.engraving ? { engraving: "digitado" as const } : {}),
+      }, costOrigin(cost.cents!, cost.source));
+    }),
+    totals: {},
+  };
+  const has = (kind: ReturnType<typeof kindOf>) => lines.some((l) => kindOf(l.product) === kind);
+  const total = (key: keyof Origins["totals"], source: Source | null) => { if (source) origins.totals[key] = source; };
+  total("supply_cents", "itens");
+  total("engraving_cents", x.engravingCostCents === null ? null : "digitado");
+  total("other_direct_cents", fee ? (has("service") ? "itens_regra" : "regra") : has("service") ? "itens" : null);
+  total("packaging_cents", x.packagingCostCents !== null ? (packagingIsItem ? "digitado_itens" : "digitado") : packagingIsItem ? "itens" : null);
+  total("freight_cost_cents", x.freightCostCents === null ? null : "digitado");
+  total("freight_cents", x.freightCents ? "digitado" : null);
+  total("discount_cents", x.discountCents ? "digitado" : null);
   const missingCosts = ([["gravação", x.engravingCostCents], ["embalagem", packaging], ["frete", x.freightCostCents]] as const)
     .filter(([, v]) => v === null).map(([k]) => k);
   return {
     ...base, items, costs, minMarginBps, leadDays: lead, deliveryEstimate, missingCosts, pending, feeCents: fee,
     totalCents: priced.total, costCents: priced.cost, marginBps: priced.marginBps,
     costSources: lines.flatMap((l) => unitCost(l.product, l.quantity).source ?? []),
-    reasons: approvalReasons({ priced, minMarginBps, deliveryEstimate, neededBy: b.neededBy, leadDays: lead, today: b.today }),
+    requiredBps: policyFloor(minMarginBps, matched), origins,
+    reasons: [...approvalReasons({ priced, minMarginBps, deliveryEstimate, neededBy: b.neededBy, leadDays: lead, today: b.today }),
+      ...(rule ? [rule.reason] : [])],
   };
 }
 

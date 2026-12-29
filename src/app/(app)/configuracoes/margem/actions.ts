@@ -10,9 +10,9 @@ const PATH = "/configuracoes/margem";
 export async function createPolicy(form: FormData) {
   const { supabase, workspace, user } = await requireContext(["owner"]);
   const v = parsePolicy((n) => String(form.get(n) ?? ""));
-  if ("error" in v) return fail(PATH, v.error);
+  if ("error" in v) return fail(PATH, v.error!);
   const { data, error } = await supabase.from("margin_policies").insert({ workspace_id: workspace.id, ...v }).select("id").single();
-  if (error) fail(PATH, "Não foi possível salvar. Confira se a migração 0056 está aplicada.");
+  if (error) fail(PATH, "Não foi possível salvar. Confira se as migrações 0056 e 0063 (produto e vigência) estão aplicadas.");
   await audit({ workspace, user }, "margin_policy_created", "margin_policies", data!.id, v);
   done(PATH, "Regra criada.");
 }

@@ -2,8 +2,7 @@
 import { notFound } from "next/navigation";
 import { buttonCls, Card, Field, Flash, ghostCls, inputCls, PageHeader } from "@/components/ui";
 import { requireContext } from "@/lib/auth";
-import { catalogUrl, PRODUCT_COLUMNS, type Product } from "@/modules/site/data";
-import { formatCustomFields } from "@/modules/site/form";
+import { catalogUrl, formatCustomFields, PRODUCT_COLUMNS, type Product } from "@/lib/catalog-url";
 import { COMMERCIAL_COLUMNS } from "@/modules/kits/catalog";
 import { formatTiers } from "@/modules/kits/enrich";
 import { currentCosts, type SupplierCost } from "@/modules/kits/costs";

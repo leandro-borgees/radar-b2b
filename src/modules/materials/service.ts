@@ -1,6 +1,7 @@
 /** Versões, aprovação, revogação e relatório dos materiais. Gravação com o cliente do servidor. */
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { z } from "zod";
+import { toSlug } from "@/lib/catalog-url";
 import { sha256 } from "@/lib/crypto";
 import { today } from "@/lib/format";
 import { stable } from "@/modules/agents/approvals";
@@ -10,7 +11,6 @@ import { addDays } from "@/modules/radar/deadline";
 import { chunks, fetchAll } from "@/modules/reports/fetch";
 import { outcomeOf } from "@/modules/reports/outcome";
 import { missingTable } from "@/modules/reports/sales";
-import { toSlug } from "@/modules/site/form";
 import { buildMaterial, TYPES, type MaterialContent, type MaterialType, type Source } from "./templates";
 
 export const UNAVAILABLE = "Aplique a migração 0037 para usar os materiais.";
@@ -211,14 +211,22 @@ export async function report(db: SupabaseClient, ws: string) {
   const probe = await db.from("material_visits").select("id").eq("workspace_id", ws).limit(1);
   if (probe.error && !missingTable(probe.error)) throw new Error(probe.error.message);
   // null = migração 0046 não aplicada: não se mede, em vez de mostrar zero.
-  const visits = probe.error ? null : await fetchAll<{ slug: string; visits: number }>((a, b) => db.from("material_visits")
-    .select("slug,visits").eq("workspace_id", ws).order("id").range(a, b));
+  // "*": a contagem de robôs (0061) vem quando existe.
+  const visits = probe.error ? null : await fetchAll<{ slug: string; visits: number; robot_visits?: number | null }>((a, b) => db.from("material_visits")
+    .select("*").eq("workspace_id", ws).order("id").range(a, b));
   const bySlug = [];
   for (const slug of [...new Set([...real, ...(visits ?? [])].map((r) => r.slug))].sort()) {
     const mine = real.filter((r) => r.slug === slug);
+    const seen = visits?.filter((v) => v.slug === slug) ?? null;
+    const measured = seen?.filter((v) => v.robot_visits != null) ?? [];
+    // Robôs: null = não medido. Visitas brutas só existem onde houve a medição.
+    const robots = measured.length ? measured.reduce((t, v) => t + v.robot_visits!, 0) : null;
+    const humans = seen && seen.reduce((t, v) => t + v.visits, 0);
     bySlug.push({
-      slug, visits: visits && visits.filter((v) => v.slug === slug).reduce((t, v) => t + v.visits, 0), captures: mine.length, contacts: new Set(mine.map((r) => r.contact_id)).size,
-      delivered: mine.filter((r) => r.delivered_at).length, optIns: mine.filter((r) => r.marketing_opt_in).length,
+      slug, visits: humans, robots, rawVisits: robots === null ? null : measured.reduce((t, v) => t + v.visits, 0) + robots, captures: mine.length, contacts: new Set(mine.map((r) => r.contact_id)).size,
+      delivered: mine.filter((r) => r.delivered_at).length,
+      // Um por contato: pedir ou baixar de novo não infla a entrega.
+      uniqueDelivered: new Set(mine.filter((r) => r.delivered_at).map((r) => r.contact_id ?? r.id)).size, optIns: mine.filter((r) => r.marketing_opt_in).length,
       ...await outcomeOf(db, ws, mine.flatMap((r) => (r.opportunity_id && born.has(r.opportunity_id) ? [r.opportunity_id] : []))),
     });
   }

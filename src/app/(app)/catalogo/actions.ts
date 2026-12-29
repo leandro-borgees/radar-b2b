@@ -2,17 +2,16 @@
 import { redirect } from "next/navigation";
 import { requireContext } from "@/lib/auth";
 import { done, fail } from "@/lib/flash";
+import { today } from "@/lib/format";
+import { checkFloor } from "@/modules/kits/import-floor";
 import { parseXlsx } from "@/lib/xlsx";
 import { loadCatalog } from "@/modules/kits/catalog";
-import { adminClient } from "@/lib/supabase/admin";
 import { sha256 } from "@/lib/crypto";
-import { clientFromEnv } from "@/modules/connectors/jobs";
-import { downloadSheet } from "@/modules/connectors/service";
 import { changesPrices, guessMapping, remapHeader, optionalBps, optionalCents, optionalInt, parseTiers, planImport, type Change } from "@/modules/kits/enrich";
 import { parseCsv } from "@/modules/radar/csv";
 import { must, text } from "@/modules/sales/db";
 import { IMAGE_MIMES, MB, readUpload, storagePath } from "@/modules/sales/files";
-import { parseCustomFields, parseVariants, toSlug, type CustomField } from "@/modules/site/form";
+import { parseCustomFields, parseVariants, toSlug, type CustomField } from "@/lib/catalog-url";
 
 const WRITERS = ["owner", "commercial_manager"] as const;
 
@@ -117,6 +116,8 @@ export async function saveCommercials(form: FormData) {
 export type ImportState = {
   rows?: string; changes?: Change[]; errors?: string[]; error?: string;
   head?: string[]; mapping?: string[]; source?: string; fileName?: string; prices?: boolean;
+  /** Só o proprietário autoriza preço abaixo do piso. */
+  owner?: boolean;
 };
 
 async function parseSheet(name: string, bytes: Uint8Array) {
@@ -125,17 +126,13 @@ async function parseSheet(name: string, bytes: Uint8Array) {
 
 /** Passo 1: lê o arquivo (ou a planilha do Drive), aplica o mapeamento e mostra o que mudaria. Nada é gravado. */
 export async function previewImport(_: ImportState, form: FormData): Promise<ImportState> {
-  const { supabase, workspace } = await requireContext(WRITERS);
+  const { supabase, workspace, role } = await requireContext(WRITERS);
   let state: ImportState = {};
   try {
     let rows: string[][], fileName = text(form, "file_name");
     const source = text(form, "source");
     if (source) rows = JSON.parse(source) as string[][];
-    else if (text(form, "drive_item")) {
-      const sheet = await downloadSheet(adminClient(), workspace.id, text(form, "drive_item"), { fetch, client: clientFromEnv() });
-      fileName = sheet.name;
-      rows = await parseSheet(sheet.name, sheet.bytes);
-    } else {
+    else {
       const file = form.get("file");
       if (!(file instanceof File) || !file.size) return { error: "Escolha um arquivo CSV ou XLSX." };
       if (file.size > 2 * MB) return { error: "Arquivo acima de 2 MB." };
@@ -147,8 +144,10 @@ export async function previewImport(_: ImportState, form: FormData): Promise<Imp
     const mapping = source ? head.map((_, i) => text(form, `map_${i}`)) : guessMapping(head);
     state = { source: JSON.stringify(rows), head, mapping, fileName };
     const mapped = remapHeader(rows, mapping);
-    const plan = planImport(mapped, await loadCatalog(supabase, workspace.id));
-    return { ...state, rows: JSON.stringify(mapped), prices: changesPrices(plan.changes), ...plan };
+    const products = await loadCatalog(supabase, workspace.id);
+    const plan = planImport(mapped, products);
+    const changes = checkFloor(plan.changes, products, workspace.commercial_rules, today(workspace.timezone));
+    return { ...state, rows: JSON.stringify(mapped), prices: changesPrices(changes), owner: role === "owner", errors: plan.errors, changes };
   } catch (e) {
     return { ...state, error: (e as Error).message };
   }
@@ -156,17 +155,25 @@ export async function previewImport(_: ImportState, form: FormData): Promise<Imp
 
 /** Passo 2: recalcula a partir das linhas revisadas e grava. Não marca os produtos como revisados. */
 export async function applyImport(form: FormData) {
-  const { supabase, workspace, user } = await requireContext(WRITERS);
+  const { supabase, workspace, user, role } = await requireContext(WRITERS);
   const back = "/catalogo/pendencias";
   let changes: Change[];
   try {
     const rows = JSON.parse(text(form, "rows")) as unknown;
     if (!Array.isArray(rows) || !rows.every((r) => Array.isArray(r) && r.every((c) => typeof c === "string"))) throw new Error("Prévia inválida.");
-    changes = planImport(rows as string[][], await loadCatalog(supabase, workspace.id)).changes;
+    const products = await loadCatalog(supabase, workspace.id);
+    changes = checkFloor(planImport(rows as string[][], products).changes, products, workspace.commercial_rules, today(workspace.timezone));
   } catch (e) {
     return fail(back, (e as Error).message);
   }
   if (changesPrices(changes) && !form.get("policy_ok")) fail(back, "Marque que conferiu preços e custos com a política comercial.");
+  // Conferido de novo no servidor, com as regras de agora.
+  const below = changes.filter((c) => c.floor?.below.length);
+  if (below.length) {
+    const codes = below.map((c) => c.code).join(", ");
+    if (role !== "owner") fail(back, `Abaixo do piso de margem: ${codes}. Somente o proprietário autoriza; corrija ou retire essas linhas.`);
+    if (!form.get("floor_ok")) fail(back, `Abaixo do piso de margem: ${codes}. Marque a autorização para gravar.`);
+  }
   let saved = 0;
   for (const c of changes) {
     const failed = (message: string) => fail(back, `${saved} produto(s) gravado(s). Falhou em ${c.code}: ${message}`);
@@ -185,7 +192,7 @@ export async function applyImport(form: FormData) {
   const history = await supabase.from("import_batches").upsert({
     workspace_id: workspace.id, kind: "catalog", file_name: text(form, "file_name").slice(0, 200) || "planilha",
     file_hash: sha256(text(form, "rows")), status: "done", total_rows: saved, ok_rows: saved,
-    mapping: { changes: changes.map((c) => ({ productId: c.productId, code: c.code, diff: c.diff })), by: user.id },
+    mapping: { changes: changes.map((c) => ({ productId: c.productId, code: c.code, diff: c.diff, ...(c.floor?.below.length ? { belowFloor: c.floor.below } : {}) })), by: user.id },
   }, { onConflict: "workspace_id,kind,file_hash", ignoreDuplicates: true });
   if (history.error) console.error("import_batches", history.error.message);
   done(back, `${saved} produto(s) atualizado(s).`);

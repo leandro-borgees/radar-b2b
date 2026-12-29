@@ -1,7 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { isProtected } from "@/modules/crm/service";
 import type { Job, ModuleJobs } from "@/lib/jobs";
-import { noteResponse } from "@/modules/attendance/response";
 import { EMERGENCY, EmergencyHold } from "@/modules/maintenance/emergency";
 import { EXHAUSTED, REFUSED } from "@/modules/quality/preflight";
 import { pausedWorkspaces } from "@/modules/maintenance/pause";
@@ -87,6 +86,24 @@ export async function sequenceStep(job: Job, db: SupabaseClient) {
   const next = new Date(Date.now() + Math.max(24, auto.delay_hours as number) * 3600_000);
   await set({ step: step + 1, next_at: next.toISOString() });
   await enqueueStep(db, ws, sequenceId, step + 1, next);
+}
+
+/** Depois de um envio: falha ao marcar o prazo não pode parecer falha de envio (geraria reenvio). */
+async function noteResponse(db: SupabaseClient, ws: string, conversationId: string) {
+  try {
+    const conv = must(await db.from("conversations").select("contact_id,opportunity_id").eq("workspace_id", ws).eq("id", conversationId).maybeSingle()) as
+      { contact_id: string | null; opportunity_id: string | null } | null;
+    if (!conv) return;
+    const ids = conv.opportunity_id ? [conv.opportunity_id]
+      : conv.contact_id
+        ? (must(await db.from("opportunities").select("id").eq("workspace_id", ws).eq("contact_id", conv.contact_id)
+            .gte("inbound_at", "1970-01-01")) as { id: string }[]).map((o) => o.id)
+        : [];
+    if (!ids.length) return;
+    must(await db.from("opportunities").update({ first_response_at: new Date().toISOString() }).eq("workspace_id", ws).in("id", ids).is("first_response_at", null));
+  } catch (e) {
+    console.error("primeira resposta", conversationId, e instanceof Error ? e.message : e);
+  }
 }
 
 async function scheduledSend(job: Job, db: SupabaseClient) {

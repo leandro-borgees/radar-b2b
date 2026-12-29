@@ -1,9 +1,7 @@
-import { beforeAll, describe, expect, it, vi } from "vitest";
+import { beforeAll, describe, expect, it } from "vitest";
 import type { PGlite } from "@electric-sql/pglite";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { analyze, saveRecommendations } from "@/modules/ads/analysis";
 import { diagnose, loadFunnel, type FunnelLead } from "@/modules/ads/funnel";
-import { queueReconciliations } from "@/modules/ads/reconcile-job";
 import { DEFAULT_STAGES } from "@/modules/crm/types";
 import { freshDb, seedWorkspace } from "./db-harness";
 import { pgClient } from "./pg-client";
@@ -76,38 +74,5 @@ describe("funil por campanha", () => {
     const f = await loadFunnel(db, ws, "media", PERIOD, TZ, "first", NOW);
     expect(f.can.pipeline).toBe(false);
     expect(f.rows[0].quoted).toBeNull();
-  });
-
-  it("recomendações antigas sobrevivem junto das do funil", async () => {
-    const list = await analyze(db, ws, TZ, NOW);
-    await saveRecommendations(db, ws, list);
-    const again = await saveRecommendations(db, ws, await analyze(db, ws, TZ, NOW));
-    expect(again.created).toBe(0);
-    expect(list.map((r) => r.kind)).toContain("sample");
-    expect((await pg.query("select 1 from ad_recommendations where workspace_id = $1", [ws])).rows).toHaveLength(list.length);
-  });
-
-  it("não culpa a página de quem capta pelo formulário da plataforma", async () => {
-    await pg.query(`insert into ad_metrics (workspace_id, channel, campaign_external_id, day, cost_cents, impressions, clicks, source)
-      values ($1,'google_search','333','2026-06-05',10000,9000,400,'api')`, [ws]);
-    const id = await opp({ campaign: "333", key: "formulário" });
-    const kinds = async () => (await analyze(db, ws, TZ, NOW)).filter((r) => r.dedupe_key.includes(":333:")).map((r) => r.kind);
-    expect(await kinds()).toContain("landing_page");
-    await pg.query("update opportunities set attributed_origin = attributed_origin || '{\"form_id\":\"9\"}' where id = $1", [id]);
-    expect(await kinds()).not.toContain("landing_page");
-  });
-
-  it("libera reserva abandonada para conferência, sem falhar com o gasto real desligado", async () => {
-    const connection = await one("insert into connections (workspace_id, provider, external_account_id, display_name) values ($1,'google_ads','acc-funil','Conta') returning id", [ws]);
-    const campaign = await one("insert into campaigns (workspace_id, connection_id, channel, name, daily_budget_cents) values ($1,$2,'google_search','C',100) returning id", [ws, connection]);
-    const auth = await one("insert into ad_authorizations (workspace_id, connection_id, actions, max_daily_budget_cents, expires_at) values ($1,$2,'{pause}',100,'2099-01-01') returning id", [ws, connection]);
-    await pg.query(`insert into ad_budget_reservations (workspace_id, connection_id, campaign_id, authorization_id, approval_id, action, external_id, attempted_at)
-      values ($1,$2,$3,$4,gen_random_uuid(),'pause','1','2026-06-30T10:00:00Z')`, [ws, connection, campaign, auth]);
-    expect(await queueReconciliations(db, new Set(), NOW, false)).toBe(0);
-    expect((await pg.query<{ status: string }>("select status from ad_budget_reservations where workspace_id = $1", [ws])).rows[0].status).toBe("uncertain");
-    expect(await queueReconciliations(db, new Set(), NOW, true)).toBe(1);
-    expect((await pg.query("select 1 from jobs where kind = 'ads.reconcile'")).rows).toHaveLength(1);
-    expect(await queueReconciliations(db, new Set([ws]), NOW, true)).toBe(0);
-    vi.restoreAllMocks();
   });
 });

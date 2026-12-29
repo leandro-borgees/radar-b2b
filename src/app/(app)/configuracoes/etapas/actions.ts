@@ -4,7 +4,8 @@ import { done, fail } from "@/lib/flash";
 import { uuid } from "@/modules/crm/schemas";
 import { audit } from "@/modules/crm/server";
 import { ensureStages } from "@/modules/crm/service";
-import { LOCKED_STAGE, stagesProblem } from "@/modules/crm/util";
+import { stageByKey } from "@/modules/crm/stages";
+import { stagesProblem } from "@/modules/crm/util";
 
 const PATH = "/configuracoes/etapas";
 const KINDS = ["open", "won", "lost", "repurchase"];
@@ -19,6 +20,7 @@ export async function stageAction(form: FormData) {
   const name = String(form.get("name") ?? "").trim().slice(0, 60);
   const kind = KINDS.find((k) => k === form.get("kind"));
   const table = () => supabase.from("funnel_stages");
+  const qualified = stageByKey(stages, "qualified");
 
   if (op === "add") {
     if (!name || !kind) fail(PATH, "Informe nome e tipo.");
@@ -29,8 +31,9 @@ export async function stageAction(form: FormData) {
     if (!stage) return fail(PATH, "Etapa não encontrada.");
     if (op === "save") {
       if (!name || !kind) return fail(PATH, "Informe nome e tipo.");
-      if (stage.name === LOCKED_STAGE && (name !== stage.name || kind !== stage.kind)) {
-        fail(PATH, `A etapa "${LOCKED_STAGE}" é usada na medição de conversões e não pode ser alterada.`);
+      // Com a chave estável (0061) o nome é livre; sem ela, a medição depende do nome.
+      if (stage.id === qualified?.id && ((!stage.key && name !== stage.name) || kind !== stage.kind)) {
+        fail(PATH, `A etapa "${stage.name}" é usada na medição de conversões: ${stage.key ? "o tipo não pode ser alterado" : "não pode ser alterada"}.`);
       }
       const problem = stagesProblem(stages.map((s) => (s.id === stage.id ? { ...s, kind } : s)));
       if (problem) fail(PATH, problem);
@@ -49,7 +52,7 @@ export async function stageAction(form: FormData) {
       }
     } else if (op === "delete") {
       // A FK apaga oportunidades em cascata: só remove etapa vazia.
-      if (stage.name === LOCKED_STAGE) fail(PATH, `A etapa "${LOCKED_STAGE}" não pode ser removida.`);
+      if (stage.id === qualified?.id) fail(PATH, `A etapa "${stage.name}" é usada na medição de conversões e não pode ser removida.`);
       const problem = stagesProblem(stages.filter((s) => s.id !== stage.id));
       if (problem) fail(PATH, problem);
       const { count, error: countError } = await supabase.from("opportunities").select("id", { count: "exact", head: true })

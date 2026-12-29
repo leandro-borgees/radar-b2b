@@ -9,7 +9,6 @@ import {
   csvCell, detectFile, inviteState, isoToZoned, safeFileName, searchTerm, stagesProblem, toCsv, viability, waLink, zonedToIso,
 } from "@/modules/crm/util";
 
-vi.mock("@/modules/ads/conversions", () => ({ queueConversion: vi.fn() }));
 vi.mock("@/modules/whatsapp/sequences", () => ({ stopSequences: vi.fn() }));
 
 const UUID = "3f2b8c1e-9a4d-4e6b-8f1a-2c3d4e5f6a7b";

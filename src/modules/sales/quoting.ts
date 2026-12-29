@@ -45,7 +45,7 @@ export async function createOptionVersion(db: SupabaseClient, o: {
     quote_version_id: versionId, workspace_id: ws, ...o.option.costs, margin_bps: o.option.marginBps,
     min_margin_bps: o.option.minMarginBps, needed_by: o.neededBy, lead_days: o.option.leadDays,
     pending_costs: o.option.pending, fee_cents: o.option.feeCents, floor_bps: o.option.minMarginBps,
-    ...(o.option.costSources.length ? { cost_sources: o.option.costSources } : {}),
+    ...(o.option.costSources.length ? { cost_sources: o.option.costSources } : {}), value_origins: o.option.origins,
   });
   // Sem custos o rascunho não publica; o erro fica visível para o operador salvar de novo.
   if (costs.error) return { error: `Rascunho criado sem os custos: ${costs.error.message}`, quoteId };
@@ -66,6 +66,13 @@ export function sameSupply(before: unknown, after: Item[], stored: Supplied, cos
 export async function writeCosts(db: SupabaseClient, row: Record<string, unknown>, mode: "insert" | "upsert" = "insert") {
   const unknownColumn = (code?: string) => ["42703", "PGRST204"].includes(code ?? "");
   let first = await db.from("quote_version_costs")[mode](row);
+  // Sem a 0064 só a origem por valor deixa de ser gravada.
+  if (unknownColumn(first.error?.code) && "value_origins" in row) {
+    const { value_origins: _origins, ...older } = row;
+    void _origins;
+    row = older;
+    first = await db.from("quote_version_costs")[mode](row);
+  }
   // Sem a 0059 sai só a origem do custo: pendência, taxa e piso continuam gravados.
   if (unknownColumn(first.error?.code) && "cost_sources" in row) {
     const { cost_sources: _sources, ...older } = row;

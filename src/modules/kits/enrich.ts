@@ -1,6 +1,6 @@
 /** Fila de enriquecimento e importação. Puro: nada é completado por suposição. */
+import { parseVariants } from "@/lib/catalog-url";
 import { toCents } from "@/lib/format";
-import { parseVariants } from "@/modules/site/form";
 import { tiersOf, type CatalogProduct, type PriceTier } from "./rules";
 
 export const GAPS = {
@@ -87,6 +87,8 @@ export type Change = {
   productId: string; code: string; name: string;
   product: Record<string, unknown>; commercial: Record<string, unknown>;
   diff: { label: string; from: string; to: string }[];
+  /** Conferência do piso de margem (import-floor.ts). */
+  floor?: { below: string[]; unknown: boolean };
 };
 
 function show(key: string, value: unknown): string {

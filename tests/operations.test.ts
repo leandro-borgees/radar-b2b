@@ -1,6 +1,5 @@
 /** Saúde/alertas, direitos do titular e tempo de operação, contra o banco das migrações em memória. */
 import { describe, expect, it } from "vitest";
-import { denial } from "@/modules/agents/registry";
 import { isSuppressed } from "@/modules/contacts/suppression";
 import { beat, raiseAlerts, readHealth } from "@/modules/health/service";
 import { anonymizeSubject, correctSubject, exportSubject, retentionCandidates, retentionMonths } from "@/modules/privacy/service";
@@ -27,7 +26,11 @@ describe("saúde", { timeout: 60_000 }, () => {
     // O sentinela nunca é reivindicado.
     expect((await t.pg.query("select * from claim_jobs(5)")).rows).toHaveLength(0);
     await t.pg.query("insert into jobs (workspace_id,kind,status,run_at) values ($1,'x','failed',now()),($1,'x','pending',now() - interval '1 hour')", [t.ws]);
-    expect(await readHealth(t.db, new Date())).toMatchObject({ status: "degraded", failed24h: 1, backlog: 1 });
+    expect(await readHealth(t.db, new Date())).toMatchObject({ status: "degraded", alert: true, failed24h: 1, backlog: 1 });
+    // Uma falha isolada continua "degradado", mas não derruba o monitor externo.
+    await t.pg.query("update jobs set status='done' where kind='x' and status='pending'");
+    expect(await readHealth(t.db, new Date())).toMatchObject({ status: "degraded", alert: false });
+    await t.pg.query("update jobs set status='pending' where kind='x' and status='done' and dedupe_key is null");
     expect(await raiseAlerts(t.db)).toBe(2);
     expect(await raiseAlerts(t.db)).toBe(0);
     await t.pg.query("update tasks set done_at=now()");
@@ -87,13 +90,5 @@ describe("tempo de operação", () => {
     expect(s.human).toEqual({ count: 1, timed: 10, estimated: 0 });
     expect(s.comparison).toBeNull();
     expect(s.automated).toMatchObject({ seconds: 5, withoutCost: 1, costMicros: 0 });
-  });
-});
-
-describe("whatsapp.reply", () => {
-  it("é efeito externo do atendimento", () => {
-    const cfg = { disabled_tools: [], manual: true };
-    expect(denial("attendance", "whatsapp.reply", { ...cfg, autonomy: "draft" })).toContain("externa");
-    expect(denial("attendance", "whatsapp.reply", { ...cfg, autonomy: "execute" })).toBeNull();
   });
 });

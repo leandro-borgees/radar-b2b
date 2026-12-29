@@ -28,6 +28,8 @@ export const CATEGORIES = {
   audit: "Detalhes da auditoria (quem, o quê e quando ficam; autorizações e privacidade não mudam)",
   attachments: "Anexos de oportunidades perdidas (arquivo e registro apagados)",
   decisions: "Nome e comentário de quem decidiu proposta ou arte em negócios perdidos (a decisão e a data ficam)",
+  skill_runs: "Entrada, saída e erro registrados nas execuções de Skills (versão, resultado e data ficam)",
+  google_writes: "Conteúdo de rascunhos do Gmail e eventos da agenda criados pelo Radar (situação e data ficam; nada é apagado no Google)",
   memory: "Memória comercial das empresas sem atualização no prazo (conta a data da última atualização; registros apagados)",
 } as const;
 export type Category = keyof typeof CATEGORIES;
@@ -75,6 +77,19 @@ async function candidates(db: SupabaseClient, ws: string, category: Category, be
       const dirty = new Set(runs.filter((r) => filled(r.summary) || filled(r.evidence) || filled(r.actions) || filled(r.error))
         .map((r) => String(r.task_id)));
       return ids(closed.filter((t) => filled(t.input) || filled(t.output) || filled(t.summary) || filled(t.error) || dirty.has(String(t.id))));
+    }
+    case "skill_runs": {
+      // Sem a migração 0029 não há execuções.
+      const probe = await db.from("skill_runs").select("id").eq("workspace_id", ws).limit(1);
+      if (probe.error && missingTable(probe.error)) return [];
+      return ids((await all("skill_runs", "id,input,output,error", "created_at")).filter((r) => filled(r.input) || filled(r.output) || filled(r.error)));
+    }
+    case "google_writes": {
+      // Sem a migração 0062 não há o que expurgar. Envio em andamento ou incerto ainda precisa do conteúdo.
+      const probe = await db.from("google_writes").select("id").eq("workspace_id", ws).limit(1);
+      if (probe.error && missingTable(probe.error)) return [];
+      return ids((await all("google_writes", "id,payload,state", "created_at"))
+        .filter((r) => filled(r.payload) && r.state !== "sending" && r.state !== "uncertain"));
     }
     case "assistant":
       return ids(await all("assistant_messages", "id", "created_at"));
@@ -159,6 +174,11 @@ async function apply(db: SupabaseClient, ws: string, category: Category, ids: st
       await update("agent_runs", { summary: null, evidence: [], actions: [], error: null }, "task_id", ids);
       return update("agent_tasks", { input: {}, output: null, summary: null, error: null, review_note: null }, "id", ids);
     }
+    case "skill_runs":
+      // O banco só aceita apagar os três juntos.
+      return update("skill_runs", { input: {}, output: null, error: null }, "id", ids);
+    case "google_writes":
+      return update("google_writes", { payload: {}, error: null }, "id", ids);
     case "assistant":
       return remove("assistant_messages", "id", ids);
     case "memory":

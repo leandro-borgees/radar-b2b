@@ -3,21 +3,27 @@ import { requireContext } from "@/lib/auth";
 import { date } from "@/lib/format";
 import { adminClient } from "@/lib/supabase/admin";
 import { ALERT_KIND, queueHealth, readHealth } from "@/modules/health/service";
+import { emergencyState } from "@/modules/maintenance/emergency";
+import { heldCount } from "@/modules/maintenance/resume";
 import { Back } from "../back";
 import { resolveAlert } from "./actions";
+import { EmergencyCard } from "./emergency-card";
 
 const STATUS = { ok: ["good", "Funcionando"], degraded: ["warn", "Com problemas"], down: ["bad", "Parado"] } as const;
 
 export default async function Page({ searchParams }: { searchParams: Promise<{ ok?: string; erro?: string }> }) {
-  const { supabase, workspace } = await requireContext(["owner", "commercial_manager"]);
+  const { supabase, workspace, role } = await requireContext(["owner", "commercial_manager"]);
+  const owner = role === "owner";
   const params = await searchParams;
   // A fila não é legível pelo usuário: contagens pelo servidor, só desta operação.
   const db = adminClient(), now = new Date();
-  const [system, mine, alerts] = await Promise.all([
+  const [system, mine, alerts, emergency] = await Promise.all([
     readHealth(db, now), queueHealth(db, now, workspace.id),
     supabase.from("tasks").select("id,title,created_at").eq("workspace_id", workspace.id).eq("kind", ALERT_KIND)
       .is("done_at", null).order("created_at", { ascending: false }).limit(20),
+    owner ? emergencyState(supabase, workspace.id) : null,
   ]);
+  const held = owner && emergency?.available ? await heldCount(db, workspace.id) : 0;
   const [tone, text] = STATUS[system.status];
   return (
     <>
@@ -47,6 +53,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ o
             ))}</ul>
           )}
         </Card>
+        {owner && emergency && <EmergencyCard state={emergency} held={held} />}
       </div>
     </>
   );

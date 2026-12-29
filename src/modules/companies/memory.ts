@@ -4,13 +4,11 @@
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { brl, date, today } from "@/lib/format";
+import { matchImported } from "@/lib/match-imported";
 import { chunks } from "@/modules/reports/fetch";
 import { suppressionValues } from "@/modules/contacts/suppression";
-import { createOpportunity, isProtected } from "@/modules/crm/service";
 import { isOrder } from "@/modules/reports/metrics";
 import { loadOpportunities, loadSales, missingTable } from "@/modules/reports/sales";
-import { matchImported } from "@/modules/retention/rules";
-import { taskKey } from "@/modules/retention/followup";
 
 export const KINDS = { fact: "Fato verificado", preference: "Preferência declarada", inference: "Inferência", objection: "Objeção" } as const;
 export const SOURCES = { manual: "Registro da equipe", conversation: "Conversa", order: "Pedido", quote: "Orçamento ou proposta",
@@ -21,8 +19,8 @@ export type Kind = keyof typeof KINDS;
 
 /** O que cada agente pode receber, por finalidade. Informação restrita nunca vai para agente. */
 export const PURPOSES = {
-  prospecting: ["fact", "preference"], attendance: ["fact", "preference", "objection"], proposal: ["fact", "preference", "objection"],
-  retention: ["fact", "preference"], director: ["fact", "objection", "inference"], marketing: ["preference"],
+  prospecting: ["fact", "preference"], proposal: ["fact", "preference", "objection"],
+  director: ["fact", "objection", "inference"], marketing: ["preference"],
 } as const satisfies Record<string, readonly Kind[]>;
 export type Purpose = keyof typeof PURPOSES;
 
@@ -230,7 +228,7 @@ export async function loadMemory(db: SupabaseClient, ws: string, companyId: stri
     ...attachments.map((a) => ({ at: day(a.created_at), label: `Documento anexado: ${a.file_name}`, href: `/funil/${a.opportunity_id}` })),
     ...documents.map((d) => ({ at: day(d.occurred_at ?? d.synced_at), label: `Documento conectado: ${d.title}`, href: null })),
     ...authorized.map((c) => ({ at: day(c.created_at), label: `Contato: ${c.name}${c.job_title ? ` (${c.job_title})` : ""}`, href: null })),
-    ...conversations.map((c) => ({ at: day(c.created_at), label: "Conversa no atendimento", href: "/atendimento" })),
+    ...conversations.map((c) => ({ at: day(c.created_at), label: "Conversa no atendimento", href: `/whatsapp/${c.id}` })),
   ].sort((a, b) => b.at.localeCompare(a.at)).slice(0, 80);
 
   // Realizado: vendas válidas (regra dos relatórios) mais compras importadas que não sejam a mesma venda.
@@ -270,30 +268,4 @@ export async function loadMemory(db: SupabaseClient, ws: string, companyId: stri
     realizedCents, estimatedCents, contacts,
     repurchase: actions.filter((a) => a.status === "open" && (a.kind === "repurchase" || a.kind === "occasion")),
   };
-}
-
-/** Alerta de recompra/ocasião -> oportunidade em triagem e tarefa. Não presume contratação nem envia nada. */
-export async function suggestOpportunity(db: SupabaseClient, ws: string, companyId: string, actionId: string):
-  Promise<{ opportunityId: string; created: boolean } | { error: string }> {
-  const a = ok<{ kind: string; title: string; basis: string; due_on: string; status: string; dedupe_key: string } | null>(
-    await db.from("retention_actions").select("kind,title,basis,due_on,status,dedupe_key")
-      .eq("workspace_id", ws).eq("company_id", companyId).eq("id", actionId).maybeSingle());
-  if (!a || a.status !== "open" || !["repurchase", "occasion"].includes(a.kind)) return { error: "Alerta indisponível." };
-  if (await isProtected(db, ws, companyId)) return { error: "Conta protegida: nova prospecção bloqueada." };
-  const opp = await createOpportunity(db, ws, {
-    title: a.title.slice(0, 200), signal: "observed_participation", companyId, origin: { channel: "manual" },
-    signalReason: `Sugestão por histórico (não é interesse confirmado): ${a.basis}`.slice(0, 500), dedupeKey: `retention:${a.dedupe_key}`,
-  });
-  if (opp.blocked) return { error: "Conta protegida: nova prospecção bloqueada." };
-  if (opp.created) ok(await db.from("opportunities").update({ needs_triage: true }).eq("workspace_id", ws).eq("id", opp.id));
-  // Mesma chave da rotina de retenção: nunca há duas tarefas para o mesmo alerta.
-  const task = await db.from("tasks").insert({
-    workspace_id: ws, opportunity_id: opp.id, title: a.title.slice(0, 200), kind: "retention", dedupe_key: taskKey(a.dedupe_key),
-    due_at: `${new Date(a.due_on).toISOString().slice(0, 10)}T12:00:00-03:00`,
-  });
-  if (task.error?.code === "23505") {
-    ok(await db.from("tasks").update({ opportunity_id: opp.id }).eq("workspace_id", ws)
-      .eq("dedupe_key", taskKey(a.dedupe_key)).is("opportunity_id", null));
-  } else if (task.error) throw new Error(task.error.message);
-  return { opportunityId: opp.id, created: opp.created };
 }

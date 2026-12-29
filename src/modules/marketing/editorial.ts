@@ -1,7 +1,7 @@
 /** Calendário editorial. A data comemorativa vem do calendário (módulo seasonal); o briefing é o do estúdio. */
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { z } from "zod";
-import { missingTable } from "@/modules/seasonal/due";
+import { missingTable } from "@/modules/reports/sales";
 import { loadBrand, UNAVAILABLE } from "./brand";
 
 export const OBJECTIVES = {

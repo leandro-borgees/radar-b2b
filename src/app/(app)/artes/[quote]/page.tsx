@@ -8,7 +8,7 @@ import { LinkButton } from "../../cotacoes/link-button";
 import { createArtLink, prepareArtUpload, revokeArtLink, uploadArt } from "../actions";
 import { DirectUploadForm } from "@/components/direct-upload-form";
 import { MOCKUP_WARNING } from "@/modules/sales/mockup";
-import { catalogUrl } from "@/modules/site/data";
+import { catalogUrl } from "@/lib/catalog-url";
 import { MockupForm } from "./mockup-form";
 
 export default async function QuoteArt({ params, searchParams }: { params: Promise<{ quote: string }>; searchParams: Promise<{ ok?: string; erro?: string }> }) {

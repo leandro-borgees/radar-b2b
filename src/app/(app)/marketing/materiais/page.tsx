@@ -5,7 +5,7 @@ import { brl, date } from "@/lib/format";
 import { COMMERCIAL } from "@/lib/roles";
 import { COLUMNS, report, UNAVAILABLE, type Briefing, type Material } from "@/modules/materials/service";
 import { TYPES } from "@/modules/materials/templates";
-import { missingTable } from "@/modules/seasonal/service";
+import { missingTable } from "@/modules/reports/sales";
 import { approve, create, test, withdraw } from "./actions";
 
 const STATUS = { draft: "Rascunho", published: "Publicado", superseded: "Substituído", revoked: "Revogado" } as const;
@@ -81,8 +81,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ o
               <p className="text-stone-600">Briefing: {[briefings.get(m.id)!.segment, briefings.get(m.id)!.objective].filter(Boolean).join(" · ")}</p>
             )}
             <p>{manager && m.status !== "revoked" && <><Link className="underline" href={`/marketing/materiais/${m.id}/editar`}>Editar (nova versão)</Link> · </>}
-              <a className="underline" href={`/marketing/materiais/${m.id}`} target="_blank">Ver PDF</a>
-              {m.status === "published" && <> · <a className="underline" href={`/s/${workspace.slug}/material/${m.slug}`} target="_blank">Página de captura</a></>}</p>
+              <a className="underline" href={`/marketing/materiais/${m.id}`} target="_blank">Ver PDF</a></p>
             {manager && m.status === "draft" && (
               <form action={approve} className="mt-2 flex flex-wrap items-center gap-3">
                 <input type="hidden" name="id" value={m.id} />
@@ -99,11 +98,11 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ o
         ))}
       </ul>
       {numbers && (
-        <Card title="Resultados (capturas sem testes; visitas contam toda abertura da página)">
+        <Card title="Resultados (capturas sem testes; visitas são a estimativa de pessoas; robôs óbvios ficam à parte e a identificação não é perfeita)">
           {!numbers.bySlug.length ? <p className="text-sm">Nenhuma captura ainda.</p> : (
             <ul className="space-y-1 text-sm">
               {numbers.bySlug.map((r) => (
-                <li key={r.slug}>{r.slug}: {r.visits === null ? "visitas não medidas" : `${r.visits} visita(s)`}, {r.captures} captura(s) de {r.contacts} contato(s), {r.delivered} entrega(s), {r.optIns} autorização(ões) de ofertas, {r.leads} lead(s) novo(s), {r.quotes} orçamento(s){manager && `, ${r.orders} pedido(s), ${brl(r.revenueCents)}`}</li>
+                <li key={r.slug}>{r.slug}: {r.visits === null ? "visitas não medidas" : `${r.visits} visita(s) estimada(s) de pessoas${r.robots === null ? "" : ` (${r.rawVisits} brutas, ${r.robots} de robô)`}`}, {r.captures} captura(s) de {r.contacts} contato(s), {r.uniqueDelivered} contato(s) com entrega ({r.delivered} arquivo(s)), {r.optIns} autorização(ões) de ofertas, {r.leads} lead(s) novo(s), {r.quotes} orçamento(s){manager && `, ${r.orders} pedido(s), ${brl(r.revenueCents)}`}</li>
               ))}
             </ul>
           )}

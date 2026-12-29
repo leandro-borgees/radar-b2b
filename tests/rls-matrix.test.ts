@@ -19,12 +19,11 @@ const ACTORS: Actor[] = [...ROLES, ...OUTSIDERS];
 const O: Role[] = ["owner"];
 const M: Role[] = ["owner", "commercial_manager"];
 const C: Role[] = [...M, "sales"];
-const OM: Role[] = ["owner", "media"];
 const CM: Role[] = [...C, "media"];
 const NONE: Role[] = [];
 
 type Ctx = Record<"ws" | "company" | "contact" | "stage" | "opportunity" | "connection" | "campaign" | "product"
-  | "competitor" | "cadence" | "enrollment" | "task" | "run" | "source" | "partnership" | "experiment" | "authorization" | "skill" | "skillVersion" | "process" | "processVersion" | "plan" | "material" | "landingPage" | "landingVersion" | "landingVersionB" | "landingExperiment" | "asset" | "feedback" | "resource" | "quote" | "user" | "productB", string>;
+  | "cadence" | "enrollment" | "task" | "run" | "source" | "authorization" | "skill" | "skillVersion" | "process" | "processVersion" | "material" | "asset" | "publication" | "quote" | "user" | "productB", string>;
 type Spec = {
   read: Role[]; insert: Role[]; update: Role[]; delete: Role[];
   /** Linha válida; `n` diferencia as colunas únicas. */
@@ -50,8 +49,6 @@ const TABLES: Record<string, Spec & { as?: keyof Ctx; rows?: number }> = {
   assistant_messages: spec(O, NONE, (c) => ({ workspace_id: c.ws, user_id: c.user, role: "user", body: "oi" })),
   signal_sources: { ...spec(C, M, (c, n) => ({ workspace_id: c.ws, kind: "rss", name: `Fonte ${n}` })), as: "source" },
   calendar_events: spec(CM, M, (c, n) => ({ workspace_id: c.ws, name: `Data ${n}`, year: 2027, month: 3, source_name: "teste" })),
-  competitors: { ...spec(CM, M, (c, n) => ({ workspace_id: c.ws, name: `Concorrente ${n}` })), as: "competitor" },
-  competitor_observations: spec(CM, C, (c) => ({ workspace_id: c.ws, competitor_id: c.competitor, kind: "product", title: "t", source_url: "https://exemplo.invalid" })),
   contact_evidence: spec(C, C, (c) => ({ workspace_id: c.ws, contact_id: c.contact, field: "email", value: "a@b.invalid", method: "teste" }), { update: NONE, delete: NONE }),
   suppressions: spec(C, C, (c, n) => ({ workspace_id: c.ws, channel: "email", value: `${n}@teste.invalid`, reason: "pedido" }), { update: NONE, delete: NONE }),
   cadences: { ...spec(C, M, (c, n) => ({ workspace_id: c.ws, name: `Cadência ${n}`, purpose: "prospecting" }), { delete: NONE }), as: "cadence" },
@@ -66,15 +63,12 @@ const TABLES: Record<string, Spec & { as?: keyof Ctx; rows?: number }> = {
   channel_configs: spec([...CM, "finance"], [...M, "media"], (c, n) => ({ workspace_id: c.ws, channel: `c_${n}`.replace(/[^a-z_]/g, "_").slice(0, 30) })),
   touchpoints: spec(CM, NONE, (c, n) => ({ workspace_id: c.ws, opportunity_id: c.opportunity, channel: "email", dedupe_key: n })),
   company_memory: { ...spec(C, C, (c, n) => ({ workspace_id: c.ws, company_id: c.company, kind: "fact", key: n, value: "v", source_type: "manual" })), delete: M },
-  connector_resources: { ...spec(M, NONE, (c, n) => ({ workspace_id: c.ws, connection_id: c.connection, kind: "label", external_id: n, name: n })), as: "resource" },
-  connector_items: spec(M, NONE, (c, n) => ({ workspace_id: c.ws, connection_id: c.connection, resource_id: c.resource, kind: "message", external_id: n, title: "t" })),
-  meetings: spec(C, NONE, (c) => ({ workspace_id: c.ws, title: "t", consent_basis: "own_notes", consent_confirmed: true, purpose: "p", retention_until: "2099-01-01", source: "notes" })),
+  google_writes: spec(M, NONE, (c) => ({ workspace_id: c.ws, connection_id: c.connection, kind: "gmail_draft", payload_hash: "h", created_by: c.user })),
+  ad_external_campaigns: spec(M, NONE, (c, n) => ({ workspace_id: c.ws, connection_id: c.connection, external_id: n, name: n, status: "paused" })),
   company_memory_settings: spec(C, M, (c, n) => ({ workspace_id: c.ws, company_id: n === "seed" ? c.company : null })),
   kit_recommendations: spec(C, C, (c, n) => ({ workspace_id: c.ws, opportunity_id: c.opportunity, total_cents: 1, dedupe_key: n }), { delete: NONE }),
-  ad_search_terms: spec([...M, "media", "finance"], OM, (c, n) => ({ workspace_id: c.ws, campaign_external_id: "1", term: n, day: "2026-01-01", source: "file" })),
   ad_authorizations: { ...spec([...M, "media"], O, (c) => ({ workspace_id: c.ws, connection_id: c.connection, campaign_id: c.campaign, actions: "{pause}", max_daily_budget_cents: 100, expires_at: "2099-01-01" }), { delete: NONE }), as: "authorization" },
   ad_budget_reservations: spec([...M, "media"], NONE, (c, n) => ({ workspace_id: c.ws, connection_id: c.connection, campaign_id: c.campaign, authorization_id: c.authorization, approval_id: fixedId(n), action: "pause", external_id: "1", status: "applied" })),
-  ad_recommendations: spec([...M, "media"], OM, (c, n) => ({ workspace_id: c.ws, campaign_id: c.campaign, kind: "k", title: "t", window_days: 7, sample_size: 1, dedupe_key: n })),
   creative_briefs: spec(CM, CM, (c, n) => ({ workspace_id: c.ws, name: `Briefing ${n}`, objective: "o", audience: "a", channel: "email", product_id: c.product, campaign_id: c.campaign })),
   creative_assets: { ...spec(CM, CM, (c) => ({ workspace_id: c.ws, kind: "ad_text", body: "texto", source: "rules" })), as: "asset" },
   product_commercials: spec([...C, "finance"], M, (c) => ({ workspace_id: c.ws, product_id: c.product, cost_cents: 100 })),
@@ -82,43 +76,22 @@ const TABLES: Record<string, Spec & { as?: keyof Ctx; rows?: number }> = {
   product_supplier_costs: spec([...C, "finance"], M, (c, n) => ({ workspace_id: c.ws, product_id: c.product, supplier: n, version: 1, min_quantity: 1, cost_cents: 100 }), { update: NONE, delete: NONE }),
   kit_compatibility: spec([...C, "finance"], M, (c) => ({ workspace_id: c.ws, product_a: c.product, product_b: c.productB, reason: "não combina" })),
   kits: spec(CM, C, (c, n) => ({ workspace_id: c.ws, name: `Kit ${n}`, occasion: "natal", tier: "economy" })),
-  partnerships: { ...spec(C, C, (c, n) => ({ workspace_id: c.ws, company_id: c.company, name: `Parceiro ${n}`, kind: "events", dedupe_key: n }), { delete: NONE }), as: "partnership" },
-  partnership_referrals: spec(C, C, (c) => ({ workspace_id: c.ws, partnership_id: c.partnership, opportunity_id: c.opportunity })),
-  public_tenders: spec(C, C, (c, n) => ({ workspace_id: c.ws, external_id: n, agency: "órgão", object: "brindes", url: "https://exemplo.invalid", opportunity_id: c.opportunity }), { delete: NONE }),
   retention_actions: spec(C, C, (c, n) => ({ workspace_id: c.ws, company_id: c.company, opportunity_id: c.opportunity, kind: "repurchase", due_on: "2027-01-01", title: "t", basis: "b", dedupe_key: n }), { delete: NONE }),
-  experiments: { ...spec(CM, M, (c, n) => ({ workspace_id: c.ws, name: `Experimento ${n}`, hypothesis: "h", metric: "reply", variants: '["a","b"]' }), { delete: NONE }), as: "experiment" },
-  experiment_assignments: spec(C, C, (c) => ({ workspace_id: c.ws, experiment_id: c.experiment, opportunity_id: c.opportunity, variant: "a" }), { update: NONE, delete: NONE }),
-  strategy_changes: spec(M, O, (c) => ({ workspace_id: c.ws, area: "icp", before: "{}", after: "{}", reason: "r", proposed_by: "p" }), { delete: NONE }),
   research_runs: spec(C, C, (c) => ({ workspace_id: c.ws, request: "pedido", provider: "anthropic", model: "m", status: "done" }), { update: NONE, delete: NONE }),
   skills: { ...spec(C, NONE, (c, n) => ({ workspace_id: c.ws, slug: `s-${n}`.replace(/[^a-z0-9-]/g, "-") })), as: "skill" },
   skill_versions: { ...spec(C, NONE, (c, n) => ({ workspace_id: c.ws, skill_id: c.skill, number: n === "seed" ? 1 : 2, content: "{}", content_hash: "h" })), as: "skillVersion" },
   skill_runs: spec(C, NONE, (c) => ({ workspace_id: c.ws, skill_id: c.skill, version_id: c.skillVersion, status: "ok" })),
   processes: { ...spec(C, NONE, (c, n) => ({ workspace_id: c.ws, slug: `p-${n}`.replace(/[^a-z0-9-]/g, "-") })), as: "process" },
   process_versions: { ...spec(C, NONE, (c, n) => ({ workspace_id: c.ws, process_id: c.process, number: n === "seed" ? 1 : 2, content: "{}", content_hash: "h" })), as: "processVersion" },
-  process_runs: spec(C, NONE, (c, n) => ({ workspace_id: c.ws, process_id: c.process, version_id: c.processVersion, trigger: "manual", slot: n })),
-  seasonal_plans: { ...spec(CM, NONE, (c, n) => ({ workspace_id: c.ws, event_name: n, edition: 2027, target_date: "2027-01-01", windows: "{}" })), as: "plan" },
-  seasonal_links: spec(CM, NONE, (c, n) => ({ workspace_id: c.ws, plan_id: c.plan, kind: "brief", key: n })),
-  seasonal_steps: spec(CM, NONE, (c, n) => ({ workspace_id: c.ws, plan_id: c.plan, key: n, title: "t", position: 0, due_on: "2027-01-01" })),
   materials: { ...spec(CM, NONE, (c, n) => ({ workspace_id: c.ws, type: "gift_guide", slug: "guia", version: n === "seed" ? 1 : 2, title: "t", content: "{}", content_hash: "h", as_of: "2027-01-01" })), as: "material" },
   material_downloads: spec(C, NONE, (c, n) => ({ workspace_id: c.ws, material_id: c.material, slug: "guia", idempotency_key: n })),
   brand_profiles: spec(CM, NONE, (c, n) => ({ workspace_id: c.ws, voice: n })),
   editorial_items: spec(CM, NONE, (c) => ({ workspace_id: c.ws, day: "2027-01-01", theme: "tema", objective: "awareness", channel: "email" })),
-  piece_publications: spec(CM, NONE, (c, n) => ({ workspace_id: c.ws, asset_id: c.asset, channel: `c-${n}`, scheduled_at: "2027-01-01", code: n })),
-  feedback_items: { ...spec(C, NONE, (c, n) => ({ workspace_id: c.ws, source: "email", entry: "manual", dedupe_key: n, received_on: "2026-01-01", body: "b", category: "other", sentiment: "neutral", urgency: "low", confidence: "low" })), as: "feedback" },
-  feedback_replies: spec(C, NONE, (c) => ({ workspace_id: c.ws, feedback_id: c.feedback, body: "b" })),
-  feedback_testimonials: spec(C, NONE, (c) => ({ workspace_id: c.ws, feedback_id: c.feedback, quote: "b", consent_note: "c" })),
-  director_reports: spec(M, NONE, (c) => ({ workspace_id: c.ws, kind: "daily", period_start: "2026-01-01", content: "{}" })),
-  director_briefings: spec(M, NONE, (c) => ({ workspace_id: c.ws, kind: "daily", period_start: "2026-01-01", content: "{}" })),
-  director_items: spec(M, NONE, (c, n) => ({ workspace_id: c.ws, day: "2026-01-01", key: n, title: "t", href: "/x", score: 1, next_action: "a" })),
+  piece_publications: { ...spec(CM, NONE, (c, n) => ({ workspace_id: c.ws, asset_id: c.asset, channel: `c-${n}`, scheduled_at: "2027-01-01", code: n })), as: "publication" },
+  // "failed" fica fora do índice de entrega viva.
+  social_deliveries: spec(CM, NONE, (c) => ({ workspace_id: c.ws, publication_id: c.publication, connection_id: c.connection, target_id: "t", payload_hash: "h", state: "failed", approved_by: c.user, expires_at: "2027-01-01" })),
   quality_findings: spec(M, NONE, (c, n) => ({ workspace_id: c.ws, channel: "email", origin: "human", subject_id: n, content_hash: "h", result: "APROVADO", severity: "soft", status: "warned" })),
-  landing_page_versions: { ...spec([...C, "media"], [...M, "media"], (c, n) => ({ workspace_id: c.ws, page_id: c.landingPage, number: n === "seed" ? 1 : 2, content: "{}" }), { update: NONE, delete: NONE }), as: "landingVersion", rows: 2 },
-  landing_approvals: spec([...C, "media"], M, (c, n) => ({ workspace_id: c.ws, page_id: c.landingPage, version_id: n === "seed" ? c.landingVersionB : c.landingVersion }), { update: NONE, delete: NONE }),
-  landing_publications: spec([...C, "media"], [...M, "media"], (c) => ({ workspace_id: c.ws, page_id: c.landingPage, action: "unpublish" }), { update: NONE, delete: NONE }),
-  landing_experiments: { ...spec([...C, "media"], [...M, "media"], (c, n) => ({ workspace_id: c.ws, page_id: c.landingPage, hypothesis: "hipótese de teste", version_a: c.landingVersion, version_b: c.landingVersionB, min_sample: 50, status: n === "seed" ? "running" : "stopped" })), as: "landingExperiment" },
-  landing_blocks: spec([...C, "media"], [...M, "media"], (c, n) => ({ workspace_id: c.ws, name: `bloco-${n}` })),
-  landing_redirects: spec([...C, "media"], [...M, "media"], (c, n) => ({ workspace_id: c.ws, from_slug: `antigo-${n.replace(/[^a-z0-9]/g, "-")}`, reason: "removed" })),
   material_visits: spec([...C, "media"], NONE, (c, n) => ({ workspace_id: c.ws, material_id: c.material, slug: "guia", day: n === "seed" ? "2027-01-01" : "2027-01-02" })),
-  landing_events: spec([...C, "media"], NONE, (c, n) => ({ workspace_id: c.ws, page_id: c.landingPage, variant: "a", visitor: n, kind: "view" })),
   revenue_goals: spec([...M, "finance"], M, (c, n) => ({ workspace_id: c.ws, month: `${2000 + [...n].reduce((t, x) => t + x.charCodeAt(0), 0)}-01-01`, target_cents: 100 })),
   simulator_scenarios: spec([...M, "finance"], M, (c, n) => ({ workspace_id: c.ws, name: `c-${n}`, kind: "goal", inputs: "{}" })),
   quote_product_links: spec([...C, "finance"], NONE, (c) => ({ workspace_id: c.ws, quote_id: c.quote, product_id: c.product })),
@@ -137,9 +110,6 @@ const RPCS = {
   publish_skill_version: "service",
   respond_proposal: "service",
   is_company_protected: "member",
-  publish_landing_version: "editor",
-  unpublish_landing: "editor",
-  rename_landing: "editor",
   count_material_visit: "service",
 } as const;
 
@@ -205,8 +175,6 @@ async function seed(ws: string, slug: string, user: string): Promise<Ctx> {
   c.product = await one("insert into products (workspace_id, slug, name) values ($1,'caneca','Caneca') returning id", [ws]);
   c.productB = await one("insert into products (workspace_id, slug, name) values ($1,'garrafa','Garrafa') returning id", [ws]);
   c.quote = await one("insert into quotes (workspace_id, opportunity_id, billed_by) values ($1,$2,'b') returning id", [ws, c.opportunity]);
-  c.landingPage = await one("insert into landing_pages (workspace_id, slug, title) values ($1,'pagina','Página') returning id", [ws]);
-  c.landingVersionB = await one("insert into landing_page_versions (workspace_id, page_id, number, content) values ($1,$2,99,'{}') returning id", [ws, c.landingPage]);
   for (const [table, s] of Object.entries(TABLES)) {
     const r = await insert(table, s.row(c, "seed"));
     if (s.as) c[s.as] = r.rows[0].id;
@@ -236,14 +204,17 @@ describe("cobertura", () => {
   const sql = readdirSync(MIGRATIONS).filter((f) => f.endsWith(".sql") && f >= "0011")
     .map((f) => readFileSync(join(MIGRATIONS, f), "utf8")).join("\n");
   const names = (re: RegExp) => [...sql.matchAll(re)].map((m) => m[1].toLowerCase()).sort();
+  // Tabelas e funções apagadas por uma migração posterior (ex.: 0065) não precisam de entrada: não existem no banco final.
+  const dropped = new Set(names(/drop\s+table\s+if\s+exists\s+(?:public\.)?(\w+)/gi));
+  const droppedFns = new Set(names(/drop\s+function\s+if\s+exists\s+public\.(\w+)/gi));
 
   it("toda tabela nova está na matriz", () => {
-    expect(names(/create\s+table\s+(?:if\s+not\s+exists\s+)?(?:public\.)?(\w+)/gi)).toEqual(Object.keys(TABLES).sort());
+    expect(names(/create\s+table\s+(?:if\s+not\s+exists\s+)?(?:public\.)?(\w+)/gi).filter((n) => !dropped.has(n))).toEqual(Object.keys(TABLES).sort());
   });
 
   it("toda RPC nova está na matriz", () => {
     // "create or replace" numa migração posterior repete o nome.
-    expect([...new Set(names(/create\s+(?:or\s+replace\s+)?function\s+public\.(\w+)/gi))]).toEqual(Object.keys(RPCS).sort());
+    expect([...new Set(names(/create\s+(?:or\s+replace\s+)?function\s+public\.(\w+)/gi))].filter((n) => !droppedFns.has(n))).toEqual(Object.keys(RPCS).sort());
   });
 
   it("toda tabela nova tem RLS ligada", async () => {
@@ -346,9 +317,6 @@ describe("RPCs", () => {
     is_company_protected: ["select is_company_protected($1, $2) as r", [c.ws, c.company]],
     respond_proposal: ["select respond_proposal('x', gen_random_uuid(), 'approved', $1, null) as r", [c.ws]],
     publish_skill_version: ["select publish_skill_version($1, gen_random_uuid(), gen_random_uuid()) as r", [c.ws]],
-    publish_landing_version: ["select publish_landing_version($1, $2, gen_random_uuid()) as r", [c.ws, c.landingPage]],
-    unpublish_landing: ["select unpublish_landing($1, $2) as r", [c.ws, c.landingPage]],
-    rename_landing: ["select rename_landing($1, $2, 'outro') as r", [c.ws, c.landingPage]],
     count_material_visit: ["select count_material_visit($1, $2, 'guia', '2027-01-01') as r", [c.ws, c.material]],
   } satisfies Record<keyof typeof RPCS, [string, unknown[]]>)[name] as [string, unknown[]];
   const approvalOf = (c: Ctx) => one("select id from approvals where workspace_id = $1", [c.ws]);
@@ -396,15 +364,6 @@ describe("RPCs", () => {
     }
   });
 
-  it("rename_landing: só quem edita páginas na própria operação", async () => {
-    const q = call("rename_landing", A, await approvalOf(A));
-    const renamed = (actor: Actor | { id: string }) => as(actor, async () => {
-      try { await pg.query(...q); return true; } catch { return false; }
-    });
-    for (const actor of ACTORS) expect(await renamed(actor), actor).toBe(["owner", "commercial_manager", "media"].includes(actor));
-    expect(await renamed({ id: ownerB })).toBe(false);
-  });
-
   it.each(["consume_approval", "claim_agent_task", "reserve_ai_tokens", "respond_proposal", "count_material_visit"] as const)("%s: só o servidor", async (name) => {
     const q = call(name, A, await approvalOf(A));
     for (const actor of ACTORS) expect(await result(actor, q), actor).toBe("negado");
@@ -429,8 +388,7 @@ describe("travas de gatilho", () => {
     }
   });
 
-  it("comissão só o proprietário aprova, e material nasce rascunho", async () => {
-    await rejects("sales", "update partnerships set commission_approved_by = $2 where workspace_id = $1", [A.ws, users.sales]);
+  it("material nasce rascunho", async () => {
     await rejects("owner", "insert into creative_assets (workspace_id, kind, source, status) values ($1,'ad_text','rules','approved')", [A.ws]);
     await rejects("sales", "update creative_assets set status = 'approved' where workspace_id = $1", [A.ws]);
   });
@@ -484,32 +442,6 @@ describe("permissões fechadas pela 0020", () => {
       `select status as v from channel_configs where workspace_id = '${A.ws}'`)).toBe("not_connected");
   });
 
-  it("experimento iniciado não volta a rascunho para ter as variantes trocadas", async () => {
-    await pg.exec("begin");
-    let variants: unknown;
-    try {
-      await pg.query("update experiments set status = 'running' where workspace_id = $1", [A.ws]);
-      await pg.exec(`set request.jwt.claim.sub = '${users.commercial_manager}'; set role authenticated; savepoint acao;`);
-      try {
-        await pg.query("update experiments set status = 'draft' where workspace_id = $1", [A.ws]);
-        await pg.query(`update experiments set variants = '["x","y"]' where workspace_id = $1`, [A.ws]);
-      } catch (e) {
-        if ((e as { code?: string }).code !== "P0001") throw e;
-        await pg.exec("rollback to savepoint acao");
-      }
-      variants = (await pg.query<{ v: unknown }>("select variants as v from experiments where workspace_id = $1", [A.ws])).rows[0].v;
-    } finally {
-      await pg.exec("rollback; reset role; set request.jwt.claim.sub = '';");
-    }
-    expect(variants).toEqual(["a", "b"]);
-  });
-
-  it("variante já atribuída a uma oportunidade não é trocada", async () => {
-    expect(await scenario("sales", [],
-      ["update experiment_assignments set variant = 'b' where workspace_id = $1", [A.ws]],
-      `select variant as v from experiment_assignments where workspace_id = '${A.ws}'`)).toBe("a");
-  });
-
   const approved = () => [`update creative_assets set status = 'approved' where workspace_id = '${A.ws}'`];
   const creative = () => `select coalesce(max(status), 'apagado') as v from creative_assets where workspace_id = '${A.ws}'`;
 
@@ -540,12 +472,6 @@ describe("permissões fechadas pela 0020", () => {
     expect(await scenario("sales", [],
       ["insert into outreach_messages (workspace_id, opportunity_id, channel, body, actor_id) values ($1,$2,'email','forjada',$3)", [A.ws, A.opportunity, users.owner]],
       "select actor_id as v from outreach_messages where body = 'forjada'")).toBe(users.sales);
-  });
-
-  it("responsável pela parceria é alguém da própria operação", async () => {
-    expect(await scenario("sales", [],
-      ["update partnerships set owner_id = $2 where workspace_id = $1", [A.ws, ownerB]],
-      `select owner_id as v from partnerships where workspace_id = '${A.ws}'`)).toBeNull();
   });
 
   it("quem deixou de ser comercial não relê a conversa antiga com o assistente", async () => {

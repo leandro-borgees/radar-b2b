@@ -5,12 +5,12 @@
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { agentDef } from "@/modules/agents/registry";
-import { MIN_SAMPLE } from "@/modules/learning/stats";
 import { chunks, fetchAll } from "@/modules/reports/fetch";
 import { median } from "@/modules/reports/metrics";
 import { missingTable } from "@/modules/reports/sales";
 
 export const PERFORMANCE_DAYS = 90;
+const MIN_SAMPLE = 30;
 /** Mensagens de `denial` (registry): o resto das falhas é erro técnico, não bloqueio. */
 const REFUSAL = /^(Ferramenta não permitida|Ferramenta desativada|Autonomia atual não permite|Ação externa exige)/;
 

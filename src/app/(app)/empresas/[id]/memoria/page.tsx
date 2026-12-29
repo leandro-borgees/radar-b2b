@@ -7,7 +7,7 @@ import { COMMERCIAL } from "@/lib/roles";
 import { CONFIDENCE, KINDS, loadMemory, SOURCES, STATUS } from "@/modules/companies/memory";
 import { uuid } from "@/modules/crm/schemas";
 import { workspaceMembers } from "@/modules/crm/server";
-import { createFact, fixFact, removeFact, repurchaseOpportunity, toggleMemory } from "./actions";
+import { createFact, fixFact, removeFact, toggleMemory } from "./actions";
 
 const options = (map: Record<string, string>) => Object.entries(map).map(([k, v]) => <option key={k} value={k}>{v}</option>);
 
@@ -41,9 +41,7 @@ export default async function Page({ params, searchParams }:
         <Card title="Alertas de recompra e ocasião">
           {!m.repurchase.length ? <Empty>Nenhum alerta aberto. A rotina de pós-venda os cria a partir das compras.</Empty> : (
             <ul className="space-y-3 text-sm">{m.repurchase.map((a) => (
-              <li key={a.id}><p><strong>{a.title}</strong> · a partir de {date(a.due_on)}</p><p className="text-stone-600">Evidência: {a.basis}</p>
-                <form action={repurchaseOpportunity}>{company}<input type="hidden" name="action_id" value={a.id} />
-                  <button className={ghostCls}>Criar oportunidade sugerida e tarefa</button></form></li>))}</ul>
+              <li key={a.id}><p><strong>{a.title}</strong> · a partir de {date(a.due_on)}</p><p className="text-stone-600">Evidência: {a.basis}</p></li>))}</ul>
           )}
         </Card>
         <Card title="Informações registradas">

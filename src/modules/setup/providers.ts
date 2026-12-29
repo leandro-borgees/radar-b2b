@@ -54,7 +54,7 @@ export function providerViews(env: Env, connections: SavedConnection[], failed?:
   const openai = [...absent("OPENAI_API_KEY"), ...(model ? [] : ["OPENAI_MODEL", "OPENAI_IMAGE_MODEL"])];
   add("openai", "OpenAI (texto e imagem, opcional)", openai.length ? "nao_conectado" : "configurado", openai,
     [...(env.OPENAI_IMAGE_MODEL && !on("ALLOW_LIVE_MEDIA") ? ["ALLOW_LIVE_MEDIA desligada: nenhuma imagem é gerada"] : [])],
-    "/estudio", "Estúdio");
+    "/agentes", "Agentes de IA");
 
   const resend = absent("RESEND_API_KEY");
   const mailLive = on("ALLOW_LIVE_SEND") && https && !!env.APP_ENCRYPTION_KEY;
@@ -76,15 +76,15 @@ export function providerViews(env: Env, connections: SavedConnection[], failed?:
     "/anuncios/conexoes", "Contas de anúncios e verificação de saúde");
 
   const meta = absent("META_APP_ID", "META_APP_SECRET", "APP_ENCRYPTION_KEY");
-  add("meta_ads", "Meta (anúncios e leads)", oauth("instagram_ads", meta), meta,
-    [...account("instagram_ads"), ...ads, ...(env.META_LEADS_VERIFY_TOKEN ? [] : ["META_LEADS_VERIFY_TOKEN ausente: sem leads de formulário"])],
+  add("meta_ads", "Meta (anúncios)", oauth("instagram_ads", meta), meta,
+    [...account("instagram_ads"), ...ads],
     "/anuncios/conexoes", "Contas de anúncios e verificação de saúde");
 
   const runway = [...(env.VIDEO_PROVIDER === "runway" ? [] : ["VIDEO_PROVIDER"]), ...absent("RUNWAYML_API_SECRET")];
   add("runway", "Vídeo (Runway, opcional)", runway.length ? "nao_conectado" : "configurado", runway, [
     ...(on("ALLOW_LIVE_MEDIA") ? [] : ["ALLOW_LIVE_MEDIA desligada: nenhum vídeo é gerado"]),
     "O armazenamento precisa aceitar video/mp4 (migração 0025)",
-  ], "/estudio", "Estúdio");
+  ], "/agentes", "Agentes de IA");
 
   return list.map((p) => ({ ...p, testable: p.key in PROBES && !p.missing.includes(PROBES[p.key]!.key) }));
 }
@@ -98,6 +98,18 @@ const PROBES: Partial<Record<ProviderKey, { key: string; url: string; headers: (
   runway: { key: "RUNWAYML_API_SECRET", url: "https://api.dev.runwayml.com/v1/organization",
     headers: (k) => ({ authorization: `Bearer ${k}`, "X-Runway-Version": "2024-11-06" }) },
 };
+
+export type ProviderTest = { at: string; ok: boolean; message: string };
+/** Último teste por provedor, em radar_settings.channels.provider_tests. */
+export function lastTests(channels: unknown): Partial<Record<ProviderKey, ProviderTest>> {
+  return (channels as { provider_tests?: Partial<Record<ProviderKey, ProviderTest>> } | null)?.provider_tests ?? {};
+}
+/** Grava só data, resultado e a mensagem fixa de `probe` (sem chave nem corpo). Provedor sem teste não muda nada. */
+export function withTest(channels: unknown, provider: string, r: { ok: boolean; message: string }, at = new Date()) {
+  const current = (channels ?? {}) as Record<string, unknown>;
+  if (!Object.hasOwn(PROBES, provider)) return current;
+  return { ...current, provider_tests: { ...lastTests(current), [provider]: { at: at.toISOString(), ok: r.ok, message: r.message } } };
+}
 
 /** A mensagem traz só o código HTTP: o corpo da resposta pode repetir parte da chave. */
 export async function probe(provider: string, env: Env, request: typeof fetch = fetch): Promise<{ ok: boolean; message: string }> {

@@ -1,21 +1,20 @@
 /**
- * Agendamento com publicação manual assistida. O Radar não publica em rede social: no horário, a pessoa
- * exporta, publica no canal próprio e informa aqui. "Publicada" é sempre informação dessa pessoa.
+ * Agendamento com publicação manual assistida: no horário, a pessoa exporta, publica no canal próprio e
+ * informa aqui. A publicação por API (Facebook e Instagram) fica em social-adapter.ts e só vale com
+ * autorização própria; o estado dela vem em `api`.
  */
 import { randomBytes } from "node:crypto";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { isOrder } from "@/modules/reports/metrics";
-import { loadOpportunities, loadSales } from "@/modules/reports/sales";
+import { loadOpportunities, loadSales, missingTable } from "@/modules/reports/sales";
 import { chunks, fetchAll } from "@/modules/reports/fetch";
-import { missingTable } from "@/modules/seasonal/due";
-import { preflightPiece } from "@/modules/quality/piece";
-import { qualitySummary, type Reviewer } from "@/modules/quality/preflight";
-import { loadAsset, recheckAsset } from "@/modules/studio/service";
-import { UNAVAILABLE } from "./brand";
+import { loadBrand, restrictedTerms, UNAVAILABLE } from "./brand";
+import { deliveriesFor, type Delivery } from "./deliveries";
 
 /** Canais agendáveis e as UTMs que `classify()` devolve para o mesmo canal. */
 export const PUBLISH_CHANNELS = {
   instagram: { label: "Instagram", source: "instagram", medium: "social" },
+  facebook: { label: "Facebook", source: "facebook", medium: "social" },
   linkedin: { label: "LinkedIn", source: "linkedin", medium: "social" },
   email: { label: "E-mail", source: "email", medium: "email" },
   blog: { label: "Blog ou site", source: "site", medium: "content" },
@@ -39,11 +38,13 @@ export function trackedUrl(base: string, channel: PublishChannel, campaign: stri
 export type Publication = {
   id: string; asset_id: string; channel: PublishChannel; scheduled_at: string; status: "scheduled" | "published" | "cancelled";
   code: string; tracked_url: string | null; published_url: string | null; published_at: string | null; cancel_reason: string | null;
+  /** Último envio por API; ausente quando nunca houve. */
+  api?: Delivery;
 };
 const COLS = "id,asset_id,channel,scheduled_at,status,code,tracked_url,published_url,published_at,cancel_reason";
 
-export const publicationLabel = (p: Pick<Publication, "status" | "scheduled_at">, now = new Date()) =>
-  p.status === "cancelled" ? "Cancelada" : p.status === "published" ? "Publicada manualmente (informado)"
+export const publicationLabel = (p: Pick<Publication, "status" | "scheduled_at" | "api">, now = new Date()) =>
+  p.status === "cancelled" ? "Cancelada" : p.status === "published" ? (p.api?.state === "published" ? "Publicada pela API (confirmada)" : "Publicada manualmente (informado)")
     : new Date(p.scheduled_at) <= now ? "Aguardando publicação manual" : "Agendada";
 
 /** Sem `assetId`: a fila em aberto, do horário mais antigo (vencidas primeiro) ao mais distante. */
@@ -55,27 +56,46 @@ export async function loadPublications(db: SupabaseClient, ws: string, assetId?:
     if (missingTable(error)) return { available: false, rows: [] as Publication[] };
     throw new Error(error.message);
   }
-  return { available: true, rows: data as unknown as Publication[] };
+  const rows = data as unknown as Publication[];
+  const api = await deliveriesFor(db, ws, "publication_id", rows.map((p) => p.id));
+  // Em ordem de autorização: fica o mais recente.
+  for (const d of api.rows) rows.find((p) => p.id === d.publication_id)!.api = d;
+  return { available: true, rows, apiAvailable: api.available };
 }
 
-/** Só a versão aprovada exata, conferida de novo contra o cadastro e a marca. */
-async function approvedAsset(db: SupabaseClient, ws: string, assetId: string, review?: Reviewer) {
+export type AssetRow = {
+  id: string; brief_id: string | null; kind: string; version: number; body: string | null;
+  storage_path: string | null; status: string; license_note: string | null; is_simulation: boolean;
+};
+const ASSET_COLS = "id,brief_id,kind,version,body,storage_path,status,license_note,is_simulation";
+export async function loadAsset(db: SupabaseClient, ws: string, id: string) {
+  const { data, error } = await db.from("creative_assets").select(ASSET_COLS).eq("workspace_id", ws).eq("id", id).maybeSingle();
+  if (error) throw new Error(error.message);
+  return data as AssetRow | null;
+}
+/** Só o texto: imagem não tem termo restrito verificável por aqui. */
+async function recheckAsset(db: SupabaseClient, ws: string, a: AssetRow) {
+  if (a.kind === "image" || a.kind === "mockup" || !a.body) return [];
+  const { brand } = await loadBrand(db, ws);
+  return restrictedTerms(a.body, brand);
+}
+
+/** Só a versão aprovada exata, conferida de novo contra a marca. */
+export async function approvedAsset(db: SupabaseClient, ws: string, assetId: string) {
   const a = await loadAsset(db, ws, assetId);
   if (!a || !["approved", "exported"].includes(a.status)) return { error: "Só peça aprovada é agendada ou publicada." };
-  if ((await recheckAsset(db, ws, a)).length) return { error: "O cadastro ou a marca mudou depois da aprovação. Crie uma nova versão." };
-  const quality = await preflightPiece(db, ws, a, review);
-  if (!quality.allowed) return { error: quality.reason };
-  return { asset: a, note: qualitySummary(quality) };
+  if ((await recheckAsset(db, ws, a)).length) return { error: "A marca mudou depois da aprovação. Crie uma nova versão." };
+  return { asset: a, note: "" };
 }
 
 export async function schedule(db: SupabaseClient, ws: string, userId: string, input:
-  { assetId: string; channel: string; at: Date; url?: string | null }, now = new Date(), review?: Reviewer) {
+  { assetId: string; channel: string; at: Date; url?: string | null }, now = new Date(), _review?: unknown) {
   if (!(input.channel in PUBLISH_CHANNELS)) return { error: "Escolha o canal." };
   const channel = input.channel as PublishChannel;
   if (!(input.at.getTime() > now.getTime())) return { error: "Escolha uma data futura." };
   const url = input.url?.trim();
   if (url && !/^https?:\/\/\S+$/i.test(url)) return { error: "O endereço de destino precisa começar com http:// ou https://." };
-  const res = await approvedAsset(db, ws, input.assetId, review);
+  const res = await approvedAsset(db, ws, input.assetId);
   if ("error" in res) return { error: res.error! };
   let campaign = "conteudo";
   if (res.asset!.brief_id) {
@@ -95,6 +115,16 @@ export async function schedule(db: SupabaseClient, ws: string, userId: string, i
 }
 
 export async function cancel(db: SupabaseClient, ws: string, id: string, reason: string) {
+  const api = await deliveriesFor(db, ws, "publication_id", [id]);
+  if (api.rows.some((d) => d.state === "sending" || d.state === "uncertain")) {
+    return { error: "Há um envio por API sem confirmação. Confira o resultado antes de cancelar." };
+  }
+  if (api.rows.some((d) => d.state === "approved")) {
+    const off = await db.from("social_deliveries").update({ state: "revoked" }).eq("workspace_id", ws).eq("publication_id", id).eq("state", "approved").select("id");
+    if (off.error) throw new Error(off.error.message);
+    // O job passou a enviar entre a leitura e a retirada: não dá para cancelar agora.
+    if (!off.data?.length) return { error: "O envio por API acabou de começar. Confira o resultado antes de cancelar." };
+  }
   const { data } = await db.from("piece_publications")
     .update({ status: "cancelled", cancel_reason: reason.trim().slice(0, 300) || "não informado" })
     .eq("workspace_id", ws).eq("id", id).eq("status", "scheduled").select("id");
@@ -109,6 +139,15 @@ export async function markPublished(db: SupabaseClient, ws: string, userId: stri
   if (p?.status !== "scheduled") return { error: "Este agendamento não está em aberto." };
   const res = await approvedAsset(db, ws, p.asset_id);
   if ("error" in res) return { error: res.error! };
+  const api = await deliveriesFor(db, ws, "publication_id", [id]);
+  if (api.rows.some((d) => d.state === "sending")) return { error: "O envio por API está em andamento. Aguarde o resultado." };
+  if (api.rows.some((d) => d.state === "approved" || d.state === "uncertain")) {
+    // Registro manual encerra a autorização: o job não posta de novo.
+    const off = await db.from("social_deliveries").update({ state: "revoked", error: "Publicação registrada manualmente." })
+      .eq("workspace_id", ws).eq("publication_id", id).in("state", ["approved", "uncertain"]).select("id");
+    if (off.error) throw new Error(off.error.message);
+    if (!off.data?.length) return { error: "O envio por API acabou de começar. Aguarde o resultado." };
+  }
   const done = await db.from("piece_publications")
     .update({ status: "published", published_url: link, published_by: userId, published_at: now.toISOString() })
     .eq("workspace_id", ws).eq("id", id).eq("status", "scheduled").select("id");

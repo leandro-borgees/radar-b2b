@@ -1,17 +1,13 @@
 import type { PGlite } from "@electric-sql/pglite";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { json } from "@/modules/ads/http";
-import type { AdAdapter } from "@/modules/ads/adapter";
-import { executeAdChange, requestAdChange, type Change } from "@/modules/ads/executor";
-import { requestImage, runImageJob, type ImageDeps } from "@/modules/studio/image";
-import { requestVideo, runVideoJob, type VideoDeps } from "@/modules/studio/video";
+import { setEmergency } from "@/app/(app)/configuracoes/saude/actions";
 import { tick } from "@/worker/tick";
 import type { Job } from "@/lib/jobs";
 import { sendDraft } from "@/modules/cadence/send";
 import type { EmailProvider } from "@/modules/cadence/provider";
 import { anthropicWebSearch, type SearchDeps } from "@/modules/intel/web-search";
-import { emergencyReason, emergencyState, EmergencyHold, guardedFetch, parkJob } from "@/modules/maintenance/emergency";
+import { assertNotStopped, emergencyReason, emergencyState, EmergencyHold, guardedFetch, parkJob } from "@/modules/maintenance/emergency";
 import { holdIfPaused, JOB_CHANNEL, jobChannel } from "@/modules/maintenance/pause";
 import { applyEmergency, heldCount } from "@/modules/maintenance/resume";
 import { jobs as ads } from "@/modules/ads/jobs";
@@ -21,8 +17,6 @@ import { jobs as cadence } from "@/modules/cadence/jobs";
 import { jobs as intel } from "@/modules/intel/jobs";
 import { jobs as radar } from "@/modules/radar/jobs";
 import { jobs as scoring } from "@/modules/scoring/jobs";
-import { jobs as studio } from "@/modules/studio/jobs";
-import { jobs as tenders } from "@/modules/tenders/jobs";
 import { jobs as pncp } from "@/modules/signals/pncp-jobs";
 import { jobs as whatsapp } from "@/modules/whatsapp/jobs";
 import { dispatch, queueMessage } from "@/modules/whatsapp/send";
@@ -31,6 +25,17 @@ import { pgClient } from "./pg-client";
 
 const server = vi.hoisted(() => ({ db: null as unknown }));
 vi.mock("@/lib/supabase/admin", () => ({ adminClient: () => new Proxy({}, { get: (_, k) => (server.db as Record<string | symbol, unknown>)[k] }) }));
+
+const ctx = vi.hoisted(() => ({ role: "owner" as string }));
+vi.mock("next/navigation", () => ({ redirect: (url: string) => { throw new Error(`REDIRECT ${url}`); }, notFound: () => { throw new Error("NOT_FOUND"); } }));
+vi.mock("next/cache", () => ({ revalidatePath: () => {} }));
+vi.mock("@/lib/auth", () => ({
+  requireContext: async (roles?: string[]) => {
+    if (roles && !roles.includes(ctx.role)) { const { notFound } = await import("next/navigation"); notFound(); }
+    return { supabase: context.db, workspace: context.workspace, user: { id: context.user }, role: ctx.role };
+  },
+}));
+const context = { db: null as unknown, workspace: { id: "", timezone: "America/Sao_Paulo" }, user: "" };
 
 vi.mock("server-only", () => ({}));
 let pg: PGlite, db: SupabaseClient, ws: string, user: string;
@@ -46,6 +51,9 @@ beforeEach(async () => {
   pg = await freshDb();
   ({ ws, user } = await seedWorkspace(pg, "alpha"));
   db = pgClient(pg);
+  server.db = db;
+  context.db = db; context.workspace.id = ws; context.user = user;
+  ctx.role = "owner";
 });
 afterEach(() => { vi.unstubAllEnvs(); vi.unstubAllGlobals(); });
 
@@ -70,7 +78,7 @@ async function whatsappSetup() {
 
 describe("estado e classificação", () => {
   it("todo tipo de job registrado está classificado; desconhecido é retido", () => {
-    const kinds = [ads, contacts, maintenance, cadence, intel, radar, scoring, studio, tenders, pncp, whatsapp]
+    const kinds = [ads, contacts, maintenance, cadence, intel, radar, scoring, pncp, whatsapp]
       .flatMap((m) => Object.keys(m.handlers)).concat("agent.run");
     expect(kinds.filter((k) => !(k in JOB_CHANNEL))).toEqual([]);
     expect(jobChannel({ kind: "novo.tipo", payload: {} })).toBe("all");
@@ -94,6 +102,12 @@ describe("estado e classificação", () => {
     await asUser(pg, user, insert);
     await pg.exec("drop table emergency_stops");
     expect(await emergencyState(db, ws)).toEqual({ available: false, channels: [] });
+    // Sem a tabela, efeito externo não sai (falha fechada); o job espera sem gastar tentativa.
+    expect(await emergencyReason(db, ws, "email")).toContain("Não foi possível conferir");
+    const sending = await job("cadence.send");
+    expect(await holdIfPaused(db, sending)).toBe(true);
+    expect(await jobRow(sending.id)).toMatchObject({ status: "pending", attempts: 0 });
+    expect(await holdIfPaused(db, await job("radar.collect"))).toBe(false);
   });
 });
 
@@ -185,69 +199,6 @@ describe("e-mail", () => {
   });
 });
 
-describe("mídia paga", () => {
-  async function brief() {
-    const product = (await q<{ id: string }>("insert into products (workspace_id,name,slug,material) values ($1,'Caneca','caneca','Inox') returning id", [ws]))[0].id;
-    return (await q<{ id: string }>(
-      "insert into creative_briefs (workspace_id,name,objective,audience,channel,product_id) values ($1,'Teste','obj','RH','email',$2) returning id", [ws, product]))[0].id;
-  }
-  const approve = async (id: string) => {
-    await pg.query("update approvals set status='approved', decided_by=$2 where id=$1", [id, user]);
-    return id;
-  };
-  const approvalStatus = async (id: string) => (await q("select status from approvals where id=$1", [id]))[0].status;
-  /** Liga a pausa logo depois de a aprovação ser consumida. */
-  const racingOnConsume = (base: SupabaseClient) => Object.assign(Object.create(base), {
-    from: base.from.bind(base),
-    rpc: async (fn: string, args: Record<string, unknown>) => {
-      const r = await base.rpc(fn, args);
-      if (fn === "consume_approval") await stop("media");
-      return r;
-    },
-  }) as SupabaseClient;
-
-  it("imagem: retida antes de consumir a aprovação; na corrida não chama o provedor", async () => {
-    const env = { OPENAI_API_KEY: "teste", OPENAI_IMAGE_MODEL: "gpt-image-2.6-flare", ALLOW_LIVE_MEDIA: "true", STUDIO_IMAGE_DAILY_LIMIT: "5" };
-    const approvalId = await approve((await requestImage(db, ws, await brief(), "4:5", env) as { id: string }).id);
-    const generate = vi.fn();
-    const deps: ImageDeps = { env, generate, upload: async () => ({ error: null }) };
-    const image = () => job("studio.image", { approvalId });
-    await stop("media");
-    await expect(runImageJob(db, await image(), deps)).rejects.toBeInstanceOf(EmergencyHold);
-    expect(await approvalStatus(approvalId)).toBe("approved");
-    await stop();
-    await runImageJob(racingOnConsume(db), await image(), deps);
-    expect(generate).not.toHaveBeenCalled();
-    expect(await q("select 1 from webhook_events")).toEqual([]);
-  });
-
-  it("vídeo: mesma regra para o pedido novo; o já pedido continua sendo acompanhado", async () => {
-    const env = { VIDEO_PROVIDER: "runway", RUNWAYML_API_SECRET: "teste", ALLOW_LIVE_MEDIA: "true", STUDIO_VIDEO_DAILY_LIMIT: "5" };
-    const media = Object.assign(db, { storage: { getBucket: async () => ({ data: { allowed_mime_types: ["video/mp4"] }, error: null }) } });
-    const briefId = await brief();
-    const ask = async () => approve((await requestVideo(media, ws, briefId, { format: "9:16", duration: 5, usePhoto: false }, env) as { id: string }).id);
-    const create = vi.fn(async () => "t1"), task = vi.fn(async () => ({ status: "RUNNING" }));
-    const deps: VideoDeps = { env, create, task, bucketProblem: async () => null, download: vi.fn(), upload: vi.fn() };
-    const first = await ask();
-    await runVideoJob(media, await job("studio.video", { approvalId: first }), deps);
-    await stop("media");
-    const poll = await job("studio.video", { approvalId: first, poll: 1 });
-    expect(await holdIfPaused(media, poll)).toBe(false);
-    await runVideoJob(media, poll, deps);
-    expect(task).toHaveBeenCalledTimes(1);
-    await stop();
-    // Sem geração em andamento do mesmo formato, um novo pedido é aceito.
-    await pg.query("delete from creative_assets");
-    const second = await ask();
-    await stop("media");
-    await expect(runVideoJob(media, await job("studio.video", { approvalId: second }), deps)).rejects.toBeInstanceOf(EmergencyHold);
-    expect(await approvalStatus(second)).toBe("approved");
-    await stop();
-    await runVideoJob(racingOnConsume(media), await job("studio.video", { approvalId: second }), deps);
-    expect(create).toHaveBeenCalledTimes(1);
-  });
-});
-
 describe("falha de leitura e worker", () => {
   it("sem conseguir ler a pausa, nada sai e o job agendado falha para repetir", async () => {
     const { fetchSpy, message } = await whatsappSetup();
@@ -293,33 +244,6 @@ describe("anúncios e pesquisa paga", () => {
     await guarded("https://googleads.googleapis.com/v1/customers/1/googleAds:search", { method: "POST" });
     await expect(guarded("https://graph.facebook.com/v1/1", { method: "POST" })).rejects.toMatchObject({ status: 423 });
     expect(f).toHaveBeenCalledTimes(2);
-  });
-
-  it("ligada depois da leitura remota: a mudança é recusada (failed, não incerta) e nada é escrito", async () => {
-    const one = async (sql: string, p: unknown[]) => (await q<{ id: string }>(`${sql} returning id`, p))[0].id;
-    const conn = await one("insert into connections (workspace_id, provider, external_account_id, display_name, status) values ($1,'google_ads','1','C','connected')", [ws]);
-    const campaign = await one("insert into campaigns (workspace_id, channel, name, connection_id, daily_budget_cents, external_id, status) values ($1,'google_search','C',$2,2000,'11','paused')", [ws, conn]);
-    const authorization = await one(`insert into ad_authorizations (workspace_id, connection_id, actions, max_daily_budget_cents, max_changes_per_day, expires_at, created_by)
-      values ($1,$2,'{set_budget}',7000,10,now() + interval '1 day',$3)`, [ws, conn, user]);
-    const change: Change = { authorizationId: authorization, campaignId: campaign, action: "set_budget", newDailyBudgetCents: 3000 };
-    const request = await requestAdChange(db, ws, change, "America/Sao_Paulo");
-    await pg.query("update approvals set status='approved' where id=$1", [request.approvalId]);
-    const f = vi.fn(async () => new Response("{}"));
-    const guarded = guardedFetch(db, ws, "ads", f as unknown as typeof fetch);
-    const adapter: AdAdapter = {
-      read: async () => { await stop("ads"); return { status: "paused", budgetCents: 2000, blockers: [] }; },
-      write: async () => { await json(guarded, "https://googleads.googleapis.com/v1/customers/1/googleAds:mutate", { method: "POST" }); },
-    };
-    const result = await executeAdChange(db, ws, request.approvalId!, change, { timeZone: "America/Sao_Paulo", liveAds: true, adapter });
-    expect(result.status).toBe("failed");
-    expect(f).not.toHaveBeenCalled();
-  });
-
-  it("conversão é cancelada na reivindicação (o agendador recria depois)", async () => {
-    await stop("ads");
-    const conversion = await job("ads.conversion", { id: "x" });
-    expect(await holdIfPaused(db, conversion)).toBe(true);
-    expect((await jobRow(conversion.id)).status).toBe("cancelled");
   });
 
   it("pesquisa paga não chama o provedor", async () => {
@@ -380,5 +304,42 @@ describe("fila e retomada", () => {
     await pg.query("insert into jobs (workspace_id, kind, run_at, payload) values ($1,'whatsapp_scheduled_send', now() - interval '1 day', $2)",
       [ws, JSON.stringify({ messageId: crypto.randomUUID() })]);
     expect(await apply([])).toEqual({ released: 0, cancelled: 1, held: 0 });
+  });
+});
+
+describe("tela em configurações > saúde", () => {
+  const form = (data: Record<string, string | string[]> = {}) => {
+    const f = new FormData();
+    for (const [k, v] of Object.entries(data)) for (const item of [v].flat()) f.append(k, item);
+    return f;
+  };
+  const redirectPath = async (p: Promise<unknown>) => {
+    const e = await p.then(() => null, (x: Error) => x);
+    return decodeURIComponent(e?.message.replace("REDIRECT ", "") ?? "");
+  };
+
+  it("o proprietário liga e depois retoma a pausa de emergência pela tela", async () => {
+    expect(await emergencyReason(db, ws, "whatsapp")).toBeNull();
+    const ligar = await redirectPath(setEmergency(form({ channel: "whatsapp", confirm: "on" })));
+    expect(ligar).toContain("/configuracoes/saude?ok=");
+    expect(await emergencyReason(db, ws, "whatsapp")).toContain("emergência");
+    expect(await emergencyReason(db, ws, "email")).toBeNull();
+
+    const retomar = await redirectPath(setEmergency(form({ mode: "resume", confirm: "on" })));
+    expect(retomar).toContain("/configuracoes/saude?ok=");
+    expect(await emergencyReason(db, ws, "whatsapp")).toBeNull();
+    await expect(assertNotStopped(db, ws, "whatsapp")).resolves.toBeUndefined();
+  });
+
+  it("exige a confirmação e ao menos um canal antes de gravar", async () => {
+    expect(await redirectPath(setEmergency(form({ channel: "whatsapp" })))).toContain("erro=");
+    expect(await redirectPath(setEmergency(form({ confirm: "on" })))).toContain("erro=");
+    expect(await emergencyReason(db, ws, "whatsapp")).toBeNull();
+  });
+
+  it("quem não é proprietário não chega à ação: requireContext recusa antes de gravar", async () => {
+    ctx.role = "commercial_manager";
+    await expect(setEmergency(form({ channel: "whatsapp", confirm: "on" }))).rejects.toThrow("NOT_FOUND");
+    expect(await emergencyReason(db, ws, "whatsapp")).toBeNull();
   });
 });

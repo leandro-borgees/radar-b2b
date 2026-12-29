@@ -5,7 +5,6 @@ import { addDays } from "@/modules/radar/deadline";
 import { fold } from "@/modules/radar/match";
 import { refreshSignals } from "@/modules/signals/service";
 import { KIND_LABEL, type Kind } from "@/modules/signals/signal";
-import { prospectFrom } from "./calendar";
 import { runSignalSource } from "./collect";
 import { runResearch, saveFoundItems, suggestQueries } from "./research";
 import { inPriorityRegion } from "./rules";
@@ -19,7 +18,6 @@ const rows = <T>(r: { data: T[] | null; error: { message: string } | null }) => 
 const MAX_SOURCES = 5;
 
 async function sweep(ctx: AgentContext) {
-  const day = today(ctx.workspace.timezone);
   const collected = await ctx.tool("sources.fetch", async () => {
     const due = rows(await ctx.db.from("signal_sources").select("id,name").eq("workspace_id", ctx.workspaceId)
       .eq("enabled", true).eq("collection_allowed", true).in("kind", ["rss", "page"]).neq("health", "disabled")
@@ -30,19 +28,12 @@ async function sweep(ctx: AgentContext) {
   });
   const suggested = await ctx.tool("sources.fetch", () => discoverFromHistory(ctx.db, ctx.workspaceId));
   const maintenance = await ctx.tool("signals.save", () => refreshSignals(ctx.db, ctx.workspaceId));
-  const upcoming = await ctx.tool("calendar.read", async () => {
-    const events = rows(await ctx.db.from("calendar_events").select("name,year,month,starts_on,lead_days,date_status,source_url")
-      .eq("workspace_id", ctx.workspaceId).eq("active", true).gte("year", Number(day.slice(0, 4))).limit(500));
-    return events.map((e) => ({ ...e, prospect: prospectFrom(e).date }))
-      .filter((e) => e.prospect <= addDays(day, 30) && (e.starts_on ?? `${e.year}-${String(e.month).padStart(2, "0")}-28`) >= day)
-      .sort((a, b) => a.prospect.localeCompare(b.prospect)).slice(0, 20);
-  });
   const failed = collected.filter((c) => c.status === "error").length;
   return {
     summary: `${collected.length} fonte(s) coletada(s), ${failed} com falha; ${maintenance.expired} sinal(is) expirado(s); ` +
-      `${upcoming.length} data(s) do calendário para prospectar; ${suggested} fonte(s) sugerida(s).`,
-    output: { collected, maintenance, upcoming },
-    evidence: upcoming.filter((e) => e.source_url).slice(0, 10).map((e) => ({ label: e.name, url: e.source_url })),
+      `${suggested} fonte(s) sugerida(s).`,
+    output: { collected, maintenance },
+    evidence: [],
     needsHuman: failed ? "conferir as fontes com falha em Sinais > Fontes."
       : suggested ? "aprovar ou rejeitar as fontes sugeridas em Sinais > Fontes." : undefined,
   };
@@ -131,6 +122,6 @@ export const researchAgent = (factory: SearchFactory = serverSearch): AgentHandl
     run: (ctx, input) => research(ctx, input, factory) });
 
 export const agents: AgentHandler[] = [
-  { agent: "market", kind: "market.sweep", title: "Varrer fontes, prazos e calendário", standalone: true, run: sweep },
+  { agent: "market", kind: "market.sweep", title: "Varrer fontes e prazos", standalone: true, run: sweep },
   researchAgent(),
 ];

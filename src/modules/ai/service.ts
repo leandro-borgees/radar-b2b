@@ -2,7 +2,6 @@ import "server-only";
 import Anthropic from "@anthropic-ai/sdk";
 import { today } from "@/lib/format";
 import { adminClient } from "@/lib/supabase/admin";
-import { promptGuidance } from "@/modules/learning/texts";
 import { fetchAll } from "@/modules/reports/fetch";
 import { runTask, type AiDeps } from "./client";
 import { costMicros, pickModel, type Tier } from "./provider";
@@ -48,4 +47,4 @@ export function aiDeps(workspaceId: string, opts: { tier?: Tier; agent?: string;
 }
 
 export const assist = async (workspaceId: string, task: TaskName, text: string, catalog: Product[] = [], profile = "") =>
-  runTask(aiDeps(workspaceId), task, text, catalog, profile, await promptGuidance(adminClient(), workspaceId, "tasks"));
+  runTask(aiDeps(workspaceId), task, text, catalog, profile, "");

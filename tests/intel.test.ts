@@ -3,10 +3,7 @@ import { beforeAll, describe, expect, it } from "vitest";
 import { denial } from "@/modules/agents/registry";
 import type { AgentContext } from "@/modules/agents/types";
 import { agents } from "@/modules/intel/agent";
-import { BASE_EVENTS, CONFIRMED, prospectFrom } from "@/modules/intel/calendar";
-import { copyYear, importBase } from "@/modules/intel/calendar-service";
 import { runSignalSource } from "@/modules/intel/collect";
-import { recommendations } from "@/modules/intel/competitors";
 import { extractCandidates, feedItems } from "@/modules/intel/extract";
 import { rowsToSignals } from "@/modules/intel/import";
 import { schedule } from "@/modules/intel/jobs";
@@ -51,16 +48,6 @@ describe("prazos e prioridade", () => {
 });
 
 describe("calendário e entradas", () => {
-  it("só confirma o que tem dia e fonte lidos; o resto fica sem dia", () => {
-    expect(new Set(BASE_EVENTS.map((e) => e.name)).size).toBe(BASE_EVENTS.length);
-    for (const name of Object.keys(CONFIRMED)) expect(BASE_EVENTS.some((e) => e.name === name), name).toBe(true);
-    for (const e of BASE_EVENTS) {
-      if (e.date_status === "confirmed") expect(e.starts_on && e.source_url && Number(e.starts_on.slice(5, 7)) === e.month, e.name).toBeTruthy();
-      else expect([e.starts_on, e.ends_on], e.name).toEqual([null, null]);
-    }
-    expect(BASE_EVENTS.find((e) => e.name === "CCXP")?.date_status).toBe("estimated");
-    expect(prospectFrom({ year: 2027, month: 3, starts_on: null, lead_days: 75 })).toEqual({ date: "2026-12-16", approximate: true });
-  });
   it("extrai empresa de RSS só quando o título deixa claro", () => {
     const rss = `<rss><channel>
       <item><title>Mercado Beta inaugura loja na zona leste</title><link>https://n.invalid/1</link><pubDate>Fri, 25 Dec 2026 10:00:00 GMT</pubDate></item>
@@ -77,13 +64,6 @@ describe("calendário e entradas", () => {
     expect(out.items).toMatchObject([{ kind: "convention", occursOn: "2027-03-10", companyDocument: "11222333000181" }]);
     expect(out.errors).toHaveLength(2);
     expect(() => rowsToSignals([["Nome"]])).toThrow();
-  });
-  it("não inventa preço e avisa sobre observação antiga", () => {
-    const list = recommendations([{ competitor_id: "a", kind: "product", price_cents: null, observed_at: "2026-12-20" },
-      { competitor_id: "a", kind: "ad", price_cents: null, observed_at: "2026-01-01" }], "2026-12-25");
-    expect(list.map((r) => r.text).join(" ")).toContain("não estime");
-    expect(list.map((r) => r.text).join(" ")).toContain("mais de 90 dias");
-    expect(recommendations([], "2026-12-25")).toEqual([]);
   });
 });
 
@@ -180,13 +160,5 @@ describe("fonte -> sinal -> dedupe -> aceite (PGlite)", () => {
       expect((await handler.run(ctx, {})).summary).toBeTruthy();
     }
     expect(await q("select 1 from opportunities")).toHaveLength(before.length);
-  });
-
-  it("importa o calendário uma vez e copia o ano só com o mês", async () => {
-    const db = pgClient(pg);
-    expect(await importBase(db, ws)).toBe(BASE_EVENTS.length);
-    expect(await importBase(db, ws)).toBe(0);
-    expect(await copyYear(db, ws, 2027)).toBe(BASE_EVENTS.length);
-    expect(await q("select 1 from calendar_events where year=2028 and (starts_on is not null or date_status<>'estimated')")).toHaveLength(0);
   });
 });

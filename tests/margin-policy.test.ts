@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { calculation, suggestException } from "@/modules/sales/exception-suggestion";
 import { overdueReceivables } from "@/modules/production/finance";
 import { breaches, matchPolicies, parsePolicy, policiesFor, type MarginPolicy } from "@/modules/sales/margin-policy";
 import { proposalCheck } from "@/modules/sales/proposal-check";
@@ -80,6 +81,62 @@ describe("regras de margem com alçada (0056)", () => {
     await s.pg.exec("drop trigger guard_margin_policy on quote_versions; drop table margin_policies cascade");
     expect(await policiesFor(pgClient(s.pg), s.ws, s.quote, items)).toEqual([]);
     expect((await s.check()).ok).toBe(true);
+  });
+});
+
+describe("regra por produto e vigência (0063)", () => {
+  /** A regra do cenário vira regra do produto "Garrafa" (vínculo pelo nome). */
+  async function byProduct(window: [string | null, string | null] = [null, null]) {
+    const s = await scene({ supply: 65000, rule: 4000 });
+    const product = (await s.pg.query<{ id: string }>(
+      "insert into products (workspace_id,slug,name) values ($1,'garrafa','Garrafa') returning id", [s.ws])).rows[0].id;
+    await s.pg.query("update margin_policies set segment = null, product_id = $1, valid_from = $2, valid_until = $3", [product, ...window]);
+    return { ...s, product };
+  }
+
+  it("barra no banco e no envio; o gestor não passa o limite do proprietário", async () => {
+    const s = await byProduct();
+    await expect(s.publish(s.sales)).rejects.toThrow(/alçada/);
+    await expect(s.approve(s.manager)).rejects.toThrow(/alçada/);
+    expect(await policiesFor(pgClient(s.pg), s.ws, s.quote, items)).toHaveLength(1);
+    expect(await policiesFor(pgClient(s.pg), s.ws, s.quote, [{ ...items[0], description: "Outro" }])).toEqual([]);
+    await s.approve(s.owner);
+    await s.publish(s.sales);
+    expect((await s.check()).ok).toBe(true);
+  });
+
+  it("fora da vigência não vale, nem no banco nem no aplicativo", async () => {
+    for (const window of [["2099-01-01", null], [null, "2000-01-01"]] as [string | null, string | null][]) {
+      const s = await byProduct(window);
+      expect(await policiesFor(pgClient(s.pg), s.ws, s.quote, items)).toEqual([]);
+      await s.publish(s.sales);
+    }
+  });
+
+  it("sem as colunas, as regras da 0056 seguem valendo", async () => {
+    const s = await scene({ supply: 65000, rule: 4000 });
+    await s.pg.exec("alter table margin_policies drop column product_id cascade, drop column valid_from cascade, drop column valid_until cascade");
+    expect(await policiesFor(pgClient(s.pg), s.ws, s.quote, items)).toHaveLength(1);
+  });
+
+  it("o total sugerido cumpre o mínimo mesmo com taxa sobre o total", () => {
+    const fee = (total: number) => Math.round((total * 777) / 10_000);
+    const text = calculation({ totalCents: 100000, costCents: 65000 + fee(100000), feeCents: fee(100000), feeBps: 777,
+      marginBps: 2723, requiredBps: 4000, approver: "proprietário", context: [] });
+    const needed = Math.round(Number(/total seria R\$\s*([\d.]+,\d{2})/.exec(text)![1].replace(/\./g, "").replace(",", ".")) * 100);
+    expect(((needed - 65000 - fee(needed)) * 10_000) / needed).toBeGreaterThanOrEqual(4000);
+    expect(calculation({ totalCents: 1, costCents: 1, feeCents: 0, feeBps: 7000, marginBps: 0, requiredBps: 4000, approver: "x", context: [] })).not.toContain("total seria");
+  });
+
+  it("sugestão calcula sem IA e descarta número vindo do modelo", async () => {
+    const facts = { totalCents: 100000, costCents: 65000, feeCents: 0, feeBps: 0, marginBps: 3500, requiredBps: 4000, approver: "proprietário", context: ["Item: Garrafa"] };
+    const ai = (text: string) => ({ apiKey: "k", model: "m", limit: 1e6, used: async () => 0, record: async () => {},
+      fetch: (async () => Response.json({ status: "completed", output: [{ type: "message", content: [{ type: "output_text", text: JSON.stringify({ justification: text }) }] }] })) as typeof fetch });
+    const off = await suggestException({ ...ai("x"), apiKey: undefined }, facts);
+    expect(off).toMatchObject({ source: "rules" });
+    expect(off.calculation).toContain("1.083,34");
+    expect(await suggestException(ai("Cliente recorrente com desconto de 90%."), facts)).toMatchObject({ source: "rules" });
+    expect(await suggestException(ai("Pedido estratégico para o produto."), facts)).toMatchObject({ source: "ai" });
   });
 });
 

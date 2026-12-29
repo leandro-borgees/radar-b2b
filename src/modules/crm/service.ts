@@ -1,7 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { queueConversion } from "@/modules/ads/conversions";
 import { stopEnrollments } from "@/modules/cadence/service";
 import { stopSequences } from "@/modules/whatsapp/sequences";
+import { stageByDefaultName } from "./stages";
 import type { Origin, Signal } from "./types";
 
 /**
@@ -68,9 +68,10 @@ export async function isProtected(db: SupabaseClient, workspaceId: string, compa
 }
 
 export async function ensureStages(db: SupabaseClient, workspaceId: string) {
-  const { data, error } = await db.from("funnel_stages").select("id,name,kind,position").eq("workspace_id", workspaceId).order("position");
+  // "*": a chave estável (0061) vem quando existe.
+  const { data, error } = await db.from("funnel_stages").select("*").eq("workspace_id", workspaceId).order("position");
   if (error) throw new Error(error.message);
-  return data as { id: string; name: string; kind: string; position: number }[];
+  return data as { id: string; name: string; kind: string; position: number; key?: string | null }[];
 }
 
 export type NewOpportunity = {
@@ -127,7 +128,7 @@ export async function moveStage(db: SupabaseClient, admin: SupabaseClient, works
   if (readError) throw new Error(readError.message);
   const now = new Date().toISOString();
   const patch: Record<string, unknown> = { stage_id: stage.id, loss_reason: stage.kind === "lost" ? lossReason : null };
-  const qualifies = stage.name === "Qualificada" && !current.qualified_at;
+  const qualifies = stage.id === stageByDefaultName(stages, "Qualificada")?.id && !current.qualified_at;
   const wins = stage.kind === "won" && !current.won_at;
   if (qualifies) patch.qualified_at = now;
   if (wins) patch.won_at = now;
@@ -138,8 +139,6 @@ export async function moveStage(db: SupabaseClient, admin: SupabaseClient, works
   if (!data?.length && fromStageId) return false; // mudou de etapa nesse meio-tempo
   if (!data?.length) throw new Error("Sem permissão para alterar a oportunidade.");
   await db.from("activities").insert({ workspace_id: workspaceId, opportunity_id: opportunityId, kind: "stage", body: stage.name });
-  if (qualifies) await queueConversion(admin, { workspaceId, opportunityId, kind: "qualified_quote" });
-  if (wins) await queueConversion(admin, { workspaceId, opportunityId, kind: "sale_won" });
   if (stage.kind === "won" || stage.kind === "lost") {
     await stopSequences(admin, workspaceId, { opportunityId }, stage.kind);
     await stopEnrollments(admin, workspaceId, { opportunityId }, stage.kind);
@@ -156,7 +155,7 @@ export async function advanceStage(db: SupabaseClient, admin: SupabaseClient, wo
   opportunityId: string, stageName: string): Promise<boolean> {
   try {
     const stages = await ensureStages(db, workspaceId);
-    const target = stages.find((s) => s.name === stageName);
+    const target = stageByDefaultName(stages, stageName);
     if (target?.kind !== "open") return false; // etapa renomeada, removida ou de outro tipo
     const { data: opp, error } = await db.from("opportunities").select("stage_id,needs_triage,company_id")
       .eq("workspace_id", workspaceId).eq("id", opportunityId).single();

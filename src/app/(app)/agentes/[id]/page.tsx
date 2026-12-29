@@ -7,7 +7,6 @@ import { date } from "@/lib/format";
 import { COMMERCIAL } from "@/lib/roles";
 import { agentDef } from "@/modules/agents/registry";
 import type { Evidence } from "@/modules/agents/types";
-import { slaStatus } from "@/modules/skills/active";
 import { changeTask } from "../actions";
 import { TASK_STATUS, TASK_TONE, usd, type TaskStatus } from "../labels";
 
@@ -50,11 +49,6 @@ export default async function Page({ params, searchParams }: {
     if (r.error) throw new Error(r.error.message);
     calls = r.data as Call[];
   }
-  // Tarefa de Skill: o prazo é o SLA da versão executada, em minutos corridos.
-  const version = task.input?.versionId
-    ? (await supabase.from("skill_versions").select("content").eq("workspace_id", workspace.id).eq("id", task.input.versionId).maybeSingle()).data : null;
-  const minutes = (version?.content as { slaMinutes?: number } | undefined)?.slaMinutes;
-  const sla = minutes ? slaStatus(task, minutes) : null;
   const def = agentDef(task.agent);
   const toolName = (name: string) => def?.tools.find((t) => t.name === name)?.label ?? name;
   const is = (...statuses: TaskStatus[]) => statuses.includes(task.status);
@@ -73,7 +67,7 @@ export default async function Page({ params, searchParams }: {
       <Flash params={flash} />
       <div className="space-y-4">
         <Card title="Situação">
-          <p className="text-sm"><Badge tone={TASK_TONE[task.status]}>{TASK_STATUS[task.status]}</Badge> · {task.attempts} tentativa(s){sla?.late && <> · <Badge tone="bad">{sla.open ? "SLA estourado" : "Encerrada fora do SLA"}: {sla.elapsed} de {sla.minutes} min</Badge></>}</p>
+          <p className="text-sm"><Badge tone={TASK_TONE[task.status]}>{TASK_STATUS[task.status]}</Badge> · {task.attempts} tentativa(s)</p>
           <p className="mt-1 text-sm text-stone-600">
             Criada em {date(task.created_at, workspace.timezone)}
             {task.started_at && ` · iniciada em ${date(task.started_at, workspace.timezone)}`}
@@ -86,7 +80,6 @@ export default async function Page({ params, searchParams }: {
             {is("waiting_human") && button("resolve", "Marcar como revisada", buttonCls)}
             {is("queued", "running", "waiting_approval", "waiting_human") && button("cancel", "Cancelar")}
             {is("failed", "cancelled", "rejected", "waiting_human") && button("retry", "Reprocessar")}
-            {is("waiting_approval") && role !== "sales" && <Link className={ghostCls} href="/comando/aprovacoes">Ver aprovações</Link>}
           </div>
           {is("done", "waiting_human", "waiting_approval") && (
             <form action={changeTask} className="mt-3 flex flex-wrap items-end gap-2">

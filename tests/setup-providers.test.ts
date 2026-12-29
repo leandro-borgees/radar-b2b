@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { probe, providerViews } from "../src/modules/setup/providers";
+import { lastTests, probe, providerViews, withTest } from "../src/modules/setup/providers";
 
 const view = (env: Record<string, string>, connections: { provider: string; status: string }[] = [], failed?: string) =>
   Object.fromEntries(providerViews(env, connections, failed).map((p) => [p.key, p]));
@@ -41,5 +41,16 @@ describe("configuração guiada por provedor", () => {
     expect((await probe("resend", { RESEND_API_KEY: "re" }, reply(401, { name: "restricted_api_key" }))).ok).toBe(true);
     expect((await probe("toString", {}, reply(200, {}))).ok).toBe(false);
     expect((await probe("runway", {}, reply(200, {}))).message).toBe("Variável ausente: RUNWAYML_API_SECRET");
+  });
+});
+
+describe("último teste de provedor", () => {
+  it("grava só data, resultado e a mensagem, sem tocar no resto", () => {
+    const at = new Date("2026-12-28T12:00:00Z");
+    const saved = withTest({ webchat: { enabled: true } }, "resend", { ok: false, message: "O provedor recusou o teste (HTTP 401)." }, at);
+    expect(saved.webchat).toEqual({ enabled: true });
+    expect(lastTests(saved)).toEqual({ resend: { at: at.toISOString(), ok: false, message: "O provedor recusou o teste (HTTP 401)." } });
+    expect(lastTests(withTest(saved, "constructor", { ok: true, message: "x" }, at))).toEqual(lastTests(saved));
+    expect(lastTests(null)).toEqual({});
   });
 });
