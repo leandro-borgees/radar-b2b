@@ -208,9 +208,9 @@ describe("ciclo do diretor", () => {
       "director.dispatch", "director.plan", "partners.discover", "retention.scan", "tenders.scan"].sort());
     expect(list.find((n) => n.kind === "tenders.scan")!.status).toBe("failed");
     expect(["done", "waiting_human"]).toContain(list.find((n) => n.kind === "director.close")!.status);
-    const report = (await q<{ content: { week: { channels: { channel: string; leads: number }[] } } }>(
-      "select content from director_reports where workspace_id=$1 and kind='daily'", [ws]))[0];
-    expect(report.content.week.channels).toMatchObject([{ channel: "instagram", leads: 1 }]);
+    const plan = (await q<{ output: { week: { channels: { channel: string; leads: number }[] } } }>(
+      "select output from agent_tasks where workspace_id=$1 and kind='director.plan'", [ws]))[0];
+    expect(plan.output.week.channels).toMatchObject([{ channel: "instagram", leads: 1 }]);
   });
 
   it("etapa longa não começa sem tempo até o encerramento do processo", async () => {

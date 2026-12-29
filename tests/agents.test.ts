@@ -93,7 +93,6 @@ describe("runtime dos agentes", () => {
       const { id } = await createTask(db, ws, { agent: h.agent, kind: h.kind, title: h.title, createdBy: user });
       expect(await executeTask(db, id, { handlers: core, ai: noAi })).toBe("done");
     }
-    expect((await row<{ n: number }>("select count(*)::int n from director_reports")).n).toBe(1);
   });
 });
 

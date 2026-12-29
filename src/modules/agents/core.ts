@@ -125,12 +125,6 @@ export const agents: AgentHandler[] = [
         JSON.stringify({ goals: ctx.settings?.goals ?? null, facts, budget, risks, priorities: plan.map((p) => p.text) }), z.object({ note: z.string().max(600) }));
       const week = await ctx.tool("metrics.read", () => weekPlan(ctx, facts, budget));
       const content = { facts, priorities: plan, budget, risks, week, note: "data" in note ? note.data.note : null };
-      await ctx.tool("plan.save", async () => {
-        const { error } = await ctx.db.from("director_reports").upsert(
-          { workspace_id: ctx.workspaceId, kind: "daily", period_start: facts.day, content },
-          { onConflict: "workspace_id,kind,period_start" });
-        if (error) throw new Error(error.message);
-      });
       return { summary: plan.length ? `${plan.length} prioridade(s) para hoje.` : "Nada urgente para hoje.", output: content };
     },
   },

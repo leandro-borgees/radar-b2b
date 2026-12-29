@@ -52,7 +52,7 @@ export function buildQueue(rows: QueueRow[], f: Filter, userId: string, now = ne
 
 export const SECTIONS = {
   inbound: "Novos inbound", atrasos: "Atrasos", retornos: "Retornos", propostas: "Propostas",
-  reativacao: "Reativação", prospeccao: "Prospecção", sinais: "Sinais", parceiros: "Parceiros",
+  reativacao: "Reativação", prospeccao: "Prospecção", sinais: "Sinais",
 } as const;
 export type Section = keyof typeof SECTIONS;
 export const ALERTS = {
@@ -75,9 +75,9 @@ export type CentralOpp = {
   /** Tarefa aberta mais próxima. */
   taskDueAt: string | null; hasProposal: boolean;
 };
-/** Itens que ainda não são oportunidade (sinal, parceiro, ação de pós-venda). */
+/** Itens que ainda não são oportunidade (sinal, ação de pós-venda). */
 export type Loose = {
-  id: string; section: "sinais" | "parceiros" | "reativacao"; title: string; detail: string; href: string;
+  id: string; section: "sinais" | "reativacao"; title: string; detail: string; href: string;
   ownerId: string | null; dueAt: string | null;
 };
 export type Item = {
