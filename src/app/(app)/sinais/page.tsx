@@ -5,19 +5,21 @@ import { date, today } from "@/lib/format";
 import { COMMERCIAL } from "@/lib/roles";
 import { orIlike, PAGE_SIZE, pageNumber, searchTerm } from "@/modules/crm/util";
 import { deadlines, DISMISS_REASONS, FACT_LABEL, FACT_LEVELS, type FactLevel } from "@/modules/intel/rules";
-import { KIND_LABEL, KINDS, STATUS_LABEL, STATUSES, type Kind, type Status } from "@/modules/signals/signal";
+import { EVENT_KINDS, KIND_LABEL, KINDS, STATUS_LABEL, STATUSES, type Kind, type Status } from "@/modules/signals/signal";
+import { suggestContactMessage, type EventContext } from "@/modules/signals/contact";
 import { accept, acceptByCriteria, acceptSelected, dismiss, importSignals, review } from "./actions";
 import { NewSignal, SmartSearch } from "./ai-panels";
+import { SignalContact } from "./signal-contact";
 
 // Vale para as server actions desta tela; a busca na web pode levar minutos.
 export const maxDuration = 300;
 
 type Row = {
-  id: string; kind: Kind; status: Status; company_name: string; company_document: string | null; company_domain: string | null;
+  id: string; kind: Kind; status: Status; company_id: string | null; company_name: string; company_document: string | null; company_domain: string | null;
   description: string; occurs_on: string | null; city: string | null; region: string | null; zone: string | null;
   source_name: string; source_url: string | null; evidence: string | null; score: number | null; confidence: number | null;
   priority: number | null; fact_level: FactLevel; published_on: string | null; collected_at: string; validated_at: string | null;
-  expires_on: string | null; dismiss_reason: string | null; opportunity_id: string | null;
+  expires_on: string | null; dismiss_reason: string | null; opportunity_id: string | null; phone: string | null;
   history: { at: string; action: string; note?: string }[];
 };
 type Params = { status?: string; tipo?: string; fato?: string; regiao?: string; q?: string; p?: string; revisar?: string; empresa?: string; ok?: string; erro?: string };
@@ -37,7 +39,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<Par
   const tz = workspace.timezone, day = today(tz);
 
   let query = supabase.from("signals")
-    .select("id,kind,status,company_name,company_document,company_domain,description,occurs_on,city,region,zone,source_name,source_url,evidence,score,confidence,priority,fact_level,published_on,collected_at,validated_at,expires_on,dismiss_reason,opportunity_id,history")
+    .select("id,kind,status,company_id,company_name,company_document,company_domain,description,occurs_on,city,region,zone,source_name,source_url,evidence,score,confidence,priority,fact_level,published_on,collected_at,validated_at,expires_on,dismiss_reason,opportunity_id,phone,history")
     .eq("workspace_id", workspace.id).eq("status", status);
   if (kind) query = query.eq("kind", kind);
   if (fact) query = query.eq("fact_level", fact);
@@ -51,6 +53,24 @@ export default async function Page({ searchParams }: { searchParams: Promise<Par
     .range((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
   if (error) throw new Error(error.message);
   const rows = data as Row[];
+  const eventCompanyIds = [...new Set(rows.filter((s) => s.company_id && EVENT_KINDS.includes(s.kind)).map((s) => s.company_id!))];
+  const participations = eventCompanyIds.length
+    ? (await supabase.from("participations").select("company_id,event_id,observed_at")
+        .eq("workspace_id", workspace.id).in("company_id", eventCompanyIds).order("observed_at", { ascending: false })).data as
+        { company_id: string; event_id: string; observed_at: string }[] ?? []
+    : [];
+  const eventIds = [...new Set(participations.map((p) => p.event_id))];
+  const events = eventIds.length
+    ? (await supabase.from("events").select("id,name,city,starts_on").eq("workspace_id", workspace.id).in("id", eventIds)).data as
+        { id: string; name: string; city: string | null; starts_on: string | null }[] ?? []
+    : [];
+  const eventById = new Map(events.map((e) => [e.id, e]));
+  const eventByCompanyId = new Map<string, EventContext>();
+  for (const p of participations) {
+    if (eventByCompanyId.has(p.company_id)) continue;
+    const e = eventById.get(p.event_id);
+    if (e) eventByCompanyId.set(p.company_id, { name: e.name, occursOn: e.starts_on, city: e.city });
+  }
   const similar = params.revisar && params.empresa
     ? (await supabase.from("companies").select("id,name").eq("workspace_id", workspace.id).eq("id", params.empresa).maybeSingle()).data
     : null;
@@ -186,6 +206,11 @@ export default async function Page({ searchParams }: { searchParams: Promise<Par
                   )}
                   {s.opportunity_id && <Link className="text-sm underline" href={`/funil/${s.opportunity_id}`}>Ver oportunidade</Link>}
                 </div>
+                {open && (
+                  <SignalContact signalId={s.id} phone={s.phone}
+                    suggested={suggestContactMessage({ companyName: s.company_name, description: s.description,
+                      event: (s.company_id && eventByCompanyId.get(s.company_id)) || null })} />
+                )}
                 {s.history.length > 0 && (
                   <details className="mt-2 text-xs text-stone-600">
                     <summary className="cursor-pointer">Histórico</summary>
