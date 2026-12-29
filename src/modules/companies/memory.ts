@@ -228,7 +228,7 @@ export async function loadMemory(db: SupabaseClient, ws: string, companyId: stri
     ...attachments.map((a) => ({ at: day(a.created_at), label: `Documento anexado: ${a.file_name}`, href: `/funil/${a.opportunity_id}` })),
     ...documents.map((d) => ({ at: day(d.occurred_at ?? d.synced_at), label: `Documento conectado: ${d.title}`, href: null })),
     ...authorized.map((c) => ({ at: day(c.created_at), label: `Contato: ${c.name}${c.job_title ? ` (${c.job_title})` : ""}`, href: null })),
-    ...conversations.map((c) => ({ at: day(c.created_at), label: "Conversa no atendimento", href: "/atendimento" })),
+    ...conversations.map((c) => ({ at: day(c.created_at), label: "Conversa no atendimento", href: `/whatsapp/${c.id}` })),
   ].sort((a, b) => b.at.localeCompare(a.at)).slice(0, 80);
 
   // Realizado: vendas válidas (regra dos relatórios) mais compras importadas que não sejam a mesma venda.

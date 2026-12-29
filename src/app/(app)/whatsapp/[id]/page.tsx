@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import Link from "next/link";
-import { notFound, redirect } from "next/navigation";
+import { notFound } from "next/navigation";
 import { Badge, Card, Empty, Field, Flash, PageHeader, buttonCls, ghostCls, inputCls } from "@/components/ui";
 import { Trail } from "@/components/trail";
 import { requireContext } from "@/lib/auth";
@@ -36,8 +36,6 @@ export default async function Page({ params, searchParams }: { params: Promise<{
     .select("id, phone, status, assignee_id, contact_id, opportunity_id, last_inbound_at, referral")
     .eq("workspace_id", ws).eq("id", id).maybeSingle());
   if (!conv) notFound();
-  if (String(conv.phone).startsWith("web:")) redirect(`/atendimento/webchat?id=${conv.id}`);
-  if (String(conv.phone).startsWith("mail:")) redirect(conv.opportunity_id ? `/atendimento/${conv.opportunity_id}` : "/atendimento");
 
   const page = Math.max(1, Number(sp.p) || 1);
   const rows = must(await supabase.from("messages").select("id, direction, body, media, status, status_detail, created_at")

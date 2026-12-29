@@ -34,7 +34,6 @@ export async function planFacts(ctx: AgentContext): Promise<PlanFacts> {
     connectionErrors: await count(ctx, "connections", (q) => q.eq("status", "error")),
     expiringAuthorizations: await count(ctx, "ad_authorizations", (q) => q.is("revoked_at", null)
       .gt("expires_at", now).lte("expires_at", new Date(Date.now() + 3 * 86_400_000).toISOString())),
-    pendingApprovals: await count(ctx, "approvals", (q) => q.eq("status", "pending").gt("expires_at", now)),
     failedTasks: await count(ctx, "agent_tasks", (q) => q.eq("status", "failed")),
     waitingHuman: await count(ctx, "agent_tasks", (q) => q.eq("status", "waiting_human")),
     failedSources: await count(ctx, "signal_sources", (q) => q.eq("health", "error")),

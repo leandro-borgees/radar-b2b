@@ -81,8 +81,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ o
               <p className="text-stone-600">Briefing: {[briefings.get(m.id)!.segment, briefings.get(m.id)!.objective].filter(Boolean).join(" · ")}</p>
             )}
             <p>{manager && m.status !== "revoked" && <><Link className="underline" href={`/marketing/materiais/${m.id}/editar`}>Editar (nova versão)</Link> · </>}
-              <a className="underline" href={`/marketing/materiais/${m.id}`} target="_blank">Ver PDF</a>
-              {m.status === "published" && <> · <a className="underline" href={`/s/${workspace.slug}/material/${m.slug}`} target="_blank">Página de captura</a></>}</p>
+              <a className="underline" href={`/marketing/materiais/${m.id}`} target="_blank">Ver PDF</a></p>
             {manager && m.status === "draft" && (
               <form action={approve} className="mt-2 flex flex-wrap items-center gap-3">
                 <input type="hidden" name="id" value={m.id} />

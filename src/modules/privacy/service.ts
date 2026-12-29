@@ -259,7 +259,7 @@ export async function previewAnonymization(db: SupabaseClient, ws: string, conta
     ["company_memory", d.companyMemory], ["kit_recommendations", d.kitRecommendations], ["feedback_items", d.feedback],
     ["contact_evidence", d.evidence],
     ["reactivation_drafts", c.company_id
-      ? ok(await db.from("reactivation_drafts").select("id").eq("workspace_id", ws).eq("company_id", c.company_id)) : []],
+      ? ok(await db.from("reactivation_drafts").select("id:company_id").eq("workspace_id", ws).eq("company_id", c.company_id)) : []],
   ];
   for (const [table, list] of rows) add(table, list.map((r) => r.id));
   await scrubMentions(db, ws, c, d.sharedPhone, add);

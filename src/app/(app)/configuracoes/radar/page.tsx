@@ -1,4 +1,3 @@
-import Link from "next/link";
 import { Badge, buttonCls, Card, Field, Flash, ghostCls, inputCls, PageHeader } from "@/components/ui";
 import { requireContext } from "@/lib/auth";
 import { date } from "@/lib/format";
@@ -24,9 +23,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ o
 
   return (
     <>
-      <PageHeader title="Configurações do Radar" hint="Objetivos, perfil ideal, limites e pontuação usados pelos agentes">
-        <Link className={ghostCls} href="/comando">Central de comando</Link>
-      </PageHeader>
+      <PageHeader title="Configurações do Radar" hint="Objetivos, perfil ideal, limites e pontuação usados pelos agentes" />
       <Flash params={params} />
       <form action={saveRadar} className="space-y-4">
         <Card title="Objetivos e perfil ideal">

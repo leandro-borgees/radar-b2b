@@ -80,7 +80,6 @@ export default async function Page({ params, searchParams }: {
             {is("waiting_human") && button("resolve", "Marcar como revisada", buttonCls)}
             {is("queued", "running", "waiting_approval", "waiting_human") && button("cancel", "Cancelar")}
             {is("failed", "cancelled", "rejected", "waiting_human") && button("retry", "Reprocessar")}
-            {is("waiting_approval") && role !== "sales" && <Link className={ghostCls} href="/comando/aprovacoes">Ver aprovações</Link>}
           </div>
           {is("done", "waiting_human", "waiting_approval") && (
             <form action={changeTask} className="mt-3 flex flex-wrap items-end gap-2">

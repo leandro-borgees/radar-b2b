@@ -18,7 +18,7 @@ const APP = "http://localhost:3000";
 const CHROME = [process.env.CHROME_PATH, "C:/Program Files/Google/Chrome/Application/chrome.exe",
   "C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe", "/usr/bin/google-chrome"].find((p) => p && existsSync(p));
 const SHOTS = process.argv[2];
-const SHOOT = new Set(["/inicio", "/hoje", "/funil", "/funil/{opp}", "/empresas", "/cotacoes/{quote}", "/whatsapp/{conv}", "/comando", "/p/{token}", "/s/ficticia-cheia"]);
+const SHOOT = new Set(["/inicio", "/hoje", "/funil", "/funil/{opp}", "/empresas", "/cotacoes/{quote}", "/whatsapp/{conv}"]);
 /** O que aparece e não é regressão: cada exceção diz em que fase vale e por quê. */
 const EXCEPTIONS: { phase: RegExp; problem: RegExp; why: string }[] = [
   { phase: /^inexistente$/, problem: /^(status 404|página não encontrada|HTTP 404 )/,
@@ -122,8 +122,8 @@ async function main() {
     // UI_ONLY=/rota,/rota abre só essas telas, sem as variações nem as rotas de arquivo.
     const only = process.env.UI_ONLY?.split(",");
     const listed: [string, string][] = [
-      "/", "/operacoes", "/inicio", "/hoje", "/agentes", `/agentes/{task}`, "/anuncios", "/anuncios/autorizacoes", "/anuncios/conexoes", "/anuncios/metricas",
-      "/anuncios/{campaign}", "/artes", "/artes/{quote}", "/assistente",
+      "/", "/operacoes", "/inicio", "/hoje", "/agentes", `/agentes/{task}`, "/anuncios", "/anuncios/conexoes", "/anuncios/metricas",
+      "/artes", "/artes/{quote}", "/assistente",
       "/cadencias", "/carteira", "/catalogo", "/catalogo/pendencias", "/catalogo/{product}",
       "/configuracoes", "/configuracoes/auditoria", "/configuracoes/carteira", "/configuracoes/conexoes", "/configuracoes/provedores", "/configuracoes/equipe", "/configuracoes/etapas",
       "/configuracoes/operacao", "/configuracoes/radar", "/configuracoes/tarefas", "/cotacoes", "/cotacoes/financeiro", "/cotacoes/gerar", "/cotacoes/pedido/{request}",
@@ -133,13 +133,12 @@ async function main() {
       "/radar/fontes", "/radar/fontes/{source}", "/radar/importar", "/radar/pesquisa", "/radar/revisoes",
       "/relatorios", "/sinais", "/sinais/fontes", "/vendas", "/whatsapp",
       "/whatsapp/automacoes", "/whatsapp/conexao", "/whatsapp/modelos", "/whatsapp/{conv}",
-      "/s/ficticia-cheia", "/s/ficticia-cheia/cotar", "/s/ficticia-cheia/produto/caneca", "/s/ficticia-cheia/categoria/canecas", "/s/ficticia-cheia/campanha/feira",
-      "/anuncios/funil", `/empresas/{company}/memoria`, "/kits/configurar", "/marketing/materiais", "/s/ficticia-cheia/material/checklist",
+      "/anuncios/funil", `/empresas/{company}/memoria`, "/kits/configurar", "/marketing/materiais",
       "/marketing/contato",
       "/sinais/pesquisas", "/configuracoes/email", "/configuracoes/saude", "/configuracoes/privacidade", "/configuracoes/privacidade/{contact}",
-      "/p/{token}", "/arte/{arttoken}", "/convite/{invite}", "/sem-acesso", "/login", "/senha", "/senha/nova",
+      "/convite/{invite}", "/sem-acesso", "/login", "/senha", "/senha/nova",
     ].map((p) => [p, p] as [string, string]).filter(([p]) => !only || only.includes(p));
-    const values: Record<string, string> = { ...i, token: TOKENS.proposal, arttoken: TOKENS.art, invite: TOKENS.invite,
+    const values: Record<string, string> = { ...i, invite: TOKENS.invite,
       request: (await fake.pg.query<{ id: string }>("select id from quote_requests")).rows[0].id };
     const real = (p: string) => p.replace(/\{(\w+)\}/g, (_, k) => values[k]);
 
@@ -193,7 +192,7 @@ async function main() {
       found.clear();
       const routes = phase === "cheia" ? listed
         // Vazia: listas e telas sem id; ids da outra operação não valem aqui.
-        : listed.filter(([p]) => !p.includes("{") && !p.startsWith("/s/")).concat(only ? [] : [["/s/ficticia-vazia", "/s/ficticia-vazia"], ["/s/ficticia-vazia/cotar", "/s/ficticia-vazia/cotar"]]);
+        : listed.filter(([p]) => !p.includes("{"));
       for (const [label] of routes) {
         for (const mobile of [false, true]) await visit(label, real(label), phase, mobile);
         seen.add(phase + real(label));
@@ -228,7 +227,7 @@ async function main() {
       `/funil/${i.opp}/anexos/${i.anexo}`, "/relatorios/export", "/whatsapp/media/00000000-0000-4000-8000-000000000000",
       "/senha/confirmar", `/marketing/materiais/${i.material}`, `/empresas/${i.company}/memoria/exportar`,
       `/configuracoes/privacidade/${i.contact}/exportar`, `/convite/${TOKENS.invite}/confirmar`, "/api/cron", "/api/oauth/google", "/api/oauth/google/callback", "/api/oauth/meta",
-      "/api/oauth/meta/callback", "/api/webhooks/whatsapp", "/api/webhooks/meta-leads"]) {
+      "/api/oauth/meta/callback", "/api/webhooks/whatsapp"]) {
       const logFrom = serverLog.length, errFrom = fake.errors.length;
       const res = await fetch(APP + path, { headers: { cookie }, redirect: "manual" });
       await res.arrayBuffer();

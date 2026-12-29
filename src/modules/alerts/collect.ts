@@ -55,7 +55,7 @@ export async function collect(db: SupabaseClient, ws: string, timeZone: string, 
   add("overdue_receivable", overdue.map((o) => o.quoteId), `${overdue.length} orçamento(s) com recebimento atrasado`);
 
   const approvals = await rows("approvals", "id", (q) => q.eq("status", "pending"));
-  add("pending_quote", ids(approvals), `${approvals.length} aprovação(ões) aguardando você`, "/comando/aprovacoes");
+  add("pending_quote", ids(approvals), `${approvals.length} aprovação(ões) aguardando você`);
   const versions = await rows<{ quote_id: string; status: string }>("quote_versions", "quote_id,status", (q) => q.gte("created_at", new Date(now.getTime() - 30 * 86_400_000).toISOString()));
   const published = new Set(versions.filter((v) => v.status !== "draft").map((v) => v.quote_id));
   const drafts = [...new Set(versions.filter((v) => !published.has(v.quote_id)).map((v) => v.quote_id))];
@@ -71,7 +71,7 @@ export async function collect(db: SupabaseClient, ws: string, timeZone: string, 
   const other = system.filter((t) => !stopped.includes(t));
   add("persistent_error", ids(other), other.map((t) => t.title).join("; "), "/configuracoes/saude");
   const failed = await rows("agent_tasks", "id", (q) => q.eq("status", "failed").gte("finished_at", dayAgo));
-  add("persistent_error", ids(failed), `${failed.length} tarefa(s) de agente falharam nas últimas 24 h`, "/comando");
+  add("persistent_error", ids(failed), `${failed.length} tarefa(s) de agente falharam nas últimas 24 h`, "/agentes?status=failed");
 
   const reached: string[] = [];
   const count = async (scope: string, o: { like?: string; since?: string }) => {

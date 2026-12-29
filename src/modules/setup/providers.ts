@@ -54,7 +54,7 @@ export function providerViews(env: Env, connections: SavedConnection[], failed?:
   const openai = [...absent("OPENAI_API_KEY"), ...(model ? [] : ["OPENAI_MODEL", "OPENAI_IMAGE_MODEL"])];
   add("openai", "OpenAI (texto e imagem, opcional)", openai.length ? "nao_conectado" : "configurado", openai,
     [...(env.OPENAI_IMAGE_MODEL && !on("ALLOW_LIVE_MEDIA") ? ["ALLOW_LIVE_MEDIA desligada: nenhuma imagem é gerada"] : [])],
-    "/estudio", "Estúdio");
+    "/agentes", "Agentes de IA");
 
   const resend = absent("RESEND_API_KEY");
   const mailLive = on("ALLOW_LIVE_SEND") && https && !!env.APP_ENCRYPTION_KEY;
@@ -84,7 +84,7 @@ export function providerViews(env: Env, connections: SavedConnection[], failed?:
   add("runway", "Vídeo (Runway, opcional)", runway.length ? "nao_conectado" : "configurado", runway, [
     ...(on("ALLOW_LIVE_MEDIA") ? [] : ["ALLOW_LIVE_MEDIA desligada: nenhum vídeo é gerado"]),
     "O armazenamento precisa aceitar video/mp4 (migração 0025)",
-  ], "/estudio", "Estúdio");
+  ], "/agentes", "Agentes de IA");
 
   return list.map((p) => ({ ...p, testable: p.key in PROBES && !p.missing.includes(PROBES[p.key]!.key) }));
 }

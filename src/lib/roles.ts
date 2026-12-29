@@ -27,7 +27,6 @@ export const NAV_GROUPS: { label: string; items: { href: string; label: string; 
     { href: "/funil", label: "Funil", roles: COMMERCIAL },
     { href: "/empresas", label: "Empresas e contatos", roles: COMMERCIAL },
     { href: "/cadencias", label: "Cadências", roles: COMMERCIAL },
-    { href: "/atendimento", label: "Atendimento", roles: COMMERCIAL },
     { href: "/whatsapp", label: "WhatsApp", roles: COMMERCIAL },
     { href: "/cotacoes", label: "Cotações e propostas", roles: [...COMMERCIAL, "finance"] },
   ] },

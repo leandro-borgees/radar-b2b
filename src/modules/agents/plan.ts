@@ -1,7 +1,7 @@
 /** Regras puras do diretor e da qualidade. */
 export type PlanFacts = {
   day: string; newSignals: number; overdueFollowups: number; openTasksDue: number; classA: number;
-  unanswered: number; pendingApprovals: number; failedTasks: number; waitingHuman: number; failedSources: number;
+  unanswered: number; failedTasks: number; waitingHuman: number; failedSources: number;
   slaOverdue?: number; connectionErrors?: number; expiringAuthorizations?: number;
 };
 
@@ -31,11 +31,8 @@ export type Priority = { text: string; href: string; you: boolean };
 /** Ordem por impacto comercial: quem já procurou, depois compromissos, depois oportunidades e manutenção. */
 export function buildPlan(f: PlanFacts): Priority[] {
   const items: [number, string, string, boolean][] = [
-    [f.slaOverdue ?? 0, "lead(s) fora do prazo de atendimento", "/atendimento", true],
     [f.unanswered, "contato(s) recebido(s) sem resposta", "/hoje", true],
     [f.overdueFollowups, "retorno(s) atrasado(s)", "/hoje", true],
-    [f.openTasksDue, "tarefa(s) vencida(s)", "/comando#tarefas", true],
-    [f.pendingApprovals, "aprovação(ões) aguardando decisão", "/comando", true],
     [f.classA, "oportunidade(s) classe A em aberto", "/hoje?classe=A", true],
     [f.newSignals, "sinal(is) novo(s) para triar", "/sinais", true],
     [f.connectionErrors ?? 0, "conta(s) de anúncio ou canal com erro", "/anuncios/conexoes", true],

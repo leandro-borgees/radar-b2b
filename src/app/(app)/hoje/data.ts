@@ -35,15 +35,13 @@ export async function loadCentral(db: SupabaseClient, workspace: Workspace, now 
     "stage_id", open.map((s) => s.id));
   const ids = rows.map((r) => r.id);
   const since = new Date(now.getTime() - 90 * 86_400_000).toISOString();
-  const [companies, contacts, tasks, activities, quotes, signals, partners, retention] = await Promise.all([
+  const [companies, contacts, tasks, activities, quotes, signals, retention] = await Promise.all([
     inIds<{ id: string; name: string }>("companies", "id,name", "id", rows.flatMap((r) => r.company_id ?? [])),
     inIds<{ id: string; name: string }>("contacts", "id,name", "id", rows.flatMap((r) => r.contact_id ?? [])),
     inIds<{ opportunity_id: string; due_at: string | null }>("tasks", "opportunity_id,due_at", "opportunity_id", ids, (q) => q.is("done_at", null)),
     inIds<{ opportunity_id: string; occurred_at: string }>("activities", "opportunity_id,occurred_at", "opportunity_id", ids, (q) => q.gte("occurred_at", since)),
     inIds<{ id: string; opportunity_id: string }>("quotes", "id,opportunity_id", "opportunity_id", ids),
     all<{ id: string; company_name: string; description: string }>("signals", "id,company_name,description", (q) => q.eq("status", "new")),
-    all<{ id: string; name: string; status: string; owner_id: string | null; next_action: string | null; next_action_at: string | null }>(
-      "partnerships", "id,name,status,owner_id,next_action,next_action_at", (q) => q.in("status", ["prospect", "contacted", "negotiating", "active"])),
     all<{ id: string; title: string; basis: string; due_on: string }>("retention_actions", "id,title,basis,due_on", (q) => q.eq("status", "open")),
   ]);
   const published = new Set((await inIds<{ quote_id: string }>("quote_versions", "quote_id", "quote_id",
@@ -76,8 +74,6 @@ export async function loadCentral(db: SupabaseClient, workspace: Workspace, now 
   });
   const loose: Loose[] = [
     ...signals.map((s) => ({ id: s.id, section: "sinais" as const, title: s.company_name, detail: s.description, href: "/sinais", ownerId: null, dueAt: null })),
-    ...partners.filter((p) => p.next_action_at || p.status === "prospect").map((p) => ({ id: p.id, section: "parceiros" as const, title: p.name,
-      detail: p.next_action ?? "definir próximo passo", href: "/parceiros", ownerId: p.owner_id, dueAt: p.next_action_at })),
     ...retention.map((a) => ({ id: a.id, section: "reativacao" as const, title: a.title, detail: a.basis, href: "/carteira",
       ownerId: null, dueAt: `${a.due_on.slice(0, 10)}T23:59:00Z` })),
   ];

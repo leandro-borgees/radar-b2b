@@ -8,32 +8,31 @@ import { readFileSync } from "node:fs";
 import { TOKENS } from "./seed";
 
 const ROUTES = [
-  "/operacoes", "/inicio", "/hoje", "/agentes", "/agentes/{task}", "/anuncios", "/anuncios/autorizacoes", "/anuncios/conexoes", "/anuncios/metricas",
-  "/anuncios/{campaign}", "/artes", "/artes/{quote}", "/assistente", "/atendimento", "/atendimento/conhecimento",
-  "/atendimento/webchat", "/atendimento/{opp}", "/cadencias", "/calendario", "/carteira", "/catalogo", "/catalogo/pendencias", "/catalogo/{product}",
-  "/comando", "/comando/aprovacoes", "/concorrencia", "/concorrencia/coleta", "/configuracoes", "/configuracoes/auditoria", "/configuracoes/carteira",
+  "/operacoes", "/inicio", "/hoje", "/agentes", "/agentes/{task}", "/anuncios", "/anuncios/conexoes", "/anuncios/metricas",
+  "/artes", "/artes/{quote}", "/assistente",
+  "/cadencias", "/carteira", "/catalogo", "/catalogo/pendencias", "/catalogo/{product}",
+  "/configuracoes", "/configuracoes/auditoria", "/configuracoes/carteira",
   "/configuracoes/conexoes", "/configuracoes/provedores", "/configuracoes/equipe", "/configuracoes/etapas", "/configuracoes/operacao", "/configuracoes/radar", "/configuracoes/tarefas",
   "/configuracoes/email", "/configuracoes/saude", "/configuracoes/privacidade", "/configuracoes/privacidade/{contact}", "/cotacoes",
   "/cotacoes/financeiro", "/cotacoes/gerar", "/cotacoes/pedido/{request}", "/cotacoes/{quote}", "/empresas", "/empresas/contatos",
-  "/empresas/contatos/{contact}", "/empresas/localizar", "/empresas/qualidade", "/empresas/{company}", "/estudio", "/estudio/briefing/{brief}",
-  "/estudio/{asset}", "/funil", "/funil/triagem", "/funil/{opp}", "/kits", "/licitacoes", "/licitacoes/{tender}", "/marketing", "/marketing/canais",
-  "/marketing/contato", "/parceiros", "/parceiros/{partnership}", "/producao", "/producao/{order}", "/radar", "/radar/eventos/{event}", "/radar/fontes",
-  "/radar/fontes/{source}", "/radar/importar", "/radar/pesquisa", "/radar/revisoes", "/reativacao", "/reativacao/assistente", "/reativacao/importar",
-  "/reativacao/importar/{batch}", "/reativacao/{company}", "/relatorios", "/resultados", "/resultados/estrategia", "/resultados/estrategia/textos",
-  "/resultados/experimentos", "/resultados/simulador", "/resultados/tempo", "/sinais", "/sinais/fontes", "/sinais/pesquisas", "/site",
-  "/site/paginas/{page}", "/vendas", "/whatsapp", "/whatsapp/automacoes", "/whatsapp/conexao", "/whatsapp/modelos", "/whatsapp/{conv}",
-  "/s/ficticia-cheia", "/s/ficticia-cheia/cotar", "/s/ficticia-cheia/produto/caneca", "/p/{token}", "/arte/{arttoken}", "/convite/{invite}",
+  "/empresas/contatos/{contact}", "/empresas/localizar", "/empresas/qualidade", "/empresas/{company}",
+  "/funil", "/funil/triagem", "/funil/{opp}", "/kits", "/marketing", "/marketing/canais",
+  "/marketing/contato", "/producao", "/producao/{order}", "/radar", "/radar/eventos/{event}", "/radar/fontes",
+  "/radar/fontes/{source}", "/radar/importar", "/radar/pesquisa", "/radar/revisoes", "/relatorios",
+  "/sinais", "/sinais/fontes", "/sinais/pesquisas",
+  "/vendas", "/whatsapp", "/whatsapp/automacoes", "/whatsapp/conexao", "/whatsapp/modelos", "/whatsapp/{conv}",
+  "/convite/{invite}",
   "/sem-acesso", "/login", "/senha", "/senha/nova",
-  "/anuncios/funil", "/calendario/campanhas", "/carteira/feedback", "/carteira/feedback/{feedback}", "/configuracoes/conexoes/google", "/configuracoes/qualidade", "/empresas/{company}/memoria", "/estudio/calendario", "/estudio/marca", "/kits/configurar", "/marketing/materiais", "/processos", "/processos/{process}", "/reunioes", "/reunioes/{meeting}", "/skills", "/skills/{skill}", "/site/paginas/{page}/previa?versao={version}", "/s/ficticia-cheia/material/checklist", "/s/ficticia-cheia/campanha/feira",
+  "/anuncios/funil", "/empresas/{company}/memoria", "/kits/configurar", "/marketing/materiais",
 ];
 /** Telas de detalhe cujos links mostram o caminho origem → venda. */
-const CHAIN = new Set(["/sinais", "/radar/eventos/{event}", "/empresas/{company}", "/empresas/contatos/{contact}", "/funil/{opp}", "/atendimento/{opp}",
+const CHAIN = new Set(["/sinais", "/radar/eventos/{event}", "/empresas/{company}", "/empresas/contatos/{contact}", "/funil/{opp}",
   "/cotacoes/{quote}", "/producao/{order}", "/whatsapp/{conv}", "/artes/{quote}"]);
 
 /* eslint-disable @typescript-eslint/no-explicit-any -- contexto do crawl */
 export default async function audit({ fake, go, js, size, cdp, report, fail, APP }: any) {
   const axe = readFileSync("node_modules/axe-core/axe.min.js", "utf8");
-  const ids: Record<string, string> = { ...fake.ids, token: TOKENS.proposal, arttoken: TOKENS.art, invite: TOKENS.invite,
+  const ids: Record<string, string> = { ...fake.ids, invite: TOKENS.invite,
     request: (await fake.pg.query("select id from quote_requests")).rows[0].id };
   await cdp("Network.setCookie", { name: "ws", value: fake.full, url: APP });
   const only = process.env.A11Y_ONLY?.split(",");

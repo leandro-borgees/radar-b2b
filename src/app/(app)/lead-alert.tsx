@@ -1,5 +1,4 @@
 "use client";
-import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
 import { leadAlert } from "./lead-alert-actions";
@@ -21,8 +20,7 @@ export function LeadAlert() {
   if (!data?.waiting) return null;
   return (
     <p role="status" className={"mb-4 rounded-md p-3 text-sm " + (data.overdue ? "bg-red-50 text-red-900" : "bg-amber-50 text-amber-900")}>
-      {data.waiting} lead(s) novo(s) sem resposta{data.overdue ? `, ${data.overdue} fora do prazo de atendimento` : ""}.{" "}
-      <Link className="font-medium underline" href="/atendimento">Atender</Link>
+      {data.waiting} lead(s) novo(s) sem resposta{data.overdue ? `, ${data.overdue} fora do prazo de atendimento` : ""}.
     </p>
   );
 }

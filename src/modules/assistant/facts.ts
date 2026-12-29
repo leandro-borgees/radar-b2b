@@ -29,7 +29,7 @@ export async function collectFacts(db: SupabaseClient, ws: Ws, question: string,
   ]);
   const labels: [string, string][] = [
     ["Empresas cadastradas", "/empresas"], ["Sinais novos para triar", "/sinais"], ["Oportunidades em aberto", "/funil"],
-    ["Retornos atrasados", "/hoje"], ["Tarefas em aberto", "/comando#tarefas"], ["Tarefas vencidas", "/comando#tarefas"],
+    ["Retornos atrasados", "/hoje"], ["Tarefas em aberto", "/funil"], ["Tarefas vencidas", "/funil"],
     ["Tarefas de agente pedindo revisão", "/agentes?status=waiting_human"], ["Tarefas de agente com falha", "/agentes?status=failed"],
   ];
   const facts: Omit<Fact, "ref">[] = counts.map((c, i) => ({ text: `${labels[i][0]}: ${must(c).count ?? 0}`, href: labels[i][1] }));
@@ -78,7 +78,7 @@ export async function collectFacts(db: SupabaseClient, ws: Ws, question: string,
   facts.push(...must<Signal[]>(signals).data.map(signalFact), ...must<Opp[]>(opps).data.map(oppFact),
     ...must<Task[]>(tasks).data.map((t) => ({
       text: `Tarefa "${t.title.slice(0, 100)}": ${t.due_at ? `vence ${date(t.due_at, ws.timezone)}` : "sem prazo"}`,
-      href: t.opportunity_id ? `/funil/${t.opportunity_id}` : "/comando#tarefas",
+      href: t.opportunity_id ? `/funil/${t.opportunity_id}` : "/funil",
     })));
   return facts.map((f, i) => ({ ref: `F${i + 1}`, ...f }));
 }

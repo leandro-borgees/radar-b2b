@@ -2,18 +2,18 @@
 import { z } from "zod";
 
 export const CATEGORIES = {
-  priority_lead: { label: "Lead prioritário sem resposta", path: "/atendimento" },
+  priority_lead: { label: "Lead prioritário sem resposta", path: "/funil" },
   sla_overdue: { label: "Prazo vencido", path: "/hoje" },
   pending_quote: { label: "Cotação ou aprovação pendente", path: "/cotacoes" },
   overdue_receivable: { label: "Recebimento atrasado", path: "/cotacoes/financeiro" },
   integration_off: { label: "Integração com erro", path: "/configuracoes/conexoes" },
   worker_heartbeat: { label: "Processamento ficou parado", path: "/configuracoes/saude" },
-  limit_reached: { label: "Limite atingido", path: "/comando" },
+  limit_reached: { label: "Limite atingido", path: "/configuracoes" },
   persistent_error: { label: "Erro persistente", path: "/configuracoes/tarefas" },
-  briefing_ready: { label: "Briefing do diretor", path: "/comando#briefing" },
-  goal_risk: { label: "Meta do mês em risco", path: "/comando#briefing" },
-  revenue_risk: { label: "Possível perda de receita", path: "/comando#briefing" },
-  abnormal_cost: { label: "Consumo de IA fora do normal", path: "/comando" },
+  briefing_ready: { label: "Briefing do diretor", path: "/hoje" },
+  goal_risk: { label: "Meta do mês em risco", path: "/hoje" },
+  revenue_risk: { label: "Possível perda de receita", path: "/hoje" },
+  abnormal_cost: { label: "Consumo de IA fora do normal", path: "/configuracoes" },
 } as const;
 export type Category = keyof typeof CATEGORIES;
 export const CATEGORY_KEYS = Object.keys(CATEGORIES) as [Category, ...Category[]];

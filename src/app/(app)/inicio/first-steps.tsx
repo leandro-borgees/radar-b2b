@@ -28,7 +28,7 @@ export async function FirstSteps({ supabase, workspace }: Pick<Ctx, "supabase" |
   const steps: { title: string; state: State; detail: string; href: string }[] = [
     { title: "Dados da operação", state: brand.contact_email || brand.contact_phone ? "done" : "pending",
       detail: "Informe e-mail ou telefone de contato e revise as regras comerciais.", href: "/configuracoes/operacao" },
-    { title: "Seus clientes", state: has(companies), detail: `${companies.count ?? "?"} empresa(s). Importe por planilha.`, href: "/reativacao/importar" },
+    { title: "Seus clientes", state: has(companies), detail: `${companies.count ?? "?"} empresa(s) cadastrada(s).`, href: "/empresas" },
     { title: "Catálogo de brindes", state: has(products), detail: `${products.count ?? "?"} produto(s) publicado(s).`, href: "/catalogo" },
     { title: "Equipe", state: team, detail: `${members.count ?? "?"} pessoa(s) com acesso.`, href: "/configuracoes/equipe" },
     { title: "Primeira oportunidade", state: has(opportunities), detail: "Localize empresas, ou crie pela página de uma empresa ou pelo radar de eventos.", href: "/empresas/localizar" },
