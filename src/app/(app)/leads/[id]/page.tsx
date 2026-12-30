@@ -5,7 +5,9 @@ import { requireContext } from "@/lib/auth";
 import { date } from "@/lib/format";
 import { COMMERCIAL } from "@/lib/roles";
 import { contextualApproach } from "@/modules/crm/approach";
+import { SIGNAL_LABEL, type Signal } from "@/modules/crm/types";
 import { waLink } from "@/modules/crm/util";
+import { whatsappConfirmed } from "@/modules/contacts/classify";
 import { canApproach, hasContact, humanSegment, leadState, STATE_LABEL, STATE_TONE } from "@/modules/leads/lead";
 import { pitchFor } from "@/modules/prospecting/pitch";
 import { discardLead, markAnswered, markApproached } from "../actions";
@@ -31,10 +33,10 @@ export default async function Page({ params, searchParams }: { params: Promise<{
       .select("id,name,city,state,size_band,segment,prospect_segment,cnae,activity_description")
       .eq("workspace_id", ctx.workspace.id).eq("id", o.company_id).maybeSingle() : Promise.resolve({ data: null, error: null }),
     o.company_id ? ctx.supabase.from("contacts")
-      .select("id,name,email,phone,status,whatsapp_permission,job_title")
+      .select("id,name,email,phone,status,whatsapp_permission,permission_source,permission_at,job_title")
       .eq("workspace_id", ctx.workspace.id).eq("company_id", o.company_id) : Promise.resolve({ data: [], error: null }),
     o.contact_id ? ctx.supabase.from("contacts")
-      .select("id,name,email,phone,status,whatsapp_permission,job_title")
+      .select("id,name,email,phone,status,whatsapp_permission,permission_source,permission_at,job_title")
       .eq("workspace_id", ctx.workspace.id).eq("id", o.contact_id).maybeSingle() : Promise.resolve({ data: null, error: null }),
     o.event_id ? ctx.supabase.from("events").select("id,name,starts_on,approach_text")
       .eq("workspace_id", ctx.workspace.id).eq("id", o.event_id).maybeSingle() : Promise.resolve({ data: null, error: null }),
@@ -61,7 +63,9 @@ export default async function Page({ params, searchParams }: { params: Promise<{
   });
   const message = pitch ? pitch.message(company.data?.name ?? "") : approach.text;
   const argument = pitch?.argument ?? approach.label;
-  const bestContact = contacts.find((c) => c.phone) ?? contacts[0];
+  const waContact = contacts.find(whatsappConfirmed);
+  const emailContact = contacts.find((c) => c.email);
+  const signalLabel = SIGNAL_LABEL[o.signal as Signal] ?? o.signal;
 
   return (
     <>
@@ -85,7 +89,7 @@ export default async function Page({ params, searchParams }: { params: Promise<{
           </Card>
           <Card title="De onde veio">
             <p className="text-sm">{event.data ? `${event.data.name} · ${date(event.data.starts_on)}` : "Sem feira ligada a este lead."}</p>
-            <p className="mt-1 text-sm text-muted">Sinal: {o.signal}{o.signal_reason ? ` — ${o.signal_reason}` : ""}</p>
+            <p className="mt-1 text-sm text-muted">Sinal: {signalLabel}{o.signal_reason ? ` — ${o.signal_reason}` : ""}</p>
           </Card>
           <Card title="Por que agora">
             {!(o.score_detail?.lines?.length) ? <p className="text-sm text-muted">Sem motivos registrados — recalcule a chance.</p> : (
@@ -124,21 +128,30 @@ export default async function Page({ params, searchParams }: { params: Promise<{
               <textarea className={inputCls} rows={5} defaultValue={message} aria-label="Mensagem sugerida" />
             </Field>
             <p className="mt-1 text-xs text-muted">Preço, prazo e condições: nunca prometidos aqui — seguem por orçamento, a combinar.</p>
-            <div className="mt-2 flex flex-wrap gap-2">
-              {bestContact?.phone && <a className={ghostCls} href={waLink(bestContact.phone, message)} target="_blank" rel="noreferrer">Abrir no WhatsApp</a>}
+            <div className="mt-2 flex flex-wrap items-center gap-2">
+              {waContact?.phone ? (
+                <a className={ghostCls} href={waLink(waContact.phone, message)} target="_blank" rel="noreferrer">Abrir no WhatsApp</a>
+              ) : emailContact?.email ? (
+                <a className={ghostCls} href={`mailto:${emailContact.email}?subject=${encodeURIComponent("Vô Cosmo")}&body=${encodeURIComponent(message)}`}>Abrir e-mail para {emailContact.email}</a>
+              ) : (
+                <p className="text-xs text-muted">Sem canal com permissão confirmada — busque um contato antes de abordar.</p>
+              )}
               <Link className={ghostCls} href="/vendas">Abrir na Fila</Link>
             </div>
           </Card>
 
           <Card title="Ações">
-            <div className="flex flex-wrap gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <form action={markApproached}><input type="hidden" name="id" value={id} />
-                <button className={buttonCls}>Marcar abordado</button></form>
+                <button className={buttonCls} disabled={!hasContact(contacts)}>Marcar abordado</button></form>
               <form action={markAnswered}><input type="hidden" name="id" value={id} />
                 <button className={ghostCls} disabled={!!o.first_response_at}>Marcar respondeu</button></form>
               <form action={discardLead}><input type="hidden" name="id" value={id} />
                 <button className={dangerGhostCls}>Descartar</button></form>
             </div>
+            {!hasContact(contacts) && (
+              <p className="mt-2 text-xs text-muted">Só dá para marcar abordado com um contato registrado — busque o telefone ou e-mail primeiro.</p>
+            )}
           </Card>
         </div>
       </div>

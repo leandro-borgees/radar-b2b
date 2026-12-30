@@ -1,7 +1,7 @@
 /** Carrega os leads (oportunidades em etapas abertas ou perdidas) para a tela "Leads novos". Consultas separadas. */
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { chunks, fetchAll } from "@/modules/reports/fetch";
-import { canApproach, fairProximity, hasContact, humanSegment, leadState, type LeadState, type Proximity } from "@/modules/leads/lead";
+import { contactTier, fairProximity, humanSegment, leadState, type ContactTier, type LeadState, type Proximity } from "@/modules/leads/lead";
 
 type Workspace = { id: string; timezone: string };
 type Query = ReturnType<ReturnType<SupabaseClient["from"]>["select"]>;
@@ -9,7 +9,7 @@ type Query = ReturnType<ReturnType<SupabaseClient["from"]>["select"]>;
 export type LeadRow = {
   id: string; companyId: string | null; companyName: string; city: string | null; uf: string | null;
   sizeBand: string | null; segment: string; createdAt: string;
-  state: LeadState; hasContact: boolean; canApproach: boolean;
+  state: LeadState; tier: ContactTier;
   score: number | null; scoreClass: "A" | "B" | "C" | null; scoreCoverage: number | null;
   scoreLines: { label: string; points: number | null; reason: string }[];
   eventId: string | null; eventName: string | null; eventStartsOn: string | null; proximity: Proximity;
@@ -81,7 +81,7 @@ export async function loadLeads(db: SupabaseClient, workspace: Workspace, now = 
       id: r.id, companyId: r.company_id, companyName: company?.name ?? "Sem empresa vinculada",
       city: company?.city ?? null, uf: company?.state ?? null, sizeBand: company?.size_band ?? null,
       segment: company ? humanSegment(company) : "Ramo não informado", createdAt: r.created_at,
-      state, hasContact: hasContact(contacts), canApproach: canApproach(contacts),
+      state, tier: contactTier(contacts),
       score: r.score, scoreClass: r.score_class, scoreCoverage: r.score_coverage,
       scoreLines: (r.score_detail?.lines ?? []).filter((l) => l.points !== null).sort((a, b) => (b.points ?? 0) - (a.points ?? 0)),
       eventId: r.event_id, eventName: event?.name ?? null, eventStartsOn: event?.starts_on ?? null,

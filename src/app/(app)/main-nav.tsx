@@ -3,18 +3,18 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useRef, useState } from "react";
-import { IconFunnel, IconMore, IconPhone, IconToday, NAV_ICON } from "@/components/icons";
+import { IconFunnel, IconHome, IconMore, IconPhone, NAV_ICON } from "@/components/icons";
 
 type Item = { href: string; label: string };
 type Group = { label: string; items: Item[] };
 
 const MOBILE_SHORTCUTS: Item[] = [
-  { href: "/hoje", label: "Hoje" },
+  { href: "/leads", label: "Leads" },
   { href: "/vendas", label: "Fila" },
   { href: "/funil", label: "Funil" },
   { href: "/whatsapp", label: "WhatsApp" },
 ];
-const MOBILE_ICON = { "/hoje": IconToday, "/vendas": IconPhone, "/funil": IconFunnel, "/whatsapp": NAV_ICON["/whatsapp"] };
+const MOBILE_ICON = { "/leads": IconHome, "/vendas": IconPhone, "/funil": IconFunnel, "/whatsapp": NAV_ICON["/whatsapp"] };
 
 /** No desktop é a sidebar agrupada; no celular, barra inferior fixa + "Mais" com os 6 grupos. */
 export function MainNav({ groups, signOutAction, workspaceName, roleLabel }: { groups: Group[]; signOutAction: () => void; workspaceName: string; roleLabel: string }) {

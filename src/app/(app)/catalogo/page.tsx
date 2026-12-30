@@ -41,16 +41,31 @@ export default async function Catalog({ searchParams }: { searchParams: Promise<
         </details>
       )}
       {!products?.length ? <Empty>Nenhum produto encontrado.</Empty> : (
-        <Table head={["Produto", "Código", "Categoria", "Situação"]}>
-          {products.slice(0, PAGE_SIZE).map((p) => (
-            <tr key={p.id}>
-              <td>{canWrite ? <Link className="underline" href={`/catalogo/${p.id}`}>{p.name}</Link> : p.name}</td>
-              <td>{p.code ?? "—"}</td>
-              <td>{categories?.find((c) => c.id === p.category_id)?.name ?? "—"}</td>
-              <td><Badge tone={p.published && p.available ? "good" : "warn"}>{!p.published ? "Rascunho" : p.available ? "No site" : "Indisponível"}</Badge></td>
-            </tr>
-          ))}
-        </Table>
+        <>
+          <ul className="space-y-2 sm:hidden">
+            {products.slice(0, PAGE_SIZE).map((p) => (
+              <li key={p.id} className="rounded-lg border border-line bg-surface p-3 text-sm">
+                <div className="flex items-start justify-between gap-2">
+                  <p className="font-medium">{canWrite ? <Link className="underline" href={`/catalogo/${p.id}`}>{p.name}</Link> : p.name}</p>
+                  <Badge tone={p.published && p.available ? "good" : "warn"}>{!p.published ? "Rascunho" : p.available ? "No site" : "Indisponível"}</Badge>
+                </div>
+                <p className="mt-1 text-muted">{p.code ?? "sem código"} · {categories?.find((c) => c.id === p.category_id)?.name ?? "sem categoria"}</p>
+              </li>
+            ))}
+          </ul>
+          <div className="hidden sm:block">
+            <Table head={["Produto", "Código", "Categoria", "Situação"]}>
+              {products.slice(0, PAGE_SIZE).map((p) => (
+                <tr key={p.id}>
+                  <td>{canWrite ? <Link className="underline" href={`/catalogo/${p.id}`}>{p.name}</Link> : p.name}</td>
+                  <td>{p.code ?? "—"}</td>
+                  <td>{categories?.find((c) => c.id === p.category_id)?.name ?? "—"}</td>
+                  <td><Badge tone={p.published && p.available ? "good" : "warn"}>{!p.published ? "Rascunho" : p.available ? "No site" : "Indisponível"}</Badge></td>
+                </tr>
+              ))}
+            </Table>
+          </div>
+        </>
       )}
       <Pagination page={page} hasNext={(products?.length ?? 0) > PAGE_SIZE} base={`/catalogo?q=${encodeURIComponent(sp.q ?? "")}&cat=${encodeURIComponent(sp.cat ?? "")}`} />
     </>
