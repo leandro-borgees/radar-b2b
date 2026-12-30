@@ -107,15 +107,29 @@ export default async function Page({ searchParams }: { searchParams: Promise<Rec
         ) : (
           <>
             {!rows.length ? <Empty>Nenhuma oportunidade encontrada.</Empty> : (
-              <Table head={["Oportunidade", "Empresa", "Etapa", "Responsável", "Retorno"]}>
-                {rows.map((r) => (
-                  <tr key={r.id}>
-                    <td><Link className="font-medium underline" href={`/funil/${r.id}`}>{r.title}</Link>{" "}
-                      {r.needs_triage && <Badge tone="warn">Triagem</Badge>}</td>
-                    <td>{r.companies?.name ?? "—"}</td><td>{stageName(r.stage_id)}</td><td>{owner(r.owner_id)}</td>
-                    <td><Badge tone={late(r) ? "bad" : "neutral"}>{date(r.next_action_at, workspace.timezone)}</Badge></td>
-                  </tr>))}
-              </Table>
+              <>
+                <ul className="space-y-2 sm:hidden">
+                  {rows.map((r) => (
+                    <li key={r.id} className="rounded-lg border border-line bg-surface p-3 text-sm">
+                      <p className="font-medium"><Link className="underline" href={`/funil/${r.id}`}>{r.title}</Link>{" "}
+                        {r.needs_triage && <Badge tone="warn">Triagem</Badge>}</p>
+                      <p className="mt-1 text-muted">{r.companies?.name ?? "sem empresa"} · {stageName(r.stage_id)} · {owner(r.owner_id)}</p>
+                      <Badge tone={late(r) ? "bad" : "neutral"}>{date(r.next_action_at, workspace.timezone)}</Badge>
+                    </li>
+                  ))}
+                </ul>
+                <div className="hidden sm:block">
+                  <Table head={["Oportunidade", "Empresa", "Etapa", "Responsável", "Retorno"]}>
+                    {rows.map((r) => (
+                      <tr key={r.id}>
+                        <td><Link className="font-medium underline" href={`/funil/${r.id}`}>{r.title}</Link>{" "}
+                          {r.needs_triage && <Badge tone="warn">Triagem</Badge>}</td>
+                        <td>{r.companies?.name ?? "—"}</td><td>{stageName(r.stage_id)}</td><td>{owner(r.owner_id)}</td>
+                        <td><Badge tone={late(r) ? "bad" : "neutral"}>{date(r.next_action_at, workspace.timezone)}</Badge></td>
+                      </tr>))}
+                  </Table>
+                </div>
+              </>
             )}
             <Pagination page={page} hasNext={all.length > PAGE_SIZE} base={`/funil?${filters}`} />
           </>

@@ -40,6 +40,7 @@ export const IconPlug = (p: IconProps) => <Icon {...p}><path d="M9 2v4M15 2v4" /
 
 export const NAV_ICON: Record<string, (p: IconProps) => React.ReactNode> = {
   "/inicio": IconHome,
+  "/leads": IconHome,
   "/assistente": IconSpark,
   "/radar": IconRadar,
   "/sinais": IconSignal,

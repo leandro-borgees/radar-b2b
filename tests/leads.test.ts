@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  canApproach, fairProximity, hasContact, humanSegment, isNewWithin, isUnapproached, leadState,
+  canApproach, contactTier, fairProximity, hasContact, humanSegment, isNewWithin, isUnapproached, leadState,
 } from "@/modules/leads/lead";
 
 describe("tem contato × pode abordar", () => {
@@ -24,6 +24,13 @@ describe("tem contato × pode abordar", () => {
   it("e-mail utilizável já pode ser abordado, sem exigir permissão de WhatsApp", () => {
     const contacts = [{ email: "contato@empresa.com", phone: null, status: "discovered", whatsapp_permission: "unknown" }];
     expect(canApproach(contacts)).toBe(true);
+  });
+
+  it("contactTier separa os 3 contadores que reconciliam com o total", () => {
+    expect(contactTier([{ email: "c@e.com", phone: null, status: "discovered" }])).toBe("pode_abordar");
+    expect(contactTier([{ email: null, phone: "5511999990000", status: "validated", whatsapp_permission: "unknown" }])).toBe("tem_sem_permissao");
+    expect(contactTier([])).toBe("sem_contato");
+    expect(contactTier([{ email: null, phone: "5511999990000", status: "invalid" }])).toBe("sem_contato");
   });
 });
 
@@ -60,8 +67,11 @@ describe("ramo humanizado", () => {
 
 describe("proximidade da feira", () => {
   const now = new Date("2027-06-01T00:00:00.000Z");
-  it("feira já passada não entra em nenhuma faixa de proximidade", () => {
-    expect(fairProximity("2027-05-01", now)).toBeNull();
+  it("feira já passada tem rótulo próprio — não vira 'sem feira ligada'", () => {
+    expect(fairProximity("2027-05-01", now)).toBe("passada");
+  });
+  it("sem nenhuma feira, a proximidade é nula", () => {
+    expect(fairProximity(null, now)).toBeNull();
   });
   it("feira em 10 dias cai em até 30 dias", () => {
     expect(fairProximity("2027-06-11", now)).toBe("ate_30");

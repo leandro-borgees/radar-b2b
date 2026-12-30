@@ -1,28 +1,28 @@
 /** Contadores, origens e clusters da tela "Leads novos". Funções puras sobre a lista já carregada. */
-import { isNewWithin, isUnapproached, type LeadState } from "./lead";
+import { isNewWithin, isUnapproached, PROXIMITY_LABEL, TIER_HINT, TIER_LABEL, type ContactTier, type LeadState, type Proximity } from "./lead";
 
 export type Lead = {
-  id: string; createdAt: string; state: LeadState; hasContact: boolean; canApproach: boolean;
-  segment: string; sizeBand: string | null; proximity: "ate_30" | "31_90" | "mais_90" | null;
+  id: string; createdAt: string; state: LeadState; tier: ContactTier;
+  segment: string; sizeBand: string | null; proximity: Proximity;
   eventId: string | null; eventName: string | null;
 };
 type Event = { id: string; name: string; starts_on: string | null };
 
+/** Os 3 contadores somam sempre o total — é a reconciliação que o dono pediu pra ver na tela. */
 export function counters(leads: Lead[], now: Date) {
-  const novos7 = leads.filter((l) => isNewWithin(l.createdAt, 7, now)).length;
   const novos30 = leads.filter((l) => isNewWithin(l.createdAt, 30, now)).length;
-  const naoAbordados = leads.filter((l) => isUnapproached(l.state)).length;
-  const comContato = leads.filter((l) => l.canApproach).length;
+  const porTier = (t: ContactTier) => leads.filter((l) => l.tier === t).length;
   const aguardando = leads.filter((l) => l.state === "abordado").length;
   const respondidos = leads.filter((l) => l.state === "respondeu").length;
-  return [
-    { key: "novos7", label: "Novos em 7 dias", value: novos7, formula: "created_at nos últimos 7 dias" },
-    { key: "novos30", label: "Novos em 30 dias", value: novos30, formula: "created_at nos últimos 30 dias" },
-    { key: "nao_abordados", label: "Não abordados", value: naoAbordados, formula: "sem contato registrado, sem resposta e sem descarte" },
-    { key: "pode_abordar", label: "Com contato utilizável", value: comContato, formula: "tem telefone com permissão ou e-mail usável" },
-    { key: "aguardando", label: "Aguardando resposta", value: aguardando, formula: "já foi contatado e ainda não respondeu" },
-    { key: "respondidos", label: "Respondidos", value: respondidos, formula: "cliente já respondeu" },
-  ] as const;
+  return {
+    novos30: { label: `Novos em 30 dias`, value: novos30, hint: "entraram nos últimos 30 dias" },
+    tiers: (["pode_abordar", "tem_sem_permissao", "sem_contato"] as const).map((t) => ({
+      key: t, label: TIER_LABEL[t], value: porTier(t), hint: TIER_HINT[t],
+    })),
+    aguardando: { label: "Aguardando resposta", value: aguardando, hint: "já foi abordado e ainda não respondeu" },
+    respondidos: { label: "Respondidos", value: respondidos, hint: "o cliente já respondeu" },
+    total: leads.length,
+  };
 }
 
 export function originsSummary(leads: Lead[], events: Event[], now: Date) {
@@ -51,15 +51,21 @@ export function clusters(leads: Lead[]) {
       label, total: list.length, naoAbordados: list.filter((l) => isUnapproached(l.state)).length,
     })).sort((a, b) => b.total - a.total);
   };
-  const proximityLabel = (l: Lead) => l.proximity === "ate_30" ? "Feira em até 30 dias"
-    : l.proximity === "31_90" ? "Feira em 31–90 dias" : l.proximity === "mais_90" ? "Feira há mais de 90 dias" : "Sem feira ligada";
+  const proximityLabel = (l: Lead) => l.proximity ? PROXIMITY_LABEL[l.proximity] : "Sem feira ligada";
+  const porSegmento = by((l) => l.segment);
+  const porPorte = by((l) => l.sizeBand ?? "Porte não informado");
+  const porProximidade = by(proximityLabel);
+  /** Quando o cluster inteiro é "não informado", uma lista de 1 item não é informação — vira um aviso. */
+  const allUninformed = (list: { label: string; total: number }[], uninformedLabel: string) =>
+    list.length === 1 && list[0].label === uninformedLabel;
   return {
-    porSegmento: by((l) => l.segment),
-    porPorte: by((l) => l.sizeBand ?? "Porte não informado"),
-    porProximidade: by(proximityLabel),
-    contato: [
-      { label: "Com contato utilizável", total: leads.filter((l) => l.canApproach).length, naoAbordados: leads.filter((l) => l.canApproach && isUnapproached(l.state)).length },
-      { label: "Sem contato utilizável", total: leads.filter((l) => !l.canApproach).length, naoAbordados: leads.filter((l) => !l.canApproach && isUnapproached(l.state)).length },
-    ],
+    porSegmento, porPorte, porProximidade,
+    segmentoVazio: allUninformed(porSegmento, "Ramo não informado"),
+    porteVazio: allUninformed(porPorte, "Porte não informado"),
+    contato: (["pode_abordar", "tem_sem_permissao", "sem_contato"] as const).map((t) => ({
+      label: TIER_LABEL[t],
+      total: leads.filter((l) => l.tier === t).length,
+      naoAbordados: leads.filter((l) => l.tier === t && isUnapproached(l.state)).length,
+    })),
   };
 }

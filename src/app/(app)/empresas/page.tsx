@@ -45,14 +45,27 @@ export default async function Page({ searchParams }: { searchParams: Promise<Rec
       </form>
       {error ? <Empty>Não foi possível carregar as empresas. Tente novamente.</Empty>
         : !rows.length ? <Empty>Nenhuma empresa encontrada.</Empty> : (
-          <Table head={["Empresa", "Domínio", "Cidade", "E-mail", "Telefone"]}>
-            {rows.map((c) => (
-              <tr key={c.id}><td><Link className="font-medium underline" href={`/empresas/${c.id}`}>{c.name}</Link></td>
-                <td>{c.domain ?? "—"}</td><td>{[c.city, c.state].filter(Boolean).join("/") || "—"}</td>
-                <td>{bestContact(c.contacts, "email")?.email ?? "não informado"}</td>
-                <td>{bestContact(c.contacts, "phone")?.phone ?? "não informado"}</td></tr>
-            ))}
-          </Table>
+          <>
+            <ul className="space-y-2 sm:hidden">
+              {rows.map((c) => (
+                <li key={c.id} className="rounded-lg border border-line bg-surface p-3 text-sm">
+                  <p className="font-medium"><Link className="underline" href={`/empresas/${c.id}`}>{c.name}</Link></p>
+                  <p className="mt-1 text-muted">{[c.city, c.state].filter(Boolean).join("/") || "cidade não informada"}{c.domain ? ` · ${c.domain}` : ""}</p>
+                  <p className="mt-1 text-muted">{bestContact(c.contacts, "email")?.email ?? "sem e-mail"} · {bestContact(c.contacts, "phone")?.phone ?? "sem telefone"}</p>
+                </li>
+              ))}
+            </ul>
+            <div className="hidden sm:block">
+              <Table head={["Empresa", "Domínio", "Cidade", "E-mail", "Telefone"]}>
+                {rows.map((c) => (
+                  <tr key={c.id}><td><Link className="font-medium underline" href={`/empresas/${c.id}`}>{c.name}</Link></td>
+                    <td>{c.domain ?? "—"}</td><td>{[c.city, c.state].filter(Boolean).join("/") || "—"}</td>
+                    <td>{bestContact(c.contacts, "email")?.email ?? "não informado"}</td>
+                    <td>{bestContact(c.contacts, "phone")?.phone ?? "não informado"}</td></tr>
+                ))}
+              </Table>
+            </div>
+          </>
         )}
       <Pagination page={page} hasNext={(data?.length ?? 0) > PAGE_SIZE} base={`/empresas?${new URLSearchParams({ q: sp.q ?? "", uf })}`} />
       <details className="mt-6">
