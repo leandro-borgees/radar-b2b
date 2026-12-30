@@ -13,6 +13,7 @@ export const COMMERCIAL: Role[] = ["owner", "commercial_manager", "sales"];
 
 export const NAV_GROUPS: { label: string; items: { href: string; label: string; roles: Role[] }[] }[] = [
   { label: "Central de comando", items: [
+    { href: "/leads", label: "Leads novos", roles: COMMERCIAL },
     { href: "/inicio", label: "Visão geral", roles: [...ROLES] },
     { href: "/assistente", label: "Radar IA", roles: COMMERCIAL },
   ] },
