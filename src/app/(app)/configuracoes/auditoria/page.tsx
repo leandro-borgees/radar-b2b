@@ -26,7 +26,9 @@ export default async function Page({ searchParams }: { searchParams: Promise<Rec
             <tr key={a.id}><td className="whitespace-nowrap">{date(a.created_at, workspace.timezone)}</td>
               <td>{members.find((m) => m.userId === a.actor_id)?.email ?? "Sistema"}</td>
               <td>{a.action}</td><td>{a.entity} {a.entity_id?.slice(0, 8)}</td>
-              <td className="max-w-xs break-words text-xs">{Object.keys(a.detail ?? {}).length ? JSON.stringify(a.detail) : "—"}</td></tr>
+              <td className="max-w-xs break-words text-xs">{Object.entries(a.detail ?? {}).length
+                ? Object.entries(a.detail ?? {}).map(([k, v]) => `${k.replace(/_/g, " ")}: ${typeof v === "object" && v !== null ? JSON.stringify(v) : String(v)}`).join("; ")
+                : "—"}</td></tr>
           ))}
         </Table>
       )}

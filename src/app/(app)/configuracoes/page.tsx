@@ -12,7 +12,7 @@ export default async function Page() {
     ["radar", "Radar e agentes", "Objetivos, perfil ideal, limites e pesos da pontuação"],
     ["provedores", "Configuração guiada", "Situação de cada provedor, o que falta e teste sem envio"],
     ["conexoes", "Conexões", "Situação das integrações (somente leitura)"],
-    ["saude", "Saúde do sistema", "Cron, fila em segundo plano e alertas"],
+    ["saude", "Saúde do sistema", "Tarefas agendadas, fila em segundo plano e alertas"],
     ...(role === "owner" ? [
       ["privacidade", "Privacidade (LGPD)", "Exportar, corrigir e anonimizar titulares; retenção"],
       ["auditoria", "Auditoria", "Trilha de ações da operação"],
