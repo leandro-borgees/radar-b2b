@@ -22,7 +22,7 @@ const cells = (r: Indicators) => [
   money(r.contributionCents),
 ];
 const gaps = (r: Indicators) => r.gaps.length > 0 && <span className="block text-xs text-amber-900">Falta: {r.gaps.join("; ")}</span>;
-const HEAD = ["Gasto", "Leads", "Qualificados", "Vendas", "Receita", "Margem", "CPL", "CPQL", "CAC", "Fechamento", "ROAS", "Contribuição"];
+const HEAD = ["Gasto", "Leads", "Qualificados", "Vendas", "Receita", "Margem", "Custo por lead", "Custo por qualificado", "Custo por cliente", "Fechamento", "Retorno de mídia", "Contribuição"];
 const label = (key: string) => (key === UNIDENTIFIED ? "Sem canal identificado" : channelDef(key)?.label ?? key);
 
 export default async function Page({ searchParams }: { searchParams: Promise<{ de?: string; ate?: string; modelo?: string }> }) {
@@ -57,7 +57,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ d
         <button className={ghostCls}>Filtrar</button>
       </form>
       {!report.can.pipeline && <p className="mb-3 text-sm text-amber-900">Seu papel não vê oportunidades: leads e vendas não são exibidos.</p>}
-      {!report.can.finance && <p className="mb-3 text-sm text-amber-900">Sem permissão financeira: receita, margem, ROAS e contribuição não disponíveis.</p>}
+      {!report.can.finance && <p className="mb-3 text-sm text-amber-900">Sem permissão financeira: receita, margem, retorno de mídia e contribuição não disponíveis.</p>}
       {report.untouched > 0 && <p className="mb-3 text-sm text-amber-900">{report.untouched} lead(s) sem interação registrada: mantida a primeira origem.</p>}
       {report.demo && <p className="mb-3 text-sm"><Badge tone="warn">Há métricas de demonstração no período: ficaram fora das somas</Badge></p>}
       {report.foreign > 0 && <p className="mb-3 text-sm text-amber-900">{report.foreign} linha(s) de gasto em outra moeda ficaram fora das somas.</p>}

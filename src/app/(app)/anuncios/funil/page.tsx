@@ -68,7 +68,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ d
             const i = r.indicators, crm = <T,>(v: T) => (data.can.pipeline ? v : null);
             return (
               <Card key={r.campaign} title={name(r.campaign)}>
-                <Table head={["Gasto", "Impressões", "CTR", "CPC", "Leads válidos", "Qualificados", "Orçados", "Pedidos"]}>
+                <Table head={["Gasto", "Impressões", "Taxa de clique", "Custo por clique", "Leads válidos", "Qualificados", "Orçados", "Pedidos"]}>
                   <tr>
                     <td>{r.currency && r.currency !== "BRL" ? `em ${r.currency} (não somado)` : money(i.adSpendCents)}</td>
                     <td>{num(r.impressions)}</td><td>{pct(r.ctr)}</td><td>{money(r.cpcCents)}</td>
@@ -76,9 +76,9 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ d
                   </tr>
                 </Table>
                 <p className="mt-2 text-sm">
-                  CPL {money(crm(i.cplCents))} · Custo por qualificado {money(crm(i.cpqlCents))} · CAC {money(crm(i.cacCents))} ·
+                  Custo por lead {money(crm(i.cplCents))} · Custo por qualificado {money(crm(i.cpqlCents))} · Custo de aquisição {money(crm(i.cacCents))} ·
                   Receita {money(crm(i.revenueCents))} · Margem {money(crm(i.marginCents))} ·
-                  ROAS {crm(i.roas) === null ? "desconhecido" : i.roas!.toLocaleString("pt-BR", { maximumFractionDigits: 2 })}
+                  Retorno de mídia {crm(i.roas) === null ? "desconhecido" : i.roas!.toLocaleString("pt-BR", { maximumFractionDigits: 2 })}
                 </p>
                 {r.diagnoses.map((d) => (
                   <details key={d.kind} className="mt-2 text-sm">
