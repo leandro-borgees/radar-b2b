@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { Badge, buttonCls, Card, Empty, Field, Flash, ghostCls, inputCls, PageHeader, Pagination } from "@/components/ui";
+import { SearchableSelect } from "@/components/searchable-select";
 import { requireContext } from "@/lib/auth";
 import { date, today } from "@/lib/format";
 import { COMMERCIAL } from "@/lib/roles";
@@ -113,10 +114,8 @@ export default async function Page({ searchParams }: { searchParams: Promise<Par
       <form className="mb-4 grid gap-2 sm:grid-cols-5">
         <input type="hidden" name="status" value={status} />
         <input className={inputCls} name="q" defaultValue={params.q} aria-label="Buscar empresa ou descrição" placeholder="Empresa ou descrição" />
-        <select className={inputCls} name="tipo" defaultValue={kind ?? ""} aria-label="Tipo">
-          <option value="">Todos os tipos</option>
-          {KINDS.map((k) => <option key={k} value={k}>{KIND_LABEL[k]}</option>)}
-        </select>
+        <SearchableSelect name="tipo" defaultValue={kind ?? ""} placeholder="Todos os tipos" ariaLabel="Tipo" allLabel="Todos os tipos"
+          options={KINDS.map((k) => ({ value: k, label: KIND_LABEL[k] }))} />
         <select className={inputCls} name="fato" defaultValue={fact ?? ""} aria-label="Fato, hipótese ou previsão">
           <option value="">Fato, hipótese e previsão</option>
           {FACT_LEVELS.map((f) => <option key={f} value={f}>{FACT_LABEL[f]}</option>)}

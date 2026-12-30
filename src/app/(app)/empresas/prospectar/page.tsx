@@ -15,7 +15,7 @@ export default async function ProspectarPage() {
   return (
     <div className="space-y-6">
       <PageHeader title="Empresas para prospectar"
-        hint="Achadas automaticamente pela varredura diária de CNAE/UF/cidade. Revise ou descarte cada uma." />
+        hint="Achadas automaticamente pela varredura diária por ramo, UF e cidade. Revise ou descarte cada uma." />
       {error ? <Empty>Não foi possível carregar a fila.</Empty>
         : !rows.length ? <Empty>Nenhuma empresa nova no momento.</Empty> : (
           <Table head={["Empresa", "Cidade", "Prioridade", "Argumento e mensagem sugerida", "Ação"]}>

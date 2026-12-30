@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { Badge, buttonCls, Card, Empty, Field, Flash, inputCls, PageHeader, Pagination } from "@/components/ui";
+import { Badge, buttonCls, Card, Empty, Field, Flash, ghostCls, inputCls, PageHeader, Pagination } from "@/components/ui";
 import { requireContext } from "@/lib/auth";
 import { date } from "@/lib/format";
 import { COMMERCIAL } from "@/lib/roles";
@@ -32,7 +32,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ q
           <option value="">Todas as listas</option>
           {Object.entries(LIST_LABEL).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
         </select>
-        <button className={buttonCls}>Filtrar</button>
+        <button className={ghostCls}>Filtrar</button>
       </form>
       {!data.length ? <Empty>Nenhum evento. Cadastre abaixo, importe um arquivo ou configure uma fonte.</Empty> : (
         <ul className="space-y-2">
@@ -52,8 +52,9 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ q
         </ul>
       )}
       <Pagination page={page} hasNext={data.length > SIZE} base={base} />
-      <div className="mt-6">
-        <Card title="Novo evento">
+      <details className="mt-6">
+        <summary className="cursor-pointer text-sm font-semibold text-ink">+ Novo evento</summary>
+        <div className="mt-3"><Card>
           <form action={saveEvent} className="grid gap-3 sm:grid-cols-2">
             <Field label="Nome"><input className={inputCls} name="name" required /></Field>
             <Field label="Organizador"><input className={inputCls} name="organizer" /></Field>
@@ -64,8 +65,8 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ q
             <Field label="Link"><input className={inputCls} type="url" name="url" /></Field>
             <button className={buttonCls + " self-end"}>Registrar evento</button>
           </form>
-        </Card>
-      </div>
+        </Card></div>
+      </details>
     </>
   );
 }

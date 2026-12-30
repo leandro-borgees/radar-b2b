@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { Badge, Card, ghostCls, PageHeader } from "@/components/ui";
+import { Badge, buttonCls, Card, ghostCls, NextStepBanner, PageHeader } from "@/components/ui";
 import { requireContext } from "@/lib/auth";
 import { loadReport, parsePeriod } from "@/modules/reports/data";
 import { money, percent, Stat } from "../relatorios/view";
@@ -16,6 +16,18 @@ export default async function Page() {
       </PageHeader>
       {(role === "owner" || role === "commercial_manager") && <FirstSteps supabase={supabase} workspace={workspace} />}
       {r.demo && <p className="mb-3"><Badge tone="warn">Inclui dados de demonstração</Badge></p>}
+      {r.can.pipeline && (
+        <div className="mb-4"><NextStepBanner action={<Link className={buttonCls} href="/hoje">Ver central comercial</Link>}>
+          <p className="text-sm font-medium">
+            {r.result.orders > 0
+              ? `${r.result.orders} pedido(s) ganhos neste mês, com ${r.proposals.count} proposta(s) ainda aberta(s).`
+              : r.proposals.count > 0
+                ? `Nenhum pedido ganho ainda neste mês, mas há ${r.proposals.count} proposta(s) aberta(s) para acompanhar.`
+                : "Nenhum pedido ganho e nenhuma proposta aberta neste mês."}
+          </p>
+          <p className="mt-1 text-sm text-gelo/80">Próximo passo: priorizar os itens pendentes de hoje.</p>
+        </NextStepBanner></div>
+      )}
       {!r.can.pipeline && !r.can.media ? <Card>Use o menu para acompanhar a operação.</Card> : (
         <div className="grid gap-3 md:grid-cols-3">
           {r.can.media && <Stat label="Investimento em mídia" value={money(spend)} />}

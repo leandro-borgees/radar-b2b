@@ -23,7 +23,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ o
     <>
       <PageHeader title="Facebook e Instagram" hint="Publicação oficial pela API da Meta, separada da conexão de anúncios. Cada postagem exige autorização própria."><Back /></PageHeader>
       <Flash params={sp} />
-      {!liveSocial() && <p className="mb-4 rounded-md bg-amber-50 p-3 text-sm text-amber-900">Publicação por API desligada (ALLOW_LIVE_SOCIAL): nada é postado. A exportação manual continua.</p>}
+      {!liveSocial() && <p className="mb-4 rounded-md bg-amber-50 p-3 text-sm text-amber-900">Publicação automática desligada: nada é postado de verdade. A exportação manual continua.</p>}
       <Card title="Conta">
         <div className="space-y-2 text-sm">
           <p><Badge tone={connected ? "good" : conn?.status === "error" ? "bad" : "warn"}>{connected ? "Conectada" : conn?.status === "error" ? "Com erro" : configured ? "Não conectada" : "Não configurada"}</Badge></p>

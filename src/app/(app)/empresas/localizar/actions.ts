@@ -31,7 +31,7 @@ export async function lookupList(_: Results, form: FormData): Promise<Results> {
 
 const querySchema = z.object({
   uf: z.string().trim().toUpperCase().regex(/^[A-Z]{2}$/, "Informe a UF com duas letras."),
-  cnae: z.string().transform((v) => v.replace(/\D/g, "")).refine((v) => v.length === 7, "O CNAE tem 7 dígitos, como 8230-0/01."),
+  cnae: z.string().transform((v) => v.replace(/\D/g, "")).refine((v) => v.length === 7, "O ramo da empresa tem 7 dígitos, como 8230-0/01."),
   city: z.string().trim().max(80),
   secondary: z.boolean(),
   zone: z.enum(["", ...(Object.keys(ZONES) as Zone[])]),

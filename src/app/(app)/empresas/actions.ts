@@ -82,7 +82,7 @@ export async function updateProfile(form: FormData) {
   const path = `/empresas/${id}`;
   if (ctx.role === "sales" && await isProtected(ctx.supabase, ctx.workspace.id, id)) fail(path, "Conta protegida: só a gestão comercial altera o cadastro.");
   const cnae = (optional(form, "cnae") ?? "").replace(/\D/g, "") || null;
-  if (cnae && cnae.length !== 7) fail(path, "O CNAE tem 7 dígitos.");
+  if (cnae && cnae.length !== 7) fail(path, "O ramo da empresa tem 7 dígitos.");
   const site = optional(form, "site_url", 300);
   if (site && !/^https?:\/\/[^\s/]+\.[^\s]+$/i.test(site)) fail(path, "O site deve começar com http ou https.");
   const units = optional(form, "units");

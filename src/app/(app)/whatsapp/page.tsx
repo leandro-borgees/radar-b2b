@@ -99,7 +99,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<Par
         </Field>
         <label className="flex items-center gap-1 text-sm"><input type="checkbox" name="minhas" value="1" defaultChecked={params.minhas === "1"} /> Minhas</label>
         <label className="flex items-center gap-1 text-sm"><input type="checkbox" name="divergentes" value="1" defaultChecked={onlyDivergent} /> Com divergência</label>
-        <button className={buttonCls}>Filtrar</button>
+        <button className={ghostCls}>Filtrar</button>
       </form>
       {items.length === 0 ? <Empty>Nenhuma conversa encontrada.</Empty> : (
         <Table head={["Contato", "Situação", "Oportunidade", "Última mensagem recebida", "Divergências"]}>
@@ -115,15 +115,16 @@ export default async function Page({ searchParams }: { searchParams: Promise<Par
         </Table>
       )}
       <Pagination page={page} hasNext={hasNext} base={base} />
-      <div className="mt-6 max-w-md">
-        <Card title="Iniciar conversa">
+      <details className="mt-6 max-w-md">
+        <summary className="cursor-pointer text-sm font-semibold text-ink">+ Iniciar conversa</summary>
+        <div className="mt-3"><Card>
           <form action={openConversation} className="space-y-2">
             <Field label="Telefone com DDD"><input name="phone" required inputMode="tel" className={inputCls} /></Field>
             <Field label="Nome (se for contato novo)"><input name="name" className={inputCls} /></Field>
             <button className={buttonCls}>Abrir</button>
           </form>
-        </Card>
-      </div>
+        </Card></div>
+      </details>
     </>
   );
 }

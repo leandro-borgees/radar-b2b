@@ -55,11 +55,14 @@ export default async function Page({ searchParams }: { searchParams: Promise<Rec
           </Table>
         )}
       <Pagination page={page} hasNext={(data?.length ?? 0) > PAGE_SIZE} base={`/empresas?${new URLSearchParams({ q: sp.q ?? "", uf })}`} />
-      <div className="mt-6"><Card title="Nova empresa">
-        <form action={createCompany} className="grid gap-3 sm:grid-cols-2">
-          <CompanyFields /><button className={buttonCls + " sm:col-span-2"}>Cadastrar</button>
-        </form>
-      </Card></div>
+      <details className="mt-6">
+        <summary className="cursor-pointer text-sm font-semibold text-ink">+ Nova empresa</summary>
+        <div className="mt-3"><Card>
+          <form action={createCompany} className="grid gap-3 sm:grid-cols-2">
+            <CompanyFields /><button className={buttonCls + " sm:col-span-2"}>Cadastrar</button>
+          </form>
+        </Card></div>
+      </details>
     </>
   );
 }

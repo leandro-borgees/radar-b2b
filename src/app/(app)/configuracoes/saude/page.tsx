@@ -27,13 +27,13 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ o
   const [tone, text] = STATUS[system.status];
   return (
     <>
-      <PageHeader title="Saúde do sistema" hint="Cron, fila em segundo plano e alertas internos."><Back /></PageHeader>
+      <PageHeader title="Saúde do sistema" hint="Processamento automático, fila em segundo plano e alertas internos."><Back /></PageHeader>
       <Flash params={params} />
       <div className="space-y-4">
         <Card title="Processamento automático">
           <p className="text-sm"><Badge tone={tone}>{text}</Badge>{" "}
-            {system.heartbeatSeconds === null ? "Nenhum sinal do cron registrado."
-              : `Último sinal do cron há ${Math.round(system.heartbeatSeconds / 60)} min.`}</p>
+            {system.heartbeatSeconds === null ? "Nenhum sinal do processamento automático registrado."
+              : `Último sinal do processamento automático há ${Math.round(system.heartbeatSeconds / 60)} min.`}</p>
         </Card>
         <Card title="Fila desta operação">
           <ul className="text-sm">

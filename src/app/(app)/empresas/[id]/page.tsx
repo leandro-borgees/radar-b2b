@@ -33,7 +33,7 @@ export default async function Page({ params, searchParams }:
   const locked = protectedAccount && role === "sales";
   const site = httpOnly(c.site_url) ?? (c.domain ? `https://${c.domain}/` : null);
   const facts: [string, string | number | null][] = [
-    ["Nome fantasia", c.trade_name], ["CNPJ/CPF", c.document], ["CNAE", c.cnae], ["Segmento", c.segment], ["Domínio", c.domain],
+    ["Nome fantasia", c.trade_name], ["CNPJ/CPF", c.document], ["Ramo da empresa", c.cnae], ["Segmento", c.segment], ["Domínio", c.domain],
     ["Cidade/UF", [c.city, c.state].filter(Boolean).join("/") || null], ["Bairro", c.neighborhood],
     ["Zona", c.zone && c.zone in ZONES ? ZONES[c.zone as Zone] : null], ["Porte", c.size_band], ["Unidades", c.units],
   ];
@@ -162,7 +162,7 @@ export default async function Page({ params, searchParams }:
                   <input type="hidden" name="id" value={c.id} />
                   <Field label="Nome fantasia"><input className={inputCls} name="trade_name" defaultValue={c.trade_name ?? ""} /></Field>
                   <Field label="Segmento"><input className={inputCls} name="segment" defaultValue={c.segment ?? ""} /></Field>
-                  <Field label="CNAE (7 dígitos)"><input className={inputCls} name="cnae" defaultValue={c.cnae ?? ""} /></Field>
+                  <Field label="Ramo da empresa (7 dígitos)"><input className={inputCls} name="cnae" defaultValue={c.cnae ?? ""} /></Field>
                   <Field label="Endereço do site"><input className={inputCls} name="site_url" type="url" defaultValue={c.site_url ?? ""} /></Field>
                   <Field label="Bairro"><input className={inputCls} name="neighborhood" defaultValue={c.neighborhood ?? ""} /></Field>
                   <Field label="Zona (capital de São Paulo)"><select className={inputCls} name="zone" defaultValue={c.zone ?? ""}>

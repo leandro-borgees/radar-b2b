@@ -1,4 +1,4 @@
-import { Badge, buttonCls, Card, Empty, Field, ghostCls, inputCls, PageHeader, Table } from "@/components/ui";
+import { Badge, Card, Empty, Field, ghostCls, inputCls, NextStepBanner, PageHeader, Table } from "@/components/ui";
 import { Flash } from "@/components/ui";
 import { requireContext } from "@/lib/auth";
 import { loadReport, parsePeriod } from "@/modules/reports/data";
@@ -31,10 +31,17 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ d
       <form className="mb-4 flex flex-wrap items-end gap-2">
         <Field label="De"><input type="date" name="de" defaultValue={p.from} className={inputCls} /></Field>
         <Field label="Até"><input type="date" name="ate" defaultValue={p.to} className={inputCls} /></Field>
-        <button className={buttonCls}>Aplicar</button>
+        <button className={ghostCls}>Aplicar</button>
       </form>
       {r.demo && <p className="mb-3"><Badge tone="warn">Há dados de demonstração nos valores de mídia e nos resultados após mídia</Badge></p>}
       {r.foreignCurrency > 0 && <p className="mb-3 text-sm">{r.foreignCurrency} linhas em outra moeda ficaram fora das somas.</p>}
+      {r.can.pipeline && (
+        <div className="mb-4"><NextStepBanner>
+          <p className="text-sm font-medium">
+            {r.result.orders} pedido(s) ganhos no período, com {percent(r.qualificationRate)} de taxa de qualificação em {r.entered} oportunidade(s) nova(s).
+          </p>
+        </NextStepBanner></div>
+      )}
       <div className="space-y-4">
         <div className="grid gap-3 md:grid-cols-3">
           {r.can.media && <Stat label="Investimento em mídia" value={money(total)} />}

@@ -24,12 +24,6 @@ export default async function Catalog({ searchParams }: { searchParams: Promise<
         {role !== "media" && <Link className={ghostCls} href="/catalogo/pendencias">Pendências e importação</Link>}
       </PageHeader>
       <Flash params={sp} />
-      {canWrite && (
-        <div className="mb-4 grid gap-4 md:grid-cols-2">
-          <Card title="Novo produto"><form action={createProduct} className="flex gap-2"><input className={inputCls} name="name" required aria-label="Nome do produto" placeholder="Nome" /><button className={buttonCls}>Criar</button></form></Card>
-          <Card title="Nova categoria"><form action={createCategory} className="flex gap-2"><input className={inputCls} name="name" required aria-label="Nome da categoria" placeholder="Ex.: Garrafas" /><button className={buttonCls}>Criar</button></form></Card>
-        </div>
-      )}
       <form className="mb-4 flex flex-wrap gap-2">
         <input className={`${inputCls} max-w-xs`} name="q" defaultValue={sp.q} placeholder="Buscar por nome" aria-label="Buscar" />
         <select className={`${inputCls} max-w-xs`} name="cat" defaultValue={sp.cat} aria-label="Categoria">
@@ -37,6 +31,15 @@ export default async function Catalog({ searchParams }: { searchParams: Promise<
         </select>
         <button className={ghostCls}>Filtrar</button>
       </form>
+      {canWrite && (
+        <details className="mb-4">
+          <summary className="cursor-pointer text-sm font-semibold text-ink">+ Novo produto ou categoria</summary>
+          <div className="mt-3 grid gap-4 md:grid-cols-2">
+            <Card title="Novo produto"><form action={createProduct} className="flex gap-2"><input className={inputCls} name="name" required aria-label="Nome do produto" placeholder="Nome" /><button className={buttonCls}>Criar</button></form></Card>
+            <Card title="Nova categoria"><form action={createCategory} className="flex gap-2"><input className={inputCls} name="name" required aria-label="Nome da categoria" placeholder="Ex.: Garrafas" /><button className={buttonCls}>Criar</button></form></Card>
+          </div>
+        </details>
+      )}
       {!products?.length ? <Empty>Nenhum produto encontrado.</Empty> : (
         <Table head={["Produto", "Código", "Categoria", "Situação"]}>
           {products.slice(0, PAGE_SIZE).map((p) => (

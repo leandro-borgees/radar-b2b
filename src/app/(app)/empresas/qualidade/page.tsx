@@ -38,7 +38,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<Rec
         <Card title="Completude das empresas">
           <ul className="space-y-1 text-sm">
             <li>Site: {share(m.completeness.site)}</li>
-            <li>CNAE: {share(m.completeness.cnae)}</li>
+            <li>Ramo da empresa: {share(m.completeness.cnae)}</li>
             <li>Cidade: {share(m.completeness.city)}</li>
             <li>E-mail aproveitável: {share(m.completeness.email)}</li>
             <li>Telefone aproveitável: {share(m.completeness.phone)}</li>

@@ -59,18 +59,24 @@ export default async function Page({ searchParams }: { searchParams: Promise<Rec
         </div>
       </PageHeader>
       <Flash params={sp} />
-      <form className="mb-4 grid gap-2 sm:grid-cols-3 lg:grid-cols-6">
+      <form className="mb-4 flex flex-wrap items-center gap-2">
         {kanban && <input type="hidden" name="view" value="kanban" />}
-        <input className={inputCls} name="q" defaultValue={sp.q} placeholder="Buscar título ou motivo" aria-label="Buscar" />
-        <select className={inputCls} name="etapa" defaultValue={stage} aria-label="Etapa"><option value="">Todas as etapas</option>
-          {stages.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</select>
-        <select className={inputCls} name="resp" defaultValue={resp} aria-label="Responsável"><option value="">Todos os responsáveis</option>
-          <option value="eu">Minhas</option><option value="sem">Sem responsável</option>
-          {members.map((m) => <option key={m.userId} value={m.userId}>{m.email}</option>)}</select>
-        <select className={inputCls} name="sinal" defaultValue={signal} aria-label="Sinal"><option value="">Todos os sinais</option>
-          {Object.entries(SIGNAL_LABEL).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select>
-        <label className="flex items-center gap-2 text-sm"><input type="checkbox" name="atrasadas" value="1" defaultChecked={overdue} /> Retorno atrasado</label>
-        <button className={ghostCls}>Filtrar</button>
+        <input className={inputCls + " max-w-sm flex-1"} name="q" defaultValue={sp.q} placeholder="Buscar título ou motivo" aria-label="Buscar" />
+        <button className={ghostCls}>Buscar</button>
+        <details className="w-full" open={!!(stage || resp || signal || overdue)}>
+          <summary className="cursor-pointer text-sm font-medium text-ink2">Filtros</summary>
+          <div className="mt-2 grid gap-2 sm:grid-cols-3 lg:grid-cols-4">
+            <select className={inputCls} name="etapa" defaultValue={stage} aria-label="Etapa"><option value="">Todas as etapas</option>
+              {stages.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</select>
+            <select className={inputCls} name="resp" defaultValue={resp} aria-label="Responsável"><option value="">Todos os responsáveis</option>
+              <option value="eu">Minhas</option><option value="sem">Sem responsável</option>
+              {members.map((m) => <option key={m.userId} value={m.userId}>{m.email}</option>)}</select>
+            <select className={inputCls} name="sinal" defaultValue={signal} aria-label="Sinal"><option value="">Todos os sinais</option>
+              {Object.entries(SIGNAL_LABEL).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select>
+            <label className="flex items-center gap-2 text-sm"><input type="checkbox" name="atrasadas" value="1" defaultChecked={overdue} /> Retorno atrasado</label>
+            <button className={ghostCls}>Aplicar filtros</button>
+          </div>
+        </details>
       </form>
       {error ? <Empty>Não foi possível carregar o funil.</Empty>
         : !stages.length ? <Empty>Funil sem etapas. Configure em Equipe e configurações.</Empty>
@@ -114,10 +120,13 @@ export default async function Page({ searchParams }: { searchParams: Promise<Rec
             <Pagination page={page} hasNext={all.length > PAGE_SIZE} base={`/funil?${filters}`} />
           </>
         )}
-      <div className="mt-6"><Card title="Nova oportunidade sem empresa">
-        <p className="mb-3 text-sm text-muted">Para prospectar uma empresa, crie a oportunidade pela página dela.</p>
-        <OpportunityForm action={newOpportunity} />
-      </Card></div>
+      <details className="mt-6">
+        <summary className="cursor-pointer text-sm font-semibold text-ink">+ Nova oportunidade sem empresa</summary>
+        <div className="mt-3"><Card>
+          <p className="mb-3 text-sm text-muted">Para prospectar uma empresa, crie a oportunidade pela página dela.</p>
+          <OpportunityForm action={newOpportunity} />
+        </Card></div>
+      </details>
     </>
   );
 }
