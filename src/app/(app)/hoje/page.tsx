@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { Badge, Card, Empty, Field, Flash, ghostCls, inputCls, PageHeader, Pagination } from "@/components/ui";
+import { Badge, buttonCls, Card, Empty, Field, Flash, ghostCls, inputCls, NextStepBanner, PageHeader, Pagination } from "@/components/ui";
 import { requireContext } from "@/lib/auth";
 import { brl, date, today } from "@/lib/format";
 import { COMMERCIAL } from "@/lib/roles";
@@ -60,12 +60,21 @@ export default async function Page({ searchParams }: { searchParams: Promise<Rec
     <>
       <PageHeader title="Central comercial" hint={`${items.length} item(ns) de todas as origens; ${late} em atraso${settings.data?.daily_capacity ? ` · capacidade diária configurada: ${settings.data.daily_capacity}` : ""}.`}>
         <div className="flex flex-wrap gap-2">
-          <form action={recalcScores}><input type="hidden" name="back" value={back} /><button className={ghostCls}>Recalcular score</button></form>
+          <form action={recalcScores}><input type="hidden" name="back" value={back} /><button className={ghostCls}>Recalcular chance</button></form>
           <Link className={ghostCls} href="/vendas">Fila de contato</Link>
           <Link className={ghostCls} href="/cadencias">Cadências</Link>
         </div>
       </PageHeader>
       <Flash params={sp} />
+      <div className="mb-4"><NextStepBanner action={<Link className={buttonCls} href="/vendas">Ir para a fila de contato</Link>}>
+        <p className="text-sm font-medium">
+          {late > 0
+            ? `${late} item(ns) em atraso de um total de ${items.length}. Comece por esses.`
+            : items.length > 0
+              ? `${items.length} item(ns) para hoje, nenhum em atraso.`
+              : "Nenhum item pendente para hoje."}
+        </p>
+      </NextStepBanner></div>
       <details className="mb-4">
         <summary className="cursor-pointer text-sm font-medium">Indicadores dos últimos 30 dias</summary>
         <dl className="mt-2 grid grid-cols-2 gap-2 text-sm sm:grid-cols-4">
@@ -73,18 +82,24 @@ export default async function Page({ searchParams }: { searchParams: Promise<Rec
         </dl>
         {report.can.finance && report.result.withoutCost > 0 && <p className="mt-1 text-xs text-muted">{report.result.withoutCost} venda(s) sem custo lançado ficam fora da margem.</p>}
       </details>
-      <form className="mb-4 grid gap-2 sm:grid-cols-3 lg:grid-cols-7">
-        <input className={inputCls} name="q" defaultValue={sp.q} placeholder="Buscar empresa ou título" aria-label="Buscar" />
-        <select className={inputCls} name="secao" defaultValue={filter.section} aria-label="Seção"><option value="">Todas as seções</option>
-          {Object.entries(SECTIONS).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select>
-        <select className={inputCls} name="alerta" defaultValue={filter.alert} aria-label="Alerta"><option value="">Todos os alertas</option>
-          {Object.entries(ALERTS).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select>
-        <select className={inputCls} name="classe" defaultValue={filter.scoreClass} aria-label="Classe do score"><option value="">Todas as classes</option>
-          <option value="A">Classe A</option><option value="B">Classe B</option><option value="C">Classe C</option></select>
-        <select className={inputCls} name="dono" defaultValue={filter.owner} aria-label="Responsável"><option value="">Todos os responsáveis</option>
-          <option value="eu">Minhas</option><option value="sem">Sem responsável</option></select>
-        <label className="flex items-center gap-2 text-sm"><input type="checkbox" name="evento" value="sem" defaultChecked={!!filter.event} /> Sem evento</label>
-        <button className={ghostCls}>Filtrar</button>
+      <form className="mb-4 flex flex-wrap items-center gap-2">
+        <input className={inputCls + " max-w-sm flex-1"} name="q" defaultValue={sp.q} placeholder="Buscar empresa ou título" aria-label="Buscar" />
+        <button className={ghostCls}>Buscar</button>
+        <details className="w-full" open={!!(filter.section || filter.alert || filter.scoreClass || filter.owner || filter.event)}>
+          <summary className="cursor-pointer text-sm font-medium text-ink2">Filtros</summary>
+          <div className="mt-2 grid gap-2 sm:grid-cols-3 lg:grid-cols-5">
+            <select className={inputCls} name="secao" defaultValue={filter.section} aria-label="Seção"><option value="">Todas as seções</option>
+              {Object.entries(SECTIONS).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select>
+            <select className={inputCls} name="alerta" defaultValue={filter.alert} aria-label="Alerta"><option value="">Todos os alertas</option>
+              {Object.entries(ALERTS).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select>
+            <select className={inputCls} name="classe" defaultValue={filter.scoreClass} aria-label="Classe da chance"><option value="">Todas as classes</option>
+              <option value="A">Classe A</option><option value="B">Classe B</option><option value="C">Classe C</option></select>
+            <select className={inputCls} name="dono" defaultValue={filter.owner} aria-label="Responsável"><option value="">Todos os responsáveis</option>
+              <option value="eu">Minhas</option><option value="sem">Sem responsável</option></select>
+            <label className="flex items-center gap-2 text-sm"><input type="checkbox" name="evento" value="sem" defaultChecked={!!filter.event} /> Sem evento</label>
+            <button className={ghostCls}>Aplicar filtros</button>
+          </div>
+        </details>
       </form>
       {!list.length ? <Empty>Nada encontrado. {items.length ? <Link className="underline" href="/hoje">Limpar filtros</Link> : <Link className="underline" href="/sinais">Ver sinais</Link>}</Empty> : (
         <div className="space-y-3">{list.map((i) => <ItemCard key={i.key} item={i} />)}</div>
@@ -112,7 +127,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<Rec
         <p className="mb-2 flex flex-wrap gap-1">
           {item.sections.map((s) => <Badge key={s} tone={s === "atrasos" ? "bad" : "neutral"}>{SECTIONS[s]}</Badge>)}
           {item.sla && <Badge tone={SLA[item.sla.state][1]}>{SLA[item.sla.state][0]}{item.sla.state === "pending" || item.sla.state === "overdue" ? ` ${date(item.sla.dueAt, tz)}` : ""}</Badge>}
-          <Badge tone={o.score_class === "A" ? "good" : "neutral"}>{o.score === null ? "Score não calculado" : o.score_class ? `Classe ${o.score_class} · ${o.score}` : `Sem classe (bloqueada) · ${o.score}`}</Badge>
+          <Badge tone={o.score_class === "A" ? "good" : "neutral"}>{o.score === null ? "Chance não calculada" : o.score_class ? `Classe ${o.score_class} · chance ${o.score}` : `Sem classe (bloqueada) · chance ${o.score}`}</Badge>
           {o.score_coverage !== null && <Badge>Cobertura {o.score_coverage}%</Badge>}
           {o.manual_priority && <Badge tone="warn">Prioridade {o.manual_priority}</Badge>}
           {item.alerts.map((a) => <Badge key={a} tone="warn">{ALERTS[a]}</Badge>)}
@@ -124,7 +139,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<Rec
         {o.priority_reason && <p className="text-sm">Motivo da prioridade: {o.priority_reason}</p>}
         {lines.length > 0 && (
           <details className="mt-2 text-sm">
-            <summary className="cursor-pointer">Como o score foi calculado</summary>
+            <summary className="cursor-pointer">Como a chance foi calculada</summary>
             <ul className="mt-1">{lines.map((l) => <li key={l.key}>{l.label}: {l.points === null ? "desconhecido" : `${l.points} de ${l.weight}`} — {l.reason}</li>)}</ul>
           </details>
         )}

@@ -78,7 +78,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<Rec
 
   return (
     <>
-      <PageHeader title="Fila de contato" hint={`${queue.length} oportunidade(s) para abordar, de todas as origens. Retornos vencidos e inbound sem resposta primeiro; depois prioridade manual e score.`}>
+      <PageHeader title="Fila de contato" hint={`${queue.length} oportunidade(s) para abordar, de todas as origens. Retornos vencidos e inbound sem resposta primeiro; depois prioridade manual e chance.`}>
         <Link className={ghostCls} href="/hoje">Central comercial</Link>
       </PageHeader>
       <Flash params={sp} />
@@ -123,7 +123,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<Rec
                   <Link className="font-medium underline" href={`/funil/${r.id}`}>{rowName(r)}</Link>
                   {awaitingReply(r) && <Badge tone="bad">Inbound sem resposta</Badge>}
                   {r.next_action_at && <Badge tone="warn">Retorno</Badge>}
-                  <Badge>{r.score_class ? `Classe ${r.score_class} (${r.score})` : "Sem score"}</Badge>
+                  <Badge>{r.score_class ? `Classe ${r.score_class} (chance ${r.score})` : "Sem chance"}</Badge>
                   <span className="text-muted">{[r.events?.name, [r.companies?.city, r.companies?.state].filter(Boolean).join("/"), owner].filter(Boolean).join(" · ")}</span>
                 </div>
                 <p className="mt-1 text-xs text-muted">{approach.label} — base: {approach.evidence}</p>

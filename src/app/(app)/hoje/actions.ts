@@ -82,6 +82,6 @@ export async function recalcScores(form: FormData) {
   } catch (e) {
     console.error(e);
   }
-  if (count < 0) fail(back, "Não foi possível recalcular os scores.");
-  saved(back, `Score recalculado em ${count} oportunidade(s).`);
+  if (count < 0) fail(back, "Não foi possível recalcular as chances.");
+  saved(back, `Chance recalculada em ${count} oportunidade(s).`);
 }
