@@ -26,6 +26,14 @@ export async function markAnswered(form: FormData) {
   done(`/leads/${id}`, "Lead marcado como respondido.");
 }
 
+export async function recalculateAll() {
+  const ctx = await requireContext(COMMERCIAL);
+  const { data, error } = await ctx.supabase.from("opportunities").select("id").eq("workspace_id", ctx.workspace.id);
+  if (error) return fail("/leads", "Não foi possível recalcular a chance.");
+  await rescore(ctx.supabase, ctx.workspace.id, data.map((o) => o.id));
+  done("/leads", `Chance recalculada para ${data.length} oportunidade(s).`);
+}
+
 export async function discardLead(form: FormData) {
   const ctx = await requireContext(COMMERCIAL);
   const id = uuid.parse(form.get("id"));

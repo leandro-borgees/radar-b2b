@@ -1,19 +1,20 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
-import { Badge, buttonCls, Card, Empty, ghostCls, inputCls, NextStepBanner, PageHeader } from "@/components/ui";
+import { Badge, buttonCls, Card, Empty, Flash, ghostCls, inputCls, NextStepBanner, PageHeader } from "@/components/ui";
 import { requireContext } from "@/lib/auth";
 import { date } from "@/lib/format";
 import { COMMERCIAL } from "@/lib/roles";
 import { clusters, counters, originsSummary } from "@/modules/leads/aggregate";
 import { isUnapproached, PROXIMITY_LABEL, STATE_LABEL, STATE_TONE, type LeadState } from "@/modules/leads/lead";
 import { loadLeads } from "./data";
+import { recalculateAll } from "./actions";
 
 export const dynamic = "force-dynamic";
 const PAGE_SIZE = 30;
 
 type Search = {
   q?: string; segmento?: string; porte?: string; proximidade?: string; contato?: string; evento?: string; p?: string;
-  nao_abordados?: string;
+  nao_abordados?: string; ok?: string; erro?: string;
 };
 
 export default async function Page({ searchParams }: { searchParams: Promise<Search> }) {
@@ -62,6 +63,16 @@ export default async function Page({ searchParams }: { searchParams: Promise<Sea
   return (
     <>
       <PageHeader title="Leads novos" hint="O que o sistema achou, de onde veio e quem abordar primeiro." />
+      <Flash params={sp} />
+
+      {(() => {
+        const semScore = leads.filter((l) => l.score === null).length;
+        return semScore > 0 ? (
+          <NextStepBanner action={<form action={recalculateAll}><button className={buttonCls}>Recalcular chance de todos</button></form>}>
+            {semScore} de {leads.length} lead(s) ainda sem chance calculada (falta ramo e/ou contato, ou nunca rodou).
+          </NextStepBanner>
+        ) : null;
+      })()}
 
       <div className="mb-4 grid gap-3 grid-cols-2 lg:grid-cols-6">
         {kpis.map((k) => (
