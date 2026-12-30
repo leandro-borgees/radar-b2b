@@ -40,7 +40,6 @@ export const NAV_GROUPS: { label: string; items: { href: string; label: string; 
     { href: "/kits", label: "Kits", roles: [...COMMERCIAL, "media"] },
     { href: "/artes", label: "Artes", roles: [...COMMERCIAL, "production"] },
     { href: "/producao", label: "Produção", roles: ["owner", "commercial_manager", "sales", "production", "finance", "partner"] },
-    { href: "/carteira", label: "Carteira e pós-venda", roles: COMMERCIAL },
   ] },
   { label: "Administração", items: [
     { href: "/agentes", label: "Agentes de IA", roles: COMMERCIAL },
@@ -48,4 +47,8 @@ export const NAV_GROUPS: { label: string; items: { href: string; label: string; 
     { href: "/configuracoes", label: "Equipe e configurações", roles: ["owner", "commercial_manager"] },
   ] },
 ];
-export const NAV = NAV_GROUPS.flatMap((g) => g.items);
+// Fora do menu (redesenho v2), mas continua existindo e alcançável pela busca `Ctrl+K` e por link direto.
+const SEARCH_ONLY: { href: string; label: string; roles: Role[] }[] = [
+  { href: "/carteira", label: "Carteira e pós-venda", roles: COMMERCIAL },
+];
+export const NAV = [...NAV_GROUPS.flatMap((g) => g.items), ...SEARCH_ONLY];

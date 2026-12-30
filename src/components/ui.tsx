@@ -1,8 +1,9 @@
 import Link from "next/link";
 
 export const inputCls = "w-full rounded-control border border-line bg-surface px-3 py-2 text-sm text-ink";
-export const buttonCls = "inline-flex items-center justify-center gap-2 rounded-full bg-green px-4 py-2 text-sm font-semibold text-white shadow-[0_6px_16px_-8px_rgba(11,91,67,.7)] hover:bg-green-deep disabled:opacity-45 disabled:shadow-none";
-export const ghostCls = "inline-flex items-center justify-center gap-2 rounded-full border border-line bg-surface px-3 py-2 text-sm text-ink2 hover:border-line2";
+/** Ação Ouro: nunca texto branco sobre Ouro (reprova contraste) — sempre texto Cofre. */
+export const buttonCls = "inline-flex items-center justify-center gap-2 rounded-full bg-gold px-4 py-2 text-sm font-semibold text-cofre shadow-gold hover:bg-gold-hover disabled:opacity-45 disabled:shadow-none";
+export const ghostCls = "inline-flex items-center justify-center gap-2 rounded-full border border-line2 bg-surface px-3 py-2 text-sm text-ink2 hover:border-gold-line hover:text-ink";
 export const dangerGhostCls = "inline-flex items-center justify-center gap-2 rounded-full px-3 py-2 text-sm text-red hover:bg-red-soft";
 
 export function PageHeader({ title, hint, children }: { title: string; hint?: string; children?: React.ReactNode }) {
@@ -34,7 +35,7 @@ export function Table({ head, label, children }: { head: string[]; label?: strin
   // Rolagem lateral no celular: a região precisa ser alcançável pelo teclado.
   return (
     <div tabIndex={0} role="group" aria-label={label ?? `Tabela: ${head.filter(Boolean).slice(0, 3).join(", ")}`}
-      className="relative overflow-x-auto rounded-card border border-line bg-surface shadow-card">
+      className="scroll-shadow-x relative overflow-x-auto rounded-card border border-line shadow-card">
       <table className="w-full min-w-[640px] text-left text-sm [&_td]:border-t [&_td]:border-line [&_td]:px-4 [&_td]:py-3 [&_th]:bg-surface2 [&_th]:px-4 [&_th]:py-3">
         <thead><tr>{head.map((h) => (
           <th key={h} scope="col" className="text-xs font-bold uppercase tracking-wide text-muted">{h || <span className="sr-only">Ações</span>}</th>
@@ -81,18 +82,19 @@ export function Pagination({ page, hasNext, base }: { page: number; hasNext: boo
 /** Indicador (KPI): número grande só aqui, nunca espalhado pela tela. */
 export function IndicatorCard({ label, value, hint, icon }: { label: string; value: React.ReactNode; hint?: string; icon?: React.ReactNode }) {
   return (
-    <div className="rounded-card border border-line bg-surface p-4 shadow-card">
-      <p className="flex items-center gap-1.5 text-[12.5px] font-semibold text-muted">{icon}{label}</p>
+    <div className="relative overflow-hidden rounded-card border border-line bg-surface p-4 pl-[18px] shadow-card">
+      <span aria-hidden="true" className="absolute inset-y-0 left-0 w-[3.5px] bg-gold" />
+      <p className="flex items-center gap-1.5 text-[11.5px] font-bold uppercase tracking-wide text-muted">{icon}{label}</p>
       <p className="num my-0.5 text-[29px] font-extrabold leading-tight tracking-tight text-ink">{value}</p>
       {hint && <p className="text-[12.5px] text-muted">{hint}</p>}
     </div>
   );
 }
 
-/** Faixa de próximo passo — no máximo uma por tela (regra do redesenho). */
+/** Faixa de destaque Cofre — no máximo uma por tela (início, hoje, catálogo e relatórios). */
 export function NextStepBanner({ children, action }: { children: React.ReactNode; action?: React.ReactNode }) {
   return (
-    <div className="flex flex-col items-start gap-3 rounded-card bg-green-deep p-5 text-[#EAF2EC] sm:flex-row sm:items-center">
+    <div className="flex flex-col items-start gap-3 rounded-card bg-cofre-deep p-5 text-gelo sm:flex-row sm:items-center">
       <div className="flex-1">{children}</div>
       {action}
     </div>

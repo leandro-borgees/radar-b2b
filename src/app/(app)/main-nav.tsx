@@ -17,7 +17,7 @@ const MOBILE_SHORTCUTS: Item[] = [
 const MOBILE_ICON = { "/hoje": IconToday, "/vendas": IconPhone, "/funil": IconFunnel, "/whatsapp": NAV_ICON["/whatsapp"] };
 
 /** No desktop é a sidebar agrupada; no celular, barra inferior fixa + "Mais" com os 6 grupos. */
-export function MainNav({ groups, signOutAction }: { groups: Group[]; signOutAction: () => void }) {
+export function MainNav({ groups, signOutAction, workspaceName, roleLabel }: { groups: Group[]; signOutAction: () => void; workspaceName: string; roleLabel: string }) {
   const pathname = usePathname();
   const button = useRef<HTMLButtonElement>(null);
   const [menu, setMenu] = useState({ pathname, open: false });
@@ -30,18 +30,18 @@ export function MainNav({ groups, signOutAction }: { groups: Group[]; signOutAct
 
   return (
     <>
-      {/* Desktop: sidebar agrupada, sempre visível. */}
+      {/* Desktop: sidebar agrupada, sempre visível — única massa escura (Verde Cofre). */}
       <nav aria-label="Principal" className="mt-4 hidden flex-col gap-1 md:flex">
         {groups.map((g) => (
           <div key={g.label} role="group" aria-label={g.label} className="mb-2 flex flex-col gap-1">
-            <p aria-hidden="true" className="px-3 pt-2 text-[11px] font-bold uppercase tracking-wider text-ink2">{g.label}</p>
+            <p aria-hidden="true" className="px-3 pt-2 text-[10.5px] font-bold uppercase tracking-wider text-gold/85">{g.label}</p>
             {g.items.map((n) => {
               const Icon = NAV_ICON[n.href];
               const isActive = n.href === active;
               return (
                 <Link key={n.href} href={n.href} aria-current={isActive ? "page" : undefined}
-                  className={`flex items-center gap-2.5 whitespace-nowrap rounded-control px-3 py-2 text-sm font-medium ${isActive ? "bg-green-soft text-green-ink" : "text-ink2 hover:bg-bg2"}`}>
-                  {Icon && <Icon className={isActive ? "text-green" : "text-faint"} />}
+                  className={`flex items-center gap-2.5 whitespace-nowrap rounded-control px-3 py-2 text-sm font-medium ${isActive ? "bg-gold/[.18] text-gold shadow-[inset_2.5px_0_0_var(--color-gold)]" : "text-gelo/85 hover:bg-gelo/10 hover:text-white"}`}>
+                  {Icon && <Icon className={isActive ? "text-gold" : "text-gelo/60"} />}
                   {n.label}
                 </Link>
               );
@@ -58,8 +58,9 @@ export function MainNav({ groups, signOutAction }: { groups: Group[]; signOutAct
           const isActive = n.href === active;
           return (
             <Link key={n.href} href={n.href} aria-current={isActive ? "page" : undefined}
-              className={`flex flex-col items-center gap-0.5 rounded-control px-1 py-1.5 text-[11px] font-semibold ${isActive ? "text-green-ink" : "text-muted"}`}>
-              <Icon className={isActive ? "text-green" : undefined} />
+              className={`relative flex flex-col items-center gap-0.5 rounded-control px-1 py-1.5 text-[11px] font-semibold ${isActive ? "text-cofre" : "text-muted"}`}>
+              {isActive && <span aria-hidden="true" className="absolute -top-1.5 h-[3px] w-6 rounded-full bg-gold" />}
+              <Icon className={isActive ? "text-gold-deep" : undefined} />
               {n.label}
             </Link>
           );
@@ -76,15 +77,28 @@ export function MainNav({ groups, signOutAction }: { groups: Group[]; signOutAct
           onClick={() => setOpen(false)} onKeyDown={(e) => { if (e.key === "Escape") { setOpen(false); button.current?.focus(); } }}>
           <div className="max-h-[75vh] w-full overflow-y-auto rounded-t-card border-t border-line bg-surface p-4 pb-8" onClick={(e) => e.stopPropagation()}>
             <button type="button" onClick={() => setOpen(false)} className="mb-3 ml-auto block text-sm font-semibold text-ink2">Fechar</button>
+            {/* Trocar de empresa só aparece aqui no celular — no desktop é o cartão no topo da sidebar. */}
+            <Link href="/operacoes" onClick={() => setOpen(false)}
+              className="mb-3 flex w-full items-center gap-2 rounded-control border border-line bg-surface2 px-3 py-2.5 text-left text-sm hover:border-line2">
+              <span className="leading-tight">
+                <b className="block text-[13.5px] font-semibold text-ink">{workspaceName}</b>
+                <span className="text-xs text-muted">{roleLabel} · trocar empresa</span>
+              </span>
+            </Link>
             {groups.map((g) => (
               <div key={g.label} className="mb-3">
-                <p className="px-1 pb-1 text-[11px] font-bold uppercase tracking-wider text-ink2">{g.label}</p>
-                {g.items.map((n) => (
-                  <Link key={n.href} href={n.href} onClick={() => setOpen(false)}
-                    className="flex items-center gap-2.5 rounded-control px-3 py-2.5 text-sm font-medium text-ink2 hover:bg-bg2">
-                    {n.label}
-                  </Link>
-                ))}
+                <p className="px-1 pb-1 text-[10.5px] font-bold uppercase tracking-wider text-gold-deep">{g.label}</p>
+                {g.items.map((n) => {
+                  const Icon = NAV_ICON[n.href];
+                  const isActive = n.href === active;
+                  return (
+                    <Link key={n.href} href={n.href} onClick={() => setOpen(false)} aria-current={isActive ? "page" : undefined}
+                      className={`flex items-center gap-2.5 rounded-control px-3 py-2.5 text-sm font-medium ${isActive ? "bg-gold-soft text-cofre shadow-[inset_2.5px_0_0_var(--color-gold)]" : "text-ink2 hover:bg-bg2 hover:text-cofre"}`}>
+                      {Icon && <Icon className={isActive ? "text-gold-deep" : "text-faint"} />}
+                      {n.label}
+                    </Link>
+                  );
+                })}
               </div>
             ))}
             <form action={signOutAction} className="border-t border-line pt-3">

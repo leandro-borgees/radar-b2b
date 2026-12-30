@@ -1,6 +1,5 @@
 import Link from "next/link";
 import { IconBell } from "@/components/icons";
-import { ghostCls } from "@/components/ui";
 import { requireContext } from "@/lib/auth";
 import { COMMERCIAL, NAV, NAV_GROUPS, ROLE_LABEL } from "@/lib/roles";
 import { signOut } from "../login/actions";
@@ -17,27 +16,37 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   const groups = NAV_GROUPS.map((g) => ({ ...g, items: g.items.filter((n) => n.roles.includes(role)) }))
     .filter((g) => g.items.length);
   const groupsForNav = groups.map((g) => ({ label: g.label, items: g.items.map(({ href, label }) => ({ href, label })) }));
-  const searchEntries = NAV.filter((n) => n.roles.includes(role)).map(({ href, label }) => ({ href, label }));
+  // Grupo de cada rota (igual ao da sidebar); o que não está em nenhum grupo (ex.: Carteira,
+  // fora do menu) entra em "Outras telas" — ainda achável pela busca, só não no menu.
+  const groupOf = new Map(NAV_GROUPS.flatMap((g) => g.items.map((n) => [n.href, g.label] as const)));
+  const searchEntries = NAV.filter((n) => n.roles.includes(role))
+    .map(({ href, label }) => ({ href, label, group: groupOf.get(href) ?? "Outras telas" }));
 
   return (
     <div className="min-h-screen bg-bg md:flex">
       <a href="#conteudo" className="sr-only focus:not-sr-only focus:absolute focus:left-2 focus:top-2 focus:z-50 focus:rounded-control focus:bg-surface focus:px-3 focus:py-2">Pular para o conteúdo</a>
-      <aside className="border-b border-line bg-surface2 p-4 md:sticky md:top-0 md:h-screen md:w-60 md:shrink-0 md:overflow-y-auto md:border-b-0 md:border-r">
-        <div className="flex items-center gap-2.5 pb-3">
-          <span aria-hidden="true" className="grid h-8 w-8 place-items-center rounded-control bg-green text-sm font-extrabold text-white">R</span>
-          <div className="leading-tight">
-            <b className="block text-[15px] font-bold tracking-tight text-ink">Radar B2B</b>
-            <span className="text-xs text-ink2">Brindes que vendem</span>
+      {/* No celular o shell fica só na barra inferior (MainNav) + busca do header — marca e troca de
+          empresa são conteúdo de desktop, pra não comer a primeira tela (correção pós-merge). */}
+      <aside className="md:sticky md:top-0 md:h-screen md:w-60 md:shrink-0 md:overflow-y-auto md:bg-gradient-to-b md:from-cofre md:to-cofre-deep md:p-3.5 md:text-gelo">
+        <div className="hidden md:block">
+          <div className="flex items-center gap-2.5 pb-3">
+            <span aria-hidden="true" className="grid h-9 w-9 shrink-0 place-items-center rounded-[11px] bg-gold text-sm font-extrabold text-cofre shadow-gold">R</span>
+            <div className="leading-tight">
+              <b className="block text-[15px] font-bold tracking-tight text-white">Radar B2B</b>
+              <span className="text-xs text-gelo/70">Brindes que vendem</span>
+            </div>
           </div>
+          <Link href="/operacoes" className="mb-1 flex w-full items-center gap-2 rounded-control border border-gelo/15 bg-gelo/[.07] px-3 py-2 text-left text-sm hover:border-gold-line/60">
+            <span className="leading-tight">
+              <b className="block text-[13.5px] font-semibold text-white">{workspace.name}</b>
+              <span className="text-xs text-gelo/70">{ROLE_LABEL[role]} · trocar empresa</span>
+            </span>
+          </Link>
         </div>
-        <Link href="/operacoes" className="mb-1 flex w-full items-center gap-2 rounded-control border border-line bg-surface px-3 py-2 text-left text-sm hover:border-line2">
-          <span className="leading-tight">
-            <b className="block text-[13.5px] font-semibold text-ink">{workspace.name}</b>
-            <span className="text-xs text-muted">{ROLE_LABEL[role]} · trocar empresa</span>
-          </span>
-        </Link>
-        <MainNav groups={groupsForNav} signOutAction={signOut} />
-        <form action={signOut} className="mt-4 hidden md:block"><button className={ghostCls}>Sair</button></form>
+        <MainNav groups={groupsForNav} signOutAction={signOut} workspaceName={workspace.name} roleLabel={ROLE_LABEL[role]} />
+        <form action={signOut} className="mt-4 hidden md:block">
+          <button className="inline-flex items-center justify-center gap-2 rounded-full border border-gelo/15 bg-gelo/[.07] px-3 py-2 text-sm text-gelo/85 hover:bg-gelo/10 hover:text-white">Sair</button>
+        </form>
       </aside>
       <div className="min-w-0 flex-1">
         <header className="sticky top-0 z-30 flex items-center gap-3 border-b border-line bg-bg/90 px-5 py-3 backdrop-blur">
@@ -50,7 +59,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
                 <span aria-hidden="true" className="absolute right-2 top-2 h-2 w-2 rounded-full border-2 border-surface bg-amber" />
               </Link>
             )}
-            <span aria-hidden="true" className="grid h-8 w-8 place-items-center rounded-full bg-green-deep text-xs font-bold text-[#F3EFE2]">
+            <span aria-hidden="true" className="grid h-8 w-8 place-items-center rounded-full bg-cofre-deep text-xs font-bold text-gelo">
               {ROLE_LABEL[role].slice(0, 2).toUpperCase()}
             </span>
           </div>
