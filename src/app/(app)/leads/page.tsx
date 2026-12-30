@@ -95,12 +95,12 @@ export default async function Page({ searchParams }: { searchParams: Promise<Sea
       </div>
 
       {semScore > 0 && (
-        <p className="mb-4 text-sm text-muted">
-          {semScore} {plural(semScore, "lead", "leads")} ainda sem chance calculada (nunca foi calculada).{" "}
-          <form action={recalculateAll} className="inline">
-            <button className={ghostCls + " ml-1 !px-2 !py-1 text-xs"}>Recalcular agora</button>
+        <div className="mb-4 flex flex-wrap items-center gap-2 text-sm text-muted">
+          <span>{semScore} {plural(semScore, "lead", "leads")} ainda sem chance calculada (nunca foi calculada).</span>
+          <form action={recalculateAll}>
+            <button className={ghostCls + " !px-2 !py-1 text-xs"}>Recalcular agora</button>
           </form>
-        </p>
+        </div>
       )}
 
       {!leads.length ? (
