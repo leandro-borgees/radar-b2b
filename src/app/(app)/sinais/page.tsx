@@ -250,7 +250,10 @@ export default async function Page({ searchParams }: { searchParams: Promise<Par
                   return candidates.length > 0 && (
                     <p className="mt-2 text-sm text-stone-600">
                       Canal(is) possível(is), não verificado(s): {candidates.map((c, i) =>
-                        <span key={i}>{i > 0 && "; "}{CHANNEL_LABEL[c.channel]}: {c.value}{c.kind && ` (${CONTACT_KIND_LABEL[c.kind as keyof typeof CONTACT_KIND_LABEL] ?? c.kind})`}</span>)}
+                        <span key={i}>{i > 0 && "; "}{CHANNEL_LABEL[c.channel]}: {c.value}
+                          {c.kind && ` (${CONTACT_KIND_LABEL[c.kind as keyof typeof CONTACT_KIND_LABEL] ?? c.kind})`}
+                          {c.sourceUrl && <> — <a href={c.sourceUrl} target="_blank" rel="noreferrer" className="underline">fonte</a></>}
+                        </span>)}
                     </p>
                   );
                 })()}

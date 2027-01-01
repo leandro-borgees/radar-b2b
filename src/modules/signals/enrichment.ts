@@ -6,26 +6,71 @@ import { anthropicWebSearch, type SearchDeps } from "@/modules/intel/web-search"
 import { CONTACT_KIND_LABEL, type ContactKind } from "./commercial-knowledge";
 import type { Kind } from "./signal";
 
-export type ContactCandidate = { channel: "site" | "email" | "phone"; value: string; verified: false };
+export type ContactCandidate = { channel: "site" | "email" | "phone"; value: string; verified: false; sourceUrl?: string | null };
 
 const EMAIL_RE = /[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/g;
 const SITE_RE = /https?:\/\/[^\s),.]+(?:\.[^\s),.]+)*/g;
 const PHONE_RE = /\(?\d{2}\)?[\s.-]?\d{4,5}[\s.-]?\d{4}/g;
 
-/** Extração pura, sem rede: nunca inventa canal, só lê o que já está no texto. */
-export function parseContactCandidates(text: string): ContactCandidate[] {
+/**
+ * Telefone BR válido (pedido do dono, 01/01/2027): DDD (2) + número fixo (8) ou celular (9), sem o
+ * código do país ou com ele (55) removido antes de contar. Qualquer outra contagem de dígitos é
+ * lixo de extração (ex.: "55 113154421", achado real na homologação) — nunca apresentado como canal.
+ */
+export function isValidBrPhone(value: string): boolean {
+  let digits = value.replace(/\D/g, "");
+  if (digits.length >= 12 && digits.startsWith("55")) digits = digits.slice(2);
+  if (digits.length === 10) return true; // fixo: DDD (2) + número (8)
+  // celular: DDD (2) + 9 dígitos, e o nono dígito (desde a unificação) sempre começa com 9 — sem
+  // isso, "55 113154421" (achado real na homologação) passaria por válido só pela contagem.
+  if (digits.length === 11) return digits[2] === "9";
+  return false;
+}
+
+/**
+ * Assessoria/agência de imprensa (pedido do dono, 01/01/2027): nunca é quem compra brindes, mesmo
+ * sendo um canal oficial e verificável — achado real na homologação (fsb.com.br, golin.com).
+ */
+const PRESS_KEYWORDS = /imprensa|assessoria.?de.?imprensa|\bpress\b|\bmedia\b/i;
+const PRESS_AGENCY_DOMAINS = ["fsb.com.br", "golin.com", "edelman.com", "webershandwick.com", "ogilvy.com",
+  "bcw-global.com", "apcomunicacao.com.br", "rpmacomunicacao.com.br", "grupocdn.com.br"];
+export function isPressContact(value: string): boolean {
+  if (PRESS_KEYWORDS.test(value)) return true;
+  const domain = value.split("@")[1]?.toLowerCase();
+  return domain != null && PRESS_AGENCY_DOMAINS.some((d) => domain === d || domain.endsWith(`.${d}`));
+}
+
+/** Endereço/telefone genérico de recepção (info@, contato@, central@, sac@...): nunca prova que chega ao departamento certo. */
+const GENERIC_LOCAL_PART = /^(info|contato|contact|central|sac|atendimento|faleconosco|comercial|vendas)@/i;
+
+/** Extração pura, sem rede: nunca inventa canal, só lê o que já está no texto; telefone inválido nunca vira candidato. */
+export function parseContactCandidates(text: string, sourceUrl: string | null = null): ContactCandidate[] {
   const found: ContactCandidate[] = [];
   const seen = new Set<string>();
   const add = (channel: ContactCandidate["channel"], value: string) => {
     const key = `${channel}:${value}`;
     if (seen.has(key)) return;
     seen.add(key);
-    found.push({ channel, value, verified: false });
+    found.push({ channel, value, verified: false, sourceUrl });
   };
   for (const m of text.match(SITE_RE) ?? []) add("site", m);
   for (const m of text.match(EMAIL_RE) ?? []) add("email", m);
-  for (const m of text.match(PHONE_RE) ?? []) add("phone", m.trim());
+  for (const m of text.match(PHONE_RE) ?? []) { const v = m.trim(); if (isValidBrPhone(v)) add("phone", v); }
   return found;
+}
+
+/**
+ * Corrige o `kind` de um candidato já extraído, sem nenhuma chamada de IA (pedido do dono,
+ * 01/01/2027): assessoria de imprensa nunca é relevante para compras, e um endereço/telefone
+ * genérico de recepção não prova que chega ao departamento específico que a consulta mirava — por
+ * mais que a consulta tenha pedido um departamento, a resposta pode ter devolvido só a recepção.
+ */
+export function correctContactKind<T extends { channel: ContactCandidate["channel"]; value: string; kind: ContactKind }>(c: T): T {
+  if (c.channel === "email" && isPressContact(c.value)) return { ...c, kind: "press" };
+  // "department" só se sustenta com um marcador explícito no e-mail (ex.: marketing@, eventos@);
+  // um telefone isolado, ou um e-mail de recepção genérico, nunca prova que chega ao setor certo.
+  if (c.kind === "department" && (c.channel === "phone" || GENERIC_LOCAL_PART.test(c.value))) return { ...c, kind: "institutional" };
+  return c;
 }
 
 export type ContactOutcome = { candidates: ContactCandidate[] } | { error: string };
@@ -101,7 +146,7 @@ export async function discoverContacts(
   company: { name: string; domain?: string | null; city?: string | null; kind: Kind; storedText: string },
 ): Promise<DiscoveryOutcome> {
   const stored = parseContactCandidates(company.storedText);
-  if (stored.length) return { candidates: stored.map((c) => ({ ...c, kind: "institutional" as const })), source: "stored" };
+  if (stored.length) return { candidates: stored.map((c) => correctContactKind({ ...c, kind: "institutional" as const })), source: "stored" };
 
   const queries = targetedContactQueries(company, company.kind);
   const economy = anthropicWebSearch(deps.economy);
@@ -109,7 +154,8 @@ export async function discoverContacts(
   const primary = queries[0];
   const first = await economy.search({ system: primary.system, prompt: primary.prompt, purpose: "signal_contact_enrichment" });
   if ("error" in first) return first;
-  const fromEconomy = parseContactCandidates(first.text).map((c) => ({ ...c, kind: primary.kind }));
+  const firstUrl = first.trace.hits[0]?.url ?? null;
+  const fromEconomy = parseContactCandidates(first.text, firstUrl).map((c) => correctContactKind({ ...c, kind: primary.kind }));
   if (fromEconomy.length) return { candidates: fromEconomy, source: "economy" };
 
   // Econômico veio vazio/ambíguo: escala uma única vez para o padrão, com a pergunta mais genérica (institucional).
@@ -118,7 +164,8 @@ export async function discoverContacts(
   const fallback = queries[queries.length - 1];
   const second = await standard.search({ system: fallback.system, prompt: fallback.prompt, purpose: "signal_contact_enrichment" });
   if ("error" in second) return second;
-  return { candidates: parseContactCandidates(second.text).map((c) => ({ ...c, kind: fallback.kind })), source: "standard" };
+  const secondUrl = second.trace.hits[0]?.url ?? null;
+  return { candidates: parseContactCandidates(second.text, secondUrl).map((c) => correctContactKind({ ...c, kind: fallback.kind })), source: "standard" };
 }
 
 export { CONTACT_KIND_LABEL };

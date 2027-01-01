@@ -55,5 +55,5 @@ export function computeReadiness(s: {
   if (!best || !best.kind) return "needs_enrichment";
   if (USEFUL_KINDS.has(best.kind)) return best.verified ? "ready_to_approach" : "useful_contact_found";
   if (best.kind === "institutional") return "institutional_contact_found";
-  return "needs_enrichment"; // sales_channel/stale/none não contam como contato útil para prospecção
+  return "needs_enrichment"; // sales_channel/press/stale/none não contam como contato útil para prospecção
 }

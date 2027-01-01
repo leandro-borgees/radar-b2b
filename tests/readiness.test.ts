@@ -24,6 +24,10 @@ describe("computeReadiness — prontidão comercial (pedido do dono, 01/01/2027)
     expect(computeReadiness({ ...base, contacts: [{ kind: "none" }] })).toBe("needs_enrichment");
   });
 
+  it("assessoria de imprensa nunca é tratada como relevante para compras (pedido do dono, 01/01/2027)", () => {
+    expect(computeReadiness({ ...base, contacts: [{ kind: "press" }] })).toBe("needs_enrichment");
+  });
+
   it("contato institucional genérico localizado", () => {
     expect(computeReadiness({ ...base, contacts: [{ kind: "institutional" }] })).toBe("institutional_contact_found");
   });

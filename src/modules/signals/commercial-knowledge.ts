@@ -143,9 +143,12 @@ export const CONTACT_KINDS = [
   { kind: "supplier_channel", label: "Canal destinado a fornecedores", priority: 3 },
   { kind: "business_whatsapp", label: "WhatsApp empresarial", priority: 4 },
   { kind: "institutional", label: "Telefone ou e-mail institucional", priority: 5 },
-  { kind: "sales_channel", label: "Canal de vendas da empresa para os próprios clientes dela (não é quem compra brindes)", priority: 6 },
-  { kind: "stale", label: "Contato antigo ou não verificado", priority: 7 },
-  { kind: "none", label: "Contato não encontrado", priority: 8 },
+  // Assessoria/agência de imprensa (pedido do dono, 01/01/2027): achado real na homologação — nunca
+  // quem compra brindes, mesmo sendo um canal oficial e verificável da empresa.
+  { kind: "press", label: "Assessoria de imprensa (não é quem compra)", priority: 6 },
+  { kind: "sales_channel", label: "Canal de vendas da empresa para os próprios clientes dela (não é quem compra brindes)", priority: 7 },
+  { kind: "stale", label: "Contato antigo ou não verificado", priority: 8 },
+  { kind: "none", label: "Contato não encontrado", priority: 9 },
 ] as const;
 export type ContactKind = (typeof CONTACT_KINDS)[number]["kind"];
 export const CONTACT_KIND_LABEL: Record<ContactKind, string> =
