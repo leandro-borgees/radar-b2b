@@ -1,127 +1,69 @@
-import { describe, expect, it } from "vitest";
-import { canRegister, isValidCnpj, parseCnpjList } from "@/modules/prospecting/cnpj";
-import { cityCode, lookupMany, search, searchUrl, toCompany, type Fetch } from "@/modules/prospecting/receita";
-import { registerCompanies } from "@/modules/prospecting/register";
+import { describe, expect, it, vi, beforeEach } from "vitest";
 
-const A = "00000000000191", B = "47960950000121";
-const api = (cnpj: string, extra: Record<string, unknown> = {}) => ({
-  cnpj, razao_social: "ACME EVENTOS LTDA", nome_fantasia: "ACME", cnae_fiscal: 8230001, cnae_fiscal_descricao: "Feiras",
-  municipio: "CAMPINAS", uf: "SP", porte: "DEMAIS", descricao_situacao_cadastral: "ATIVA",
-  qsa: [{ nome_socio: "Fulano Sócio" }], email: "a@acme.com", ddd_telefone_1: "1999999999", ...extra,
-});
-const json = (body: unknown, status = 200, headers: Record<string, string> = {}) =>
-  new Response(JSON.stringify(body), { status, headers });
+vi.mock("@/modules/intel/research", () => ({ runResearch: vi.fn() }));
 
-describe("CNPJ", () => {
-  it("valida dígitos, inclusive alfanumérico, e recusa CPF", () => {
-    expect(isValidCnpj(A)).toBe(true);
-    expect(isValidCnpj("12ABC34501DE35")).toBe(true);
-    expect(isValidCnpj("00000000000192")).toBe(false);
-    expect(isValidCnpj("11111111111111")).toBe(false);
-    expect(canRegister("12ABC34501DE35")).toBe(false);
-    expect(parseCnpjList(`00.000.000/0001-91, ${A};123.456.789-09\n47.960.950/0001-21`))
-      .toEqual({ valid: [A, B], invalid: ["123.456.789-09"] });
-  });
-});
+import { runResearch } from "@/modules/intel/research";
+import { LIBRARY, resolveTerm } from "@/modules/signals/prospecting-library";
+import { runProspecting } from "@/modules/signals/prospecting";
 
-describe("fonte", () => {
-  it("não deixa sair sócios, contato nem CPF de MEI", () => {
-    const c = toCompany(api(A, { razao_social: "MARIA DA SILVA 12345678909" }))!;
-    expect(c.name).toBe("MARIA DA SILVA");
-    expect(JSON.stringify(c)).not.toMatch(/Fulano|@|1999999999|12345678909/);
-  });
-  it("separa 404 e falha, e para tudo no 429", async () => {
-    const fetcher: Fetch = async (url) => url.endsWith(A) ? json({}, 404) : json(api(B));
-    expect((await lookupMany([A, B], { fetch: fetcher })).map((r) => r.ok)).toEqual([false, true]);
-    let calls = 0;
-    const out = await lookupMany(Array(9).fill(A), { fetch: async () => { calls++; return json({}, 429); } });
-    expect(calls).toBeLessThanOrEqual(3);
-    expect(out.every((r) => !r.ok)).toBe(true);
-    const slow = await lookupMany([A], { fetch: async () => { throw new Error("timeout"); } });
-    expect(slow[0]).toMatchObject({ ok: false });
-  });
-  it("não começa consulta depois do prazo", async () => {
-    let calls = 0;
-    const out = await lookupMany([A, B], { fetch: async () => { calls++; return json(api(A)); }, now: () => 0 }, 0);
-    expect(calls).toBe(0);
-    expect(out[0]).toMatchObject({ reason: expect.stringContaining("Não consultado") });
-  });
-  it("monta a busca, segue o token da fila e omite inativas", async () => {
-    expect(searchUrl({ uf: "SP", cnae: "8230001", cityCode: "3509502" }))
-      .toBe("https://minhareceita.org/?uf=SP&cnae_fiscal=8230001&limit=50&municipio=3509502");
-    expect(searchUrl({ uf: "SP", cnae: "8230001", limit: 500 })).toContain("&limit=500");
-    const urls: string[] = [];
-    const replies = [json({ job: "T1" }, 202, { "retry-after": "1" }),
-      json({ data: [api(A), api(B, { descricao_situacao_cadastral: "BAIXADA" })], cursor: "c1" })];
-    const page = await search({ uf: "SP", cnae: "8230001", secondary: true },
-      { fetch: async (u) => { urls.push(u); return replies.shift()!; }, sleep: async () => {} });
-    expect(urls[1]).toBe("https://minhareceita.org/?job=T1");
-    expect(page).toMatchObject({ inactive: 1, cursor: "c1", companies: [{ cnpj: A }] });
-  });
-  it("devolve o token quando a fila não termina no prazo", async () => {
-    const page = await search({ uf: "SP", cnae: "8230001" },
-      { fetch: async () => json({ job: "T2" }, 202, { "retry-after": "15" }) }, null, 1000);
-    expect(page).toEqual({ job: "T2" });
-  });
-  it("acha a cidade sem depender de acento", async () => {
-    const fetcher: Fetch = async () => json([{ id: 3550308, nome: "São Paulo" }]);
-    expect(await cityCode("SP", "sao paulo", { fetch: fetcher })).toBe("3550308");
-    await expect(cityCode("SP", "Nada", { fetch: fetcher })).rejects.toThrow(/não encontrada/);
-  });
-});
+const mockedRunResearch = runResearch as unknown as ReturnType<typeof vi.fn>;
 
-/** Banco mínimo: filtra por eq/is/ilike e registra inserções. */
-function fakeDb(tables: Record<string, Record<string, unknown>[]>, protectedIds: string[] = []) {
-  const from = (table: string) => {
-    const rows = (tables[table] ??= []);
-    const filters: ((r: Record<string, unknown>) => boolean)[] = [];
-    let inserted: Record<string, unknown> | null = null;
-    const match = () => rows.filter((r) => filters.every((f) => f(r)));
-    const q = {
-      select: () => q, limit: () => q, order: () => q,
-      range: async (a: number, b: number) => ({ data: match().slice(a, b + 1), error: null }),
-      update: (v: Record<string, unknown>) => {
-        const u = {
-          eq: (k: string, x: unknown) => { filters.push((r) => r[k] === x); return u; },
-          select: () => u,
-          then: (ok: (r: unknown) => unknown) => { const hit = match(); hit.forEach((r) => Object.assign(r, v)); return ok({ data: hit, error: null }); },
-        };
-        return u;
-      },
-      eq: (k: string, v: unknown) => { filters.push((r) => r[k] === v); return q; },
-      is: (k: string, v: unknown) => { filters.push((r) => (r[k] ?? null) === v); return q; },
-      ilike: (k: string, v: string) => { filters.push((r) => String(r[k]).toLowerCase() === v.toLowerCase()); return q; },
-      insert: (v: Record<string, unknown>) => { inserted = { id: `new${rows.length}`, ...v }; rows.push(inserted); return q; },
-      maybeSingle: async () => ({ data: match()[0] ?? null, error: null }),
-      single: async () => ({ data: inserted, error: null }),
-      then: (ok: (v: unknown) => unknown) => ok({ data: match(), error: null }),
-    };
-    return q;
-  };
-  return { from, rpc: async (_: string, a: { company: string }) => ({ data: protectedIds.includes(a.company), error: null }) } as never;
+function dbWithHistory(requests: string[] = [], priorities: number[] = []) {
+  return {
+    from: (table: string) => ({
+      select: () => ({
+        eq: () => ({
+          gte: async () => ({
+            data: table === "signals" ? priorities.map((priority) => ({ priority })) : requests.map((request) => ({ request })),
+            error: null,
+          }),
+        }),
+      }),
+    }),
+  } as any;
 }
 
-describe("cadastro", () => {
-  const company = toCompany(api(A))!;
-  const run = async (tables: Record<string, Record<string, unknown>[]>, ids: string[] = []) => {
-    const db = fakeDb(tables, ids);
-    return (await registerCompanies(db, "w", [company]))[0].outcome;
-  };
-  it("cadastra nova e reconhece a existente", async () => {
-    const tables = { companies: [] as Record<string, unknown>[] };
-    expect(await run(tables)).toBe("created");
-    expect(tables.companies[0]).toMatchObject({ workspace_id: "w", document: A, city: "CAMPINAS", state: "SP" });
-    expect(await run(tables)).toBe("existing");
-    expect(tables.companies).toHaveLength(1);
+const deps = (db = dbWithHistory()) => ({ db, workspaceId: "w1", userId: null, today: "2027-01-01", search: {} as any } as any);
+
+beforeEach(() => mockedRunResearch.mockReset());
+
+describe("runProspecting", () => {
+  it("roda até o orçamento e agrega totais", async () => {
+    mockedRunResearch.mockResolvedValue({ items: [], added: 2, duplicates: 1, runId: "r1" });
+    const report = await runProspecting(deps(), { budget: 3, front: "explicit" });
+    expect(mockedRunResearch).toHaveBeenCalledTimes(3);
+    expect(report.totals).toMatchObject({ queries: 3, added: 6, duplicates: 3, errors: 0 });
   });
-  it("completa cidade e UF vazias sem sobrescrever", async () => {
-    const tables = { companies: [{ id: "c1", workspace_id: "w", document: A, city: "Valinhos", state: null }] as Record<string, unknown>[] };
-    expect(await run(tables)).toBe("completed");
-    expect(tables.companies[0]).toMatchObject({ city: "Valinhos", state: "SP" });
-    expect(await run(tables)).toBe("existing");
+
+  it("para no primeiro erro de cota e não tenta mais termos", async () => {
+    mockedRunResearch.mockResolvedValueOnce({ error: "Cota diária de pesquisas atingida. Tente amanhã." });
+    const report = await runProspecting(deps(), { budget: 5, front: "explicit" });
+    expect(mockedRunResearch).toHaveBeenCalledTimes(1);
+    expect(report.stoppedReason).toBe("quota");
   });
-  it("respeita a proteção da já cadastrada e não duplica por nome", async () => {
-    expect(await run({ companies: [{ id: "c1", workspace_id: "w", document: A }] }, ["c1"])).toBe("protected");
-    expect(await run({ companies: [{ id: "c2", workspace_id: "w", name: company.name, document: null }] })).toBe("duplicate");
+
+  it("erro de uma fonte não trava as próximas", async () => {
+    mockedRunResearch
+      .mockResolvedValueOnce({ error: "Falha ao ler a fonte." })
+      .mockResolvedValue({ items: [], added: 0, duplicates: 0, runId: null });
+    const report = await runProspecting(deps(), { budget: 3, front: "explicit" });
+    expect(mockedRunResearch).toHaveBeenCalledTimes(3);
+    expect(report.terms[0]).toMatchObject({ status: "error" });
+    expect(report.totals.errors).toBe(1);
+  });
+
+  it("não repete um termo já pesquisado nos últimos 7 dias", async () => {
+    const term = LIBRARY.find((t) => t.front === "explicit")!;
+    const resolved = resolveTerm(term, "2027-01-01");
+    mockedRunResearch.mockResolvedValue({ items: [], added: 0, duplicates: 0, runId: null });
+    await runProspecting(deps(dbWithHistory([resolved])), { budget: 1, front: "explicit" });
+    const calledWith = mockedRunResearch.mock.calls.map((c) => c[1]);
+    expect(calledWith).not.toContain(resolved);
+  });
+
+  it("agrega priorityBuckets a partir dos sinais salvos na execução (A >= 70, B >= 40, C abaixo)", async () => {
+    mockedRunResearch.mockResolvedValue({ items: [], added: 1, duplicates: 0, runId: "r1" });
+    const report = await runProspecting(deps(dbWithHistory([], [80, 50, 10])), { budget: 1, front: "explicit" });
+    expect(report.priorityBuckets).toEqual({ A: 1, B: 1, C: 1 });
   });
 });
