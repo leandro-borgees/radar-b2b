@@ -49,12 +49,17 @@ export async function findContactChannels(deps: SearchDeps,
  * definitivo, confirma com uma busca extra os seis pontos abaixo. Não muda status nem cluster sozinha
  * — só traz o texto da IA para o dono ler antes de decidir (como o enriquecimento de contato).
  */
-export type ConfirmationOutcome = { summary: string } | { error: string };
+export type ConfirmationOutcome =
+  | { summary: string; occasionConfirmed?: boolean; occursOn?: string | null; sourceUrl?: string | null }
+  | { error: string };
 
 const CONFIRMATION_POINTS = ["participação da empresa no evento/ocasião citado", "data da ocasião",
   "identidade da empresa (é mesmo quem o nome sugere, não outra com nome parecido)",
   "papel comercial nessa ocasião (expositora, patrocinadora, organizadora etc.)",
   "possível necessidade de brindes/kits/embalagens nessa ocasião", "canal comercial público para abordagem"];
+
+/** Linha final estruturada (além do texto corrido) para permitir reclassificação automática sem reinterpretar texto livre. */
+const STRUCTURED_LINE = /CONFIRMACAO:\s*(\{[\s\S]*\})\s*$/;
 
 export async function confirmOccasion(deps: SearchDeps,
   signal: { companyName: string; kind: string; description: string; occursOn: string | null; city: string | null }): Promise<ConfirmationOutcome> {
@@ -63,11 +68,24 @@ export async function confirmOccasion(deps: SearchDeps,
   const outcome = await provider.search({
     system: "Você confirma, com fontes públicas reais, um sinal comercial antes de ele virar uma oportunidade. " +
       `Responda em texto corrido, cobrindo cada um destes pontos (diga "não confirmado" quando não achar fonte, nunca invente): ` +
-      `${CONFIRMATION_POINTS.join("; ")}. Priorize o site oficial da empresa e do organizador do evento sobre notícia de terceiro.`,
+      `${CONFIRMATION_POINTS.join("; ")}. Priorize o site oficial da empresa e do organizador do evento sobre notícia de terceiro. ` +
+      'Termine SEMPRE com uma linha exatamente assim (sem nada depois): CONFIRMACAO: {"occasionConfirmed": true ou false, ' +
+      '"occursOn": "AAAA-MM-DD" ou null se não achar data exata, "sourceUrl": a url da fonte oficial usada, ou null}. ' +
+      "occasionConfirmed só é true com fonte real da própria ocasião (não da intenção de compra).",
     prompt: `Sinal a confirmar — empresa: ${signal.companyName}; tipo: ${signal.kind}; fato: ${signal.description}` +
       `${signal.occursOn ? `; data: ${signal.occursOn}` : ""}${signal.city ? `; local: ${signal.city}` : ""}.`,
     purpose: "signal_occasion_confirmation",
   });
   if ("error" in outcome) return outcome;
-  return { summary: outcome.text.slice(0, 4000) };
+  const match = outcome.text.match(STRUCTURED_LINE);
+  const summary = (match ? outcome.text.slice(0, match.index) : outcome.text).trim().slice(0, 4000);
+  if (!match) return { summary };
+  try {
+    const parsed = JSON.parse(match[1]) as { occasionConfirmed?: unknown; occursOn?: unknown; sourceUrl?: unknown };
+    return { summary, occasionConfirmed: parsed.occasionConfirmed === true,
+      occursOn: typeof parsed.occursOn === "string" ? parsed.occursOn : null,
+      sourceUrl: typeof parsed.sourceUrl === "string" ? parsed.sourceUrl : null };
+  } catch {
+    return { summary };
+  }
 }

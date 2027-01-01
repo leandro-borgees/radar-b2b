@@ -42,6 +42,12 @@ export type ResearchDeps = {
    * da tela — aditivo, não substitui promptGuidance.
    */
   extraGuidance?: string;
+  /**
+   * Validação programática (não só instrução de prompt) antes de salvar: ex. marcar resultado fora do
+   * domínio pedido por uma consulta site:<domínio> como busca complementar, sem depender só da IA
+   * ter seguido a instrução (pedido do dono, 03/01/2027).
+   */
+  tagItem?: (item: FoundItem) => FoundItem;
 };
 export type ResearchResult =
   | { error: string }
@@ -85,7 +91,8 @@ export async function runResearch(deps: ResearchDeps, request: string): Promise<
     return { error: result.error };
   }
 
-  const { fresh, duplicates } = await unknown(db, workspaceId, result.items);
+  const { fresh: deduped, duplicates } = await unknown(db, workspaceId, result.items);
+  const fresh = deps.tagItem ? deduped.map(deps.tagItem) : deduped;
   const added = deps.autoSave && fresh.length ? await saveFoundItems(db, workspaceId, fresh) : 0;
   const runId = await log({ status: "done", results: logged(trace, fresh), found: result.items.length, duplicates, added });
   const notice = [result.notice, duplicates && `${duplicates} já registrado(s) antes, não repetido(s).`]

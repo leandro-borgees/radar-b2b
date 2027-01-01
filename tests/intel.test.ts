@@ -12,7 +12,7 @@ import { rowsToSignals } from "@/modules/intel/import";
 import { schedule } from "@/modules/intel/jobs";
 import { ambiguity, deadlines, findSimilar, priority } from "@/modules/intel/rules";
 import { BlockedError } from "@/modules/radar/net";
-import { acceptBatch, acceptSignal, approveReview, dismissSignal, previewConfirmation, previewContacts, recentFeedback, recordFeedback, refreshSignals, saveSignals, storeSignals, type NewSignal } from "@/modules/signals/service";
+import { acceptBatch, acceptSignal, approveReview, dismissSignal, previewConfirmation, previewContacts, reclassifyAfterConfirmation, recentFeedback, recordFeedback, refreshSignals, saveSignals, storeSignals, type NewSignal } from "@/modules/signals/service";
 import { dedupeKey } from "@/modules/signals/signal";
 import { freshDb, seedWorkspace } from "./db-harness";
 import { pgClient } from "./pg-client";
@@ -174,23 +174,71 @@ describe("fonte -> sinal -> dedupe -> aceite (PGlite)", () => {
     expect((await q("select health,last_error from signal_sources where id=$1", [id]))[0]).toEqual({ health: "ok", last_error: null });
   });
 
-  it("parecido com fonte diferente junta o link da outra matéria na evidência do novo, sem apagar a antiga (pedido do dono, 03/01/2027)", async () => {
+  it("parecido com fonte diferente consolida na mesma oportunidade, sem criar um segundo sinal (pedido do dono, 03/01/2027)", async () => {
     const db = pgClient(pg);
     await saveSignals(db, ws, [signal({ companyName: "Havan", occursOn: "2099-08-10", sourceUrl: "https://a.com.br/havan1", evidence: "Matéria A" })]);
-    await storeSignals(db, ws, [signal({ companyName: "Havan", occursOn: "2099-08-12", sourceUrl: "https://b.com.br/havan2", evidence: "Matéria B" })]);
-    const [[old], [novo]] = await Promise.all([
-      q<{ evidence: string }>("select evidence from signals where source_url=$1", ["https://a.com.br/havan1"]),
-      q<{ evidence: string; status: string }>("select evidence,status from signals where source_url=$1", ["https://b.com.br/havan2"]),
-    ]);
-    expect(old.evidence).toBe("Matéria A"); // a antiga não é tocada
-    expect(novo.evidence).toContain("Matéria B");
-    expect(novo.evidence).toContain("https://a.com.br/havan1"); // o novo cita a outra fonte, sem perder o link
-    expect(novo.status).toBe("needs_review"); // continua indo para revisão, não junta sozinho
+    const result = await storeSignals(db, ws, [signal({ companyName: "Havan", occursOn: "2099-08-12", sourceUrl: "https://b.com.br/havan2", evidence: "Matéria B" })]);
+    expect(result).toEqual({ added: 0, review: 0, consolidated: 1 }); // não cria segundo sinal
+    const rows = await q<{ evidence: string; history: { action: string }[] }>(
+      "select evidence,history from signals where company_name='Havan'");
+    expect(rows).toHaveLength(1); // uma única oportunidade, não duas
+    expect(rows[0].evidence).toContain("Matéria A");
+    expect(rows[0].evidence).toContain("Matéria B");
+    expect(rows[0].evidence).toContain("https://b.com.br/havan2"); // evidência nova cita a própria fonte
+    expect(rows[0].history.some((h) => h.action === "consolidation")).toBe(true);
+  });
+  it("não consolida em cima de decisão comercial manual já tomada (aceito/descartado)", async () => {
+    const db = pgClient(pg);
+    await saveSignals(db, ws, [signal({ companyName: "Havan Decidida", occursOn: "2099-08-10", sourceUrl: "https://a.com.br/havan1", evidence: "Matéria A" })]);
+    const [first] = await q<{ id: string }>("select id from signals where company_name='Havan Decidida'");
+    await dismissSignal(db, ws, first.id, "Fora do perfil", user);
+    const result = await storeSignals(db, ws, [signal({ companyName: "Havan Decidida", occursOn: "2099-08-12", sourceUrl: "https://b.com.br/havan2", evidence: "Matéria B" })]);
+    expect(result.consolidated).toBe(0); // decisão manual não é sobrescrita
+    const old = (await q<{ evidence: string; status: string }>("select evidence,status from signals where id=$1", [first.id]))[0];
+    expect(old).toEqual({ evidence: "Matéria A", status: "dismissed" }); // intocada
+  });
+  it("reclassifica quando a investigação complementar confirma a ocasião, preservando a classificação anterior no histórico", async () => {
+    const db = pgClient(pg);
+    await saveSignals(db, ws, [signal({ companyName: "Confirma SA", factLevel: "hypothesis", score: null, sourceUrl: null, evidence: "Boato inicial" })]);
+    const [before] = await q<{ id: string; fact_level: string; priority: number }>(
+      "select id,fact_level,priority from signals where company_name='Confirma SA'");
+    const result = await reclassifyAfterConfirmation(db, ws, before.id, user, { summary: "Confirmado no site oficial do evento.",
+      occasionConfirmed: true, occursOn: "2099-09-01", sourceUrl: "https://evento.com.br/oficial" });
+    expect(result.reclassified).toBe(true);
+    expect(result.before).toMatchObject({ factLevel: "hypothesis" });
+    const [after] = await q<{ fact_level: string; priority: number; occurs_on: string | Date; source_url: string; evidence: string;
+      history: { action: string; note?: string }[] }>("select fact_level,priority,occurs_on,source_url,evidence,history from signals where id=$1", [before.id]);
+    expect(after.fact_level).toBe("confirmed");
+    expect(after.source_url).toBe("https://evento.com.br/oficial");
+    expect(new Date(after.occurs_on).toISOString().slice(0, 10)).toBe("2099-09-01");
+    expect(after.evidence).toContain("Boato inicial");
+    expect(after.evidence).toContain("Confirmado no site oficial");
+    expect(after.priority).toBeGreaterThan(before.priority);
+    expect(after.history.some((h) => h.action === "reclassification" && h.note?.includes("hypothesis"))).toBe(true);
+  });
+  it("investigação que não confirma a ocasião só registra no histórico, não reclassifica", async () => {
+    const db = pgClient(pg);
+    await saveSignals(db, ws, [signal({ companyName: "Sem Confirmação SA" })]);
+    const [before] = await q<{ id: string; fact_level: string }>("select id,fact_level from signals where company_name='Sem Confirmação SA'");
+    const result = await reclassifyAfterConfirmation(db, ws, before.id, user, { summary: "Não encontrei nenhuma fonte oficial.", occasionConfirmed: false });
+    expect(result.reclassified).toBe(false);
+    const [after] = await q<{ fact_level: string }>("select fact_level from signals where id=$1", [before.id]);
+    expect(after.fact_level).toBe(before.fact_level);
+  });
+  it("não reclassifica sinal com decisão comercial manual já tomada", async () => {
+    const db = pgClient(pg);
+    await saveSignals(db, ws, [signal({ companyName: "Já Decidida SA" })]);
+    const [row] = await q<{ id: string }>("select id from signals where company_name='Já Decidida SA'");
+    await dismissSignal(db, ws, row.id, "Fora do perfil", user);
+    const result = await reclassifyAfterConfirmation(db, ws, row.id, user, { summary: "Confirmado.", occasionConfirmed: true, occursOn: "2099-09-01", sourceUrl: "https://x.com.br" });
+    expect(result.reclassified).toBe(false);
+    const [after] = await q<{ fact_level: string; status: string }>("select fact_level,status from signals where id=$1", [row.id]);
+    expect(after.status).toBe("dismissed");
   });
   it("parecido vai para revisão, descartado não volta, vencido expira e antigo é revalidado", async () => {
     const db = pgClient(pg);
     expect(await saveSignals(db, ws, [signal(), signal()])).toBe(1);
-    expect(await storeSignals(db, ws, [signal({ occursOn: "2099-06-21" })])).toEqual({ added: 1, review: 1 });
+    expect(await storeSignals(db, ws, [signal({ occursOn: "2099-06-21" })])).toEqual({ added: 1, review: 1, consolidated: 0 });
     const [first] = await q<{ id: string }>("select id from signals where dedupe_key=$1", [dedupeKey(signal())]);
     expect(await dismissSignal(db, ws, first.id, "Fora do perfil", user)).toBe(true);
     expect(await saveSignals(db, ws, [signal()])).toBe(0);

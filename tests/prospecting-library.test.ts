@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { LIBRARY, pickTerms, resolveTerm } from "@/modules/signals/prospecting-library";
+import { LIBRARY, pickTerms, resolveTerm, type TermScore } from "@/modules/signals/prospecting-library";
 
 describe("biblioteca de termos", () => {
   it("resolve {mes} e {ano} a partir da data de hoje", () => {
@@ -40,5 +40,28 @@ describe("biblioteca de termos", () => {
     const order = picked.map((t) => t.priority);
     const rank = { alta: 0, media: 1, baixa: 2 };
     for (let i = 1; i < order.length; i++) expect(rank[order[i]]).toBeGreaterThanOrEqual(rank[order[i - 1]]);
+  });
+
+  it("com desempenho histórico, prioriza o termo que mais rendeu, mesmo com prioridade igual", () => {
+    const [a, b] = LIBRARY.filter((t) => t.front === "explicit" && t.priority === LIBRARY[0].priority);
+    const performance = new Map<string, TermScore>([[a.id, { queries: 3, yield: 2 }], [b.id, { queries: 3, yield: 0.1 }]]);
+    const picked = pickTerms({ front: "explicit", budget: 2, exclude: new Set([...LIBRARY.filter((t) => t.front === "explicit").map((t) => t.id)].filter((id) => id !== a.id && id !== b.id)), performance });
+    expect(picked.map((t) => t.id)).toEqual([a.id, b.id]);
+  });
+
+  it("termo sem nenhum achado salvo em 2+ consultas (improdutivo) só entra depois dos outros", () => {
+    const [good, bad] = LIBRARY.filter((t) => t.front === "explicit").slice(0, 2);
+    const performance = new Map<string, TermScore>([[bad.id, { queries: 3, yield: 0 }], [good.id, { queries: 1, yield: 0 }]]);
+    const picked = pickTerms({ front: "explicit", budget: LIBRARY.filter((t) => t.front === "explicit").length, performance });
+    expect(picked.at(-1)!.id).toBe(bad.id);
+  });
+
+  it("reserva parte do orçamento para termos nunca pesquisados (exploração), mesmo havendo histórico bom de outros", () => {
+    const explicit = LIBRARY.filter((t) => t.front === "explicit");
+    const seen = explicit.slice(0, explicit.length - 1);
+    const unseen = explicit.at(-1)!;
+    const performance = new Map<string, TermScore>(seen.map((t) => [t.id, { queries: 5, yield: 3 }]));
+    const picked = pickTerms({ front: "explicit", budget: 3, performance });
+    expect(picked.map((t) => t.id)).toContain(unseen.id);
   });
 });

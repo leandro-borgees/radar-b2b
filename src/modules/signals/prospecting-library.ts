@@ -221,9 +221,33 @@ export const LIBRARY: LibraryTerm[] = [
 const RANK: Record<Priority, number> = { alta: 0, media: 1, baixa: 2 };
 const byPriority = (a: LibraryTerm, b: LibraryTerm) => RANK[a.priority] - RANK[b.priority];
 
-export function pickTerms(opts: { front?: Front | "all"; budget: number; exclude?: Set<string> }): LibraryTerm[] {
+/** Desempenho histórico de um termo (de term-performance.ts), só o que pickTerms precisa. */
+export type TermScore = { queries: number; yield: number };
+/** Fração do orçamento reservada a termos nunca pesquisados (pedido do dono, 03/01/2027): nunca concentrar tudo nos mesmos termos. */
+const EXPLORE_RATIO = 0.3;
+/** 2+ consultas sem nenhum achado salvo: candidato a reduzir frequência (aprendizado contínuo). */
+const isUnproductive = (t: LibraryTerm, performance: Map<string, TermScore>) => {
+  const s = performance.get(t.id);
+  return Boolean(s && s.queries >= 2 && s.yield === 0);
+};
+const byYieldThenPriority = (performance: Map<string, TermScore>) => (a: LibraryTerm, b: LibraryTerm) =>
+  (performance.get(b.id)!.yield - performance.get(a.id)!.yield) || byPriority(a, b);
+
+/** Ordena pelo rendimento real, reservando parte do orçamento para termos sem histórico (exploração) e deixando os improdutivos por último. */
+function rankByPerformance(available: LibraryTerm[], performance: Map<string, TermScore>, budget: number): LibraryTerm[] {
+  const unseen = available.filter((t) => !performance.has(t.id)).sort(byPriority);
+  const seen = available.filter((t) => performance.has(t.id));
+  const unproductive = seen.filter((t) => isUnproductive(t, performance)).sort(byPriority);
+  const productive = seen.filter((t) => !isUnproductive(t, performance)).sort(byYieldThenPriority(performance));
+  const exploreSlots = Math.min(unseen.length, Math.ceil(budget * EXPLORE_RATIO));
+  const explore = unseen.slice(0, exploreSlots);
+  return [...explore, ...productive, ...unseen.slice(exploreSlots), ...unproductive];
+}
+
+export function pickTerms(opts: { front?: Front | "all"; budget: number; exclude?: Set<string>; performance?: Map<string, TermScore> }): LibraryTerm[] {
   const exclude = opts.exclude ?? new Set<string>();
   const available = LIBRARY.filter((t) => !exclude.has(t.id) && (opts.front === "all" || !opts.front || t.front === opts.front));
+  if (opts.performance) return rankByPerformance(available, opts.performance, opts.budget).slice(0, opts.budget);
   if (opts.front !== "all" && opts.front) return [...available].sort(byPriority).slice(0, opts.budget);
 
   // front "all": intercala as duas frentes, cada uma já ordenada por prioridade.

@@ -63,4 +63,28 @@ describe("confirmOccasion", () => {
       used: async () => 0, record: async () => {}, reserve: async () => "r1", settle: async () => {}, claude: claude as never }, signal);
     expect("summary" in result && result.summary).toContain("Participação confirmada");
   });
+
+  it("extrai o bloco estruturado ao final, para permitir reclassificação automática, sem quebrar se faltar", async () => {
+    const claude = { beta: { messages: { stream: () => ({ finalMessage: async () => ({
+      content: [{ type: "text",
+        text: 'Participação confirmada no site oficial do evento.\nCONFIRMACAO: {"occasionConfirmed":true,"occursOn":"2027-03-10","sourceUrl":"https://evento.com.br/patrocinadores"}',
+        citations: [] }],
+      usage: { input_tokens: 100, output_tokens: 20 }, stop_reason: "end_turn",
+    }) }) } } };
+    const result = await confirmOccasion({ provider: "anthropic", model: "claude-sonnet-5-6", limit: 1_000_000,
+      used: async () => 0, record: async () => {}, reserve: async () => "r1", settle: async () => {}, claude: claude as never }, signal);
+    expect(result).toMatchObject({ occasionConfirmed: true, occursOn: "2027-03-10", sourceUrl: "https://evento.com.br/patrocinadores" });
+    expect("summary" in result && result.summary).toContain("Participação confirmada");
+    expect("summary" in result && result.summary).not.toContain("CONFIRMACAO:");
+  });
+
+  it("sem bloco estruturado (IA não seguiu o formato), não inventa confirmação", async () => {
+    const claude = { beta: { messages: { stream: () => ({ finalMessage: async () => ({
+      content: [{ type: "text", text: "Não encontrei nenhuma fonte oficial sobre isso.", citations: [] }],
+      usage: { input_tokens: 100, output_tokens: 20 }, stop_reason: "end_turn",
+    }) }) } } };
+    const result = await confirmOccasion({ provider: "anthropic", model: "claude-sonnet-5-6", limit: 1_000_000,
+      used: async () => 0, record: async () => {}, reserve: async () => "r1", settle: async () => {}, claude: claude as never }, signal);
+    expect("occasionConfirmed" in result ? result.occasionConfirmed : undefined).toBeUndefined();
+  });
 });

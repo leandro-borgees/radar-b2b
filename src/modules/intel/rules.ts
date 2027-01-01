@@ -105,6 +105,8 @@ export function priority(s: Scored, today: string, rules?: Record<string, unknow
 export type Known = {
   kind: string; company_name: string; company_document: string | null; occurs_on: string | null;
   dedupe_key: string; sourceUrl?: string | null; evidence?: string | null;
+  /** Presentes só quando vem do banco (não em literais de teste antigos): permitem consolidar em vez de duplicar. */
+  id?: string; status?: string; history?: unknown;
 };
 
 /** Mesma checagem de similaridade de ambiguity(), mas devolve o registro batido (para juntar evidências). */

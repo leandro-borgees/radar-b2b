@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 import { parseIntent } from "@/modules/assistant/rules";
 import { confirmProposal } from "@/modules/assistant/service";
 import { runResearch, suggestQueries } from "@/modules/intel/research";
+import type { FoundItem } from "@/modules/signals/ai-search";
 import { sourceMetrics, suggestSources } from "@/modules/intel/research-metrics";
 import { anthropicWebSearch, SEARCH_FEE_MICROS, type SearchDeps } from "@/modules/intel/web-search";
 
@@ -76,6 +77,13 @@ describe("motor de pesquisa", () => {
     expect(saved.signals[0].evidence).toBe("Trecho citado: abre em janeiro\nHipótese: brindes de inauguração");
     expect(saved.research_runs[0]).toMatchObject({ status: "done", searches: 2, added: 1 });
     expect(await run(db)).toMatchObject({ added: 0, duplicates: 1, items: [] });
+  });
+  it("tagItem marca cada item antes de salvar (validação programática, ex. fora do domínio pedido)", async () => {
+    const { db, saved } = fakeDb();
+    const tagItem = (i: FoundItem) => ({ ...i, evidence: `[marcado] ${i.evidence ?? ""}` });
+    await runResearch({ db, workspaceId: "w", userId: "u", today: "2026-12-26", autoSave: true, tagItem,
+      search: deps() }, "clínicas com inauguração na zona leste");
+    expect(saved.signals[0].evidence).toMatch(/^\[marcado\]/);
   });
   it("extraGuidance (base de conhecimento do agente de prospecção) entra no prompt do sistema, além da preferência de estilo do time", async () => {
     const stream = vi.fn(() => ({ finalMessage: async () => response([item]) as never }));

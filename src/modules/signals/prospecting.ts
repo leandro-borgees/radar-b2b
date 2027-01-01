@@ -9,7 +9,14 @@ import { recentFeedback } from "@/modules/signals/service";
 import type { ResearchDeps, ResearchResult } from "@/modules/intel/research";
 import { runResearch } from "@/modules/intel/research";
 import { buildGuidance, hasCommercialEvidence, isCompetitorSite } from "./commercial-knowledge";
+import { confirmOccasion } from "./enrichment";
 import { LIBRARY, pickTerms, resolveTerm, type Front } from "./prospecting-library";
+import { reclassifyAfterConfirmation } from "./service";
+import { termPerformance } from "./term-performance";
+import { CLUSTER_A_CUTOFF } from "@/modules/intel/rules";
+
+/** Histórico para o aprendizado contínuo de pickTerms: 90 dias é bastante para pesar sem ficar preso a uma rodada ruim isolada. */
+const PERFORMANCE_WINDOW_DAYS = 90;
 
 export type ProspectingOptions = { front?: Front | "all"; budget?: number };
 export type TermOutcome = {
@@ -30,8 +37,63 @@ export type ProspectingReport = {
   publicPurchase: { total: number; open: number };
   /** Sinais descartados automaticamente por a "empresa" ser o nome da própria feira, não um prospect real. */
   dismissedNoise: number;
+  /**
+   * Investigação complementar automática (pedido do dono, 03/01/2027): não é por sinal, é sobre os
+   * de maior potencial comercial desta rodada — respeita o próprio orçamento de busca.
+   */
+  investigation: { attempted: number; confirmed: number; reclassified: number };
   stoppedReason: "budget" | "quota" | "library_exhausted";
 };
+
+/** Fração do orçamento de buscas reservada à investigação complementar automática, nunca 0 consultas extras nem o total. */
+const INVESTIGATION_BUDGET_RATIO = 0.15;
+const INVESTIGATION_MAX = 5;
+/** Falta pouco para A (mas ainda não chegou): essa faixa é o que mais vale confirmar. */
+const NEAR_CLUSTER_A = CLUSTER_A_CUTOFF - 15;
+
+export type InvestigationCandidate = { id: string; kind: string; priority: number | null; factLevel: string;
+  occursOn: string | null; sourceUrl: string | null; score: number | null; evidence: string | null };
+
+/**
+ * Prioriza quem vale a busca extra: B perto de A, demanda explícita (ad_lead), ocasião futura com
+ * boa compatibilidade ainda não confirmada, ou evidência promissora mas incompleta (sem data/fonte).
+ * Nunca investiga todo mundo — é por isso que existe limite, não é "quanto mais, melhor".
+ */
+export function selectForInvestigation(candidates: InvestigationCandidate[], limit: number): InvestigationCandidate[] {
+  const worthInvestigating = (c: InvestigationCandidate) =>
+    (c.priority != null && c.priority >= NEAR_CLUSTER_A && c.priority < CLUSTER_A_CUTOFF) ||
+    c.kind === "ad_lead" ||
+    (c.factLevel !== "confirmed" && c.score != null && c.score >= 60) ||
+    (c.sourceUrl != null && (c.occursOn == null || c.factLevel === "hypothesis"));
+  const score = (c: InvestigationCandidate) => (c.priority ?? 0) + (c.kind === "ad_lead" ? 20 : 0) + (c.score ?? 0) / 4;
+  return candidates.filter(worthInvestigating).sort((a, b) => score(b) - score(a)).slice(0, limit);
+}
+
+async function autoInvestigate(deps: ResearchDeps, startedAt: string, budget: number): Promise<ProspectingReport["investigation"]> {
+  const limit = Math.min(INVESTIGATION_MAX, Math.max(0, Math.floor(budget * INVESTIGATION_BUDGET_RATIO)));
+  const result = { attempted: 0, confirmed: 0, reclassified: 0 };
+  if (!limit) return result;
+  const { data, error } = await deps.db.from("signals")
+    .select("id,kind,priority,fact_level,occurs_on,source_url,score,evidence,company_name,description,city")
+    .eq("workspace_id", deps.workspaceId).in("status", ["new", "needs_review"]).gte("collected_at", startedAt);
+  if (error) throw new Error(error.message);
+  type Row = { id: string; kind: string; priority: number | null; fact_level: string; occurs_on: string | null;
+    source_url: string | null; score: number | null; evidence: string | null; company_name: string; description: string; city: string | null };
+  const rows = (data ?? []) as Row[];
+  const picked = selectForInvestigation(rows.map((r) => ({ id: r.id, kind: r.kind, priority: r.priority,
+    factLevel: r.fact_level, occursOn: r.occurs_on, sourceUrl: r.source_url, score: r.score, evidence: r.evidence })), limit);
+  for (const c of picked) {
+    const row = rows.find((r) => r.id === c.id)!;
+    const outcome = await confirmOccasion(deps.search, { companyName: row.company_name, kind: row.kind,
+      description: row.description, occursOn: row.occurs_on, city: row.city });
+    if ("error" in outcome) continue; // sem provedor/cota: não trava o resto da rodada
+    result.attempted++;
+    const applied = await reclassifyAfterConfirmation(deps.db, deps.workspaceId, c.id, deps.userId, outcome);
+    if (outcome.occasionConfirmed) result.confirmed++;
+    if (applied.reclassified) result.reclassified++;
+  }
+  return result;
+}
 
 const DEFAULT_BUDGET = 20;
 const RECENT_DAYS = 7;
@@ -131,7 +193,11 @@ export async function runProspecting(deps: ResearchDeps, opts: ProspectingOption
   const exclude = new Set<string>();
   for (const [resolved, id] of byResolved) if (recent.has(resolved)) exclude.add(id);
 
-  const queue = pickTerms({ front: opts.front ?? "all", budget, exclude });
+  // Aprendizado contínuo (pedido do dono, 03/01/2027): pesa a seleção pelo rendimento real, reservando espaço para explorar termos novos.
+  const since = new Date(new Date(`${deps.today}T00:00:00Z`).getTime() - PERFORMANCE_WINDOW_DAYS * 86_400_000).toISOString();
+  const stats = await termPerformance(deps.db, deps.workspaceId, since);
+  const performance = new Map(stats.map((s) => [s.id, { queries: s.queries, yield: s.yield }] as const));
+  const queue = pickTerms({ front: opts.front ?? "all", budget, exclude, performance });
   const terms: TermOutcome[] = [];
   let stoppedReason: ProspectingReport["stoppedReason"] = queue.length < budget ? "library_exhausted" : "budget";
   let fromLinkedin = 0;
@@ -146,8 +212,14 @@ export async function runProspecting(deps: ResearchDeps, opts: ProspectingOption
   for (const term of queue) {
     const query = resolveTerm(term, deps.today);
     const linkedinTargeted = term.template.includes("site:linkedin.com");
+    // Validação programática (não só instrução de prompt): marca no próprio texto quando o resultado
+    // de uma consulta site:linkedin.com não é, de fato, desse domínio — busca complementar, nunca
+    // relatada como achado do LinkedIn (pedido do dono, 03/01/2027).
+    const tagItem = linkedinTargeted ? (item: FoundItem) => linkedinHost(item.sourceUrl) ? item
+      : { ...item, evidence: [item.evidence, "(busca complementar: a consulta mirava linkedin.com, mas esta fonte é de outro domínio)"]
+          .filter(Boolean).join("\n").slice(0, 2000) } : undefined;
     // autoSave: true — o dono autorizou a execução inteira de antemão; não há aprovação por item aqui.
-    const result: ResearchResult = await runResearch({ ...deps, autoSave: true, extraGuidance: guidance }, query);
+    const result: ResearchResult = await runResearch({ ...deps, autoSave: true, extraGuidance: guidance, tagItem }, query);
     if ("error" in result) {
       if (isQuotaError(result.error)) {
         stoppedReason = "quota";
@@ -172,5 +244,6 @@ export async function runProspecting(deps: ResearchDeps, opts: ProspectingOption
     linkedinZeroResults: a.linkedinZeroResults + (t.linkedinTargeted && t.linkedinFound === 0 ? 1 : 0),
   }), { queries: 0, found: 0, added: 0, duplicates: 0, errors: 0, fromLinkedin, linkedinZeroResults: 0 });
 
-  return { terms, totals, ...(await buckets(deps, startedAt)), dismissedNoise, stoppedReason };
+  const investigation = await autoInvestigate(deps, startedAt, budget);
+  return { terms, totals, ...(await buckets(deps, startedAt)), dismissedNoise, investigation, stoppedReason };
 }

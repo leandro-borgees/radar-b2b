@@ -52,6 +52,10 @@ async function main() {
   console.log(`Comercial (A/B/C): A ${report.commercial.A} · B ${report.commercial.B} · C ${report.commercial.C}`);
   console.log(`Licitações públicas: ${report.publicPurchase.total} (${report.publicPurchase.open} com prazo ainda aberto)`);
   if (report.dismissedNoise > 0) console.log(`Descartados automaticamente (feira/organizador sem empresa prospect demonstrável): ${report.dismissedNoise}`);
+  if (report.investigation.attempted > 0) {
+    console.log(`Investigação complementar automática: ${report.investigation.attempted} sinal(is) investigado(s), ` +
+      `${report.investigation.confirmed} ocasião(ões) confirmada(s), ${report.investigation.reclassified} reclassificado(s).`);
+  }
   for (const t of report.terms) {
     const linkedinNote = t.linkedinTargeted ? ` [LinkedIn indexado: ${t.linkedinFound} de ${t.found}]` : "";
     console.log(`  - [${t.status}] ${t.term}${t.status === "error" ? ` (${t.error})` : ` — ${t.added} salvo(s), ${t.duplicates} duplicado(s)${linkedinNote}`}`);

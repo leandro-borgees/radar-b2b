@@ -31,20 +31,34 @@ async function context(db: SupabaseClient, workspaceId: string) {
 /** Sinal já conhecido (inclusive descartado) não é alterado. Parecido na mesma ocasião vai para revisão. */
 export async function storeSignals(db: SupabaseClient, workspaceId: string, list: NewSignal[]) {
   const unique = [...new Map(list.map((c) => [dedupeKey(c), c] as const).reverse())].reverse();
-  if (!unique.length) return { added: 0, review: 0 };
+  if (!unique.length) return { added: 0, review: 0, consolidated: 0 };
   const { day, rules, strategy } = await context(db, workspaceId);
-  const found = await db.from("signals").select("kind,company_name,company_document,occurs_on,dedupe_key,source_url,evidence")
+  const found = await db.from("signals").select("id,status,history,kind,company_name,company_document,occurs_on,dedupe_key,source_url,evidence")
     .eq("workspace_id", workspaceId).in("kind", [...new Set(unique.map(([, c]) => c.kind))])
     .order("collected_at", { ascending: false }).limit(1000);
   if (found.error) throw new Error(found.error.message);
   const known: Known[] = (found.data as (Known & { source_url: string | null })[])
     .map(({ source_url, ...k }) => ({ ...k, sourceUrl: source_url }));
 
-  const rows = unique.map(([key, c]) => {
+  // Consolidação por oportunidade (pedido do dono, 03/01/2027): mesma empresa+ocasião de fonte diferente
+  // não vira um segundo sinal — junta a evidência no registro já existente, uma única oportunidade.
+  // Decisão comercial já tomada (aceito/descartado) nunca é sobrescrita sem justificativa: cai no
+  // comportamento antigo (só referencia o link no novo sinal, que vai para revisão).
+  const consolidations: { id: string; evidence: string; history: Entry[]; note: string }[] = [];
+  const rows: Record<string, unknown>[] = [];
+  for (const [key, c] of unique) {
     const doubt = ambiguity(c, known) ?? c.needsReview ?? null;
-    // Mesma empresa/ocasião, fonte diferente: pode ser a mesma oportunidade contada por outra matéria
-    // — junta o link no próprio texto, sem apagar nem presumir que seja idêntica (pedido do dono, 03/01/2027).
     const similar = doubt ? findSimilar(c, known) : null;
+    const manuallyDecided = similar?.status != null && !OPEN.includes(similar.status as Status);
+    if (similar?.id && !manuallyDecided && similar.sourceUrl !== c.sourceUrl) {
+      const merged = [similar.evidence, `Evidência adicional (${c.sourceUrl ?? c.sourceName}): ${c.evidence}`]
+        .filter(Boolean).join("\n").slice(0, 4000);
+      consolidations.push({ id: similar.id, evidence: merged, history: Array.isArray(similar.history) ? similar.history as Entry[] : [],
+        note: `Consolidado com nova evidência da mesma oportunidade: ${c.sourceUrl ?? c.sourceName}.` });
+      known.push({ kind: c.kind, company_name: c.companyName, company_document: c.companyDocument ?? null, occurs_on: c.occursOn,
+        dedupe_key: key, sourceUrl: c.sourceUrl, evidence: c.evidence });
+      continue;
+    }
     const evidence = similar && similar.sourceUrl && similar.sourceUrl !== c.sourceUrl
       ? [c.evidence, `Possível mesma oportunidade também coberta em: ${similar.sourceUrl}`].filter(Boolean).join("\n").slice(0, 2000)
       : c.evidence;
@@ -55,7 +69,7 @@ export async function storeSignals(db: SupabaseClient, workspaceId: string, list
       ?? (c.kind === "ad_lead" || c.kind === "public_purchase" ? "confirmed" : c.kind === "seasonal" ? "forecast" : "hypothesis");
     const confidence = c.confidence ?? (c.kind === "public_purchase" && c.sourceName === "PNCP" ? 90 : null);
     const d = deadlines(c.kind, c.occursOn, rules);
-    return {
+    rows.push({
       workspace_id: workspaceId, kind: c.kind, company_name: c.companyName, description: c.description,
       occurs_on: c.occursOn, city: c.city, source_name: c.sourceName, source_url: c.sourceUrl,
       evidence, score: c.score, dedupe_key: key,
@@ -66,12 +80,18 @@ export async function storeSignals(db: SupabaseClient, workspaceId: string, list
       priority: priority({ ...c, factLevel, confidence }, day, rules, strategy),
       source_id: c.sourceId ?? null, status: doubt ? "needs_review" : "new",
       history: doubt ? [entry("needs_review", null, doubt)] : [],
-    };
-  });
+    });
+  }
+  for (const c of consolidations) {
+    const { error } = await db.from("signals")
+      .update({ evidence: c.evidence, history: [...c.history, entry("consolidation", null, c.note)] }).eq("id", c.id);
+    if (error) throw new Error(error.message);
+  }
+  if (!rows.length) return { added: 0, review: 0, consolidated: consolidations.length };
   const { data, error } = await db.from("signals")
     .upsert(rows, { onConflict: "workspace_id,dedupe_key", ignoreDuplicates: true }).select("id,status");
   if (error) throw new Error(error.message);
-  return { added: data.length, review: data.filter((r) => r.status === "needs_review").length };
+  return { added: data.length, review: data.filter((r) => r.status === "needs_review").length, consolidated: consolidations.length };
 }
 
 /** Devolve quantos são novos. */
@@ -196,6 +216,38 @@ export const previewConfirmation = (db: SupabaseClient, workspaceId: string, id:
 /** Último texto de confirmação (mais recente primeiro), para ler antes de aceitar o sinal. */
 export function lastConfirmation(history: { action: string; note?: string }[]) {
   return [...history].reverse().find((h) => h.action === "confirmation")?.note ?? null;
+}
+
+/**
+ * Reclassificação automática (pedido do dono, 03/01/2027): quando a investigação complementar
+ * confirma a ocasião, atualiza evidência/data/fact_level/prioridade do sinal já existente, preservando
+ * a classificação anterior no histórico. Decisão comercial manual (aceito/descartado) nunca é
+ * sobrescrita — o gate é o mesmo `transition`/OPEN usado pelo resto do módulo.
+ */
+export async function reclassifyAfterConfirmation(db: SupabaseClient, workspaceId: string, id: string, userId: string | null,
+  confirmation: { summary: string; occasionConfirmed?: boolean; occursOn?: string | null; sourceUrl?: string | null }) {
+  const note = confirmation.summary.slice(0, 1000);
+  const row = await db.from("signals")
+    .select("status,kind,company_name,occurs_on,source_url,evidence,score,confidence,fact_level,priority")
+    .eq("workspace_id", workspaceId).eq("id", id).maybeSingle();
+  if (row.error) throw new Error(row.error.message);
+  if (!row.data) return { reclassified: false as const };
+  const before = { factLevel: row.data.fact_level as FactLevel, priority: row.data.priority as number };
+  if (!confirmation.occasionConfirmed || !OPEN.includes(row.data.status as Status)) {
+    await previewConfirmation(db, workspaceId, id, userId, note);
+    return { reclassified: false as const, before };
+  }
+  const { day, rules, strategy } = await context(db, workspaceId);
+  const factLevel: FactLevel = "confirmed";
+  const sourceUrl = confirmation.sourceUrl ?? (row.data.source_url as string | null);
+  const occursOn = confirmation.occursOn ?? (row.data.occurs_on as string | null);
+  const newPriority = priority({ kind: row.data.kind as Kind, occursOn, factLevel, sourceUrl,
+    score: row.data.score as number | null, confidence: row.data.confidence as number | null }, day, rules, strategy);
+  const evidence = [row.data.evidence, `Confirmado por investigação complementar: ${note}`].filter(Boolean).join("\n").slice(0, 4000);
+  const reclassNote = `Investigação complementar confirmou a ocasião. Antes: ${before.factLevel} (prioridade ${before.priority}); depois: confirmado (prioridade ${newPriority}).`;
+  const ok = await transition(db, workspaceId, id, OPEN, { fact_level: factLevel, occurs_on: occursOn, source_url: sourceUrl, evidence, priority: newPriority },
+    entry("reclassification", userId, reclassNote));
+  return { reclassified: ok, before, after: ok ? { factLevel, priority: newPriority, occursOn } : undefined };
 }
 
 /**
