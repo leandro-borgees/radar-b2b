@@ -1,0 +1,131 @@
+import { describe, expect, it, vi } from "vitest";
+
+vi.mock("@/modules/signals/enrichment", () => ({ confirmOccasion: vi.fn(), discoverContacts: vi.fn() }));
+vi.mock("@/modules/signals/service", async (importOriginal) =>
+  ({ ...(await importOriginal<object>()), reclassifyAfterConfirmation: vi.fn(), storeSignals: vi.fn(), previewContacts: vi.fn() }));
+
+import { confirmOccasion, discoverContacts } from "@/modules/signals/enrichment";
+import { ingestLinkedInPost, interpretLinkedInPost, suggestLinkedInSearches, toLinkedInQuery } from "@/modules/signals/linkedin-discovery";
+import { LIBRARY } from "@/modules/signals/prospecting-library";
+import { previewContacts, reclassifyAfterConfirmation, storeSignals } from "@/modules/signals/service";
+import type { AiDeps } from "@/modules/ai/client";
+
+const mockedStore = storeSignals as unknown as ReturnType<typeof vi.fn>;
+const mockedConfirm = confirmOccasion as unknown as ReturnType<typeof vi.fn>;
+const mockedReclassify = reclassifyAfterConfirmation as unknown as ReturnType<typeof vi.fn>;
+const mockedDiscover = discoverContacts as unknown as ReturnType<typeof vi.fn>;
+const mockedPreview = previewContacts as unknown as ReturnType<typeof vi.fn>;
+
+describe("toLinkedInQuery", () => {
+  it("tira o prefixo site:linkedin.com/posts, já que a busca acontece dentro da própria plataforma", () => {
+    expect(toLinkedInQuery('site:linkedin.com/posts "vamos estar no estande" "{ano}"')).toBe('"vamos estar no estande" "{ano}"');
+  });
+  it("também tira site:linkedin.com sem /posts", () => {
+    expect(toLinkedInQuery('site:linkedin.com "convenção de vendas"')).toBe('"convenção de vendas"');
+  });
+});
+
+describe("suggestLinkedInSearches (pedido do dono, 01/01/2027)", () => {
+  it("só sugere termos que já miram o LinkedIn na biblioteca, sem nenhum site: na query sugerida", () => {
+    const suggestions = suggestLinkedInSearches({ budget: 5 }, "2027-01-01");
+    expect(suggestions.length).toBeGreaterThan(0);
+    expect(suggestions.length).toBeLessThanOrEqual(5);
+    for (const s of suggestions) {
+      expect(s.term.template).toContain("site:linkedin.com");
+      expect(s.query).not.toContain("site:linkedin.com");
+    }
+  });
+  it("nunca sugere mais do que existe de termos direcionados ao LinkedIn na biblioteca", () => {
+    const totalLinkedIn = LIBRARY.filter((t) => t.template.includes("site:linkedin.com")).length;
+    const suggestions = suggestLinkedInSearches({ budget: 999 }, "2027-01-01");
+    expect(suggestions).toHaveLength(totalLinkedIn);
+  });
+});
+
+function fakeAiDeps(json: string): AiDeps {
+  return {
+    provider: "anthropic", apiKey: "k", model: "claude-sonnet-5-6", limit: 1_000_000, fetch: fetch, used: async () => 0, record: async () => {},
+    reserve: async () => "r1", settle: async () => {},
+    claude: { beta: { messages: { create: async () => ({ stop_reason: "end_turn", content: [{ type: "text", text: json }],
+      usage: { input_tokens: 100, output_tokens: 50 } }) } } } as never,
+  };
+}
+
+describe("interpretLinkedInPost", () => {
+  it("extrai um fato comercial do texto do post usando o mesmo esquema da busca na web", async () => {
+    const json = JSON.stringify({ kind: "convention", companyName: "Empresa X", description: "Convenção de vendas 2027",
+      occursOn: "2027-03-10", city: "São Paulo", evidence: "post do gerente de marketing", factLevel: "confirmed", score: 70 });
+    const result = await interpretLinkedInPost(fakeAiDeps(json), { url: "https://linkedin.com/posts/1", text: "Texto longo o suficiente do post do LinkedIn sobre a convenção." }, "2027-01-01");
+    expect(result).toMatchObject({ candidate: { companyName: "Empresa X", kind: "convention", sourceUrl: "https://linkedin.com/posts/1" } });
+  });
+
+  it("recusa texto curto demais, sem gastar nenhuma chamada de IA", async () => {
+    const ai = vi.fn();
+    const result = await interpretLinkedInPost({ ...fakeAiDeps(""), claude: ai as never }, { url: "https://linkedin.com/posts/1", text: "curto" }, "2027-01-01");
+    expect(result).toHaveProperty("error");
+    expect(ai).not.toHaveBeenCalled();
+  });
+
+  it("relata erro claro quando a IA não devolve um fato válido, sem inventar candidato", async () => {
+    const result = await interpretLinkedInPost(fakeAiDeps("não é json"), { url: "https://linkedin.com/posts/1", text: "Texto longo o suficiente mas a resposta da IA virá quebrada de propósito." }, "2027-01-01");
+    expect(result).toHaveProperty("error");
+  });
+});
+
+/** Fake mínimo só do que ingestLinkedInPost lê de volta (select().eq().eq().order().limit().maybeSingle()). */
+function fakeDbRow(row: Record<string, unknown> | null) {
+  const chain = { maybeSingle: async () => ({ data: row, error: null }) };
+  const withLimit = { limit: () => chain };
+  const withOrder = { order: () => withLimit };
+  const withEq2 = { eq: () => withOrder };
+  const withEq1 = { eq: () => withEq2 };
+  return { from: () => ({ select: () => withEq1 }) } as never;
+}
+
+describe("ingestLinkedInPost (pedido do dono, 01/01/2027) — reaproveita todo o pipeline comercial existente", () => {
+  const post = { url: "https://linkedin.com/posts/1", text: "Texto longo o suficiente do post do LinkedIn sobre a convenção de vendas da empresa." };
+  const deps = { db: {} as never, workspaceId: "w1", userId: null, ai: fakeAiDeps(""), economy: {} as never, standard: {} as never };
+
+  it("interpreta, salva (storeSignals já classifica/consolida), investiga e enriquece — tudo reaproveitado", async () => {
+    const json = JSON.stringify({ kind: "convention", companyName: "Empresa X", description: "Convenção de vendas 2027",
+      occursOn: "2027-03-10", city: "São Paulo", evidence: "post do gerente de marketing", factLevel: "hypothesis", score: 70 });
+    mockedStore.mockReset().mockResolvedValue({ added: 1, review: 0, consolidated: 0 });
+    const db = fakeDbRow({ id: "s1", kind: "convention", company_name: "Empresa X", company_domain: null,
+      city: "São Paulo", description: "Convenção de vendas 2027", evidence: "post do gerente de marketing", fact_level: "hypothesis" });
+    mockedConfirm.mockReset().mockResolvedValue({ summary: "confirmado", occasionConfirmed: true });
+    mockedReclassify.mockReset().mockResolvedValue({ reclassified: true });
+    mockedDiscover.mockReset().mockResolvedValue({ candidates: [{ channel: "email", value: "a@x.com", verified: false, kind: "department" }], source: "economy" });
+    mockedPreview.mockReset();
+
+    const outcome = await ingestLinkedInPost({ ...deps, db, ai: fakeAiDeps(json) }, post, "2027-01-01");
+    if ("error" in outcome) throw new Error(`esperava sucesso, veio erro: ${outcome.error}`);
+    expect(mockedStore).toHaveBeenCalledTimes(1);
+    expect(outcome.investigation).toMatchObject({ attempted: true, confirmed: true, reclassified: true });
+    expect(outcome.enrichment).toMatchObject({ attempted: true, found: 1 });
+    expect(mockedPreview).toHaveBeenCalledTimes(1);
+  });
+
+  it("não investiga nem enriquece quando storeSignals não salvou nada novo (duplicidade consolidada)", async () => {
+    const json = JSON.stringify({ kind: "convention", companyName: "Empresa X", description: "Convenção de vendas 2027",
+      occursOn: "2027-03-10", city: "São Paulo", evidence: "e", factLevel: "confirmed", score: 70 });
+    mockedStore.mockReset().mockResolvedValue({ added: 0, review: 0, consolidated: 1 });
+    mockedConfirm.mockReset();
+    mockedDiscover.mockReset();
+    const outcome = await ingestLinkedInPost({ ...deps, ai: fakeAiDeps(json) }, post, "2027-01-01");
+    if ("error" in outcome) throw new Error("esperava sucesso");
+    expect(outcome.investigation).toEqual({ attempted: false });
+    expect(outcome.enrichment).toEqual({ attempted: false });
+    expect(mockedConfirm).not.toHaveBeenCalled();
+    expect(mockedDiscover).not.toHaveBeenCalled();
+  });
+
+  it("descarta automaticamente site de concorrente (mesma regra da prospecção autônoma), sem salvar nem gastar enriquecimento", async () => {
+    const json = JSON.stringify({ kind: "other", companyName: "Cote Brindes", description: "Vai expor na feira X",
+      occursOn: null, city: null, evidence: "e", factLevel: "confirmed", score: 50 });
+    const outcome = await ingestLinkedInPost({ ...deps, ai: fakeAiDeps(json) },
+      { url: "https://www.cotebrindes.com.br/catalogo", text: "Texto longo o suficiente sobre a feira de brindes corporativos." }, "2027-01-01");
+    if ("error" in outcome) throw new Error("esperava sucesso");
+    expect(outcome.stored).toEqual({ dismissedNoise: true });
+    expect(mockedStore).not.toHaveBeenCalled();
+  });
+});

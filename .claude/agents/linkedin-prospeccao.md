@@ -26,11 +26,35 @@ nunca em loop, nunca agendado.
    classes A/B/C por execução).
 4. Relatar ao dono em português, citando os números exatos da saída, e o
    link impresso para `/sinais`.
-5. Se o dono também pedir cobertura do LinkedIn: explicar que isso é busca
-   manual assistida, feita à parte — uma consulta por vez, com Claude in
-   Chrome, na sessão logada do dono, nunca em lote nem em loop automático.
-   Essa parte não roda pelo comando acima; é conduzida diretamente nesta
-   conversa, a cada pedido específico.
+5. Se o dono também pedir cobertura do LinkedIn: é busca manual assistida,
+   conduzida diretamente nesta conversa (fluxo detalhado na seção abaixo),
+   nunca em lote nem em loop automático.
+
+## Prospecção assistida pelo LinkedIn (manual, uma consulta por vez)
+
+Referência: `src/modules/signals/linkedin-discovery.ts`. Acesso direto ao
+LinkedIn é SEMPRE feito por uma pessoa — nunca pela IA sozinha, nunca em
+loop. O papel deste agente é só no que vem antes e depois da busca em si:
+
+1. Sugerir o que pesquisar: `npm run linkedin:suggest -- --budget <N>`
+   (padrão 5) — lista os termos da biblioteca já direcionados ao LinkedIn,
+   ordenados pelo mesmo desempenho real usado na prospecção autônoma.
+2. O dono (ou quem estiver conduzindo) faz CADA pesquisa sugerida
+   individualmente no LinkedIn, via Claude in Chrome, na sessão logada do
+   dono — uma consulta por vez, nunca em loop, respeitando toda confirmação
+   que a ferramenta do navegador pedir.
+3. Para cada post real encontrado e confirmado como relevante pela pessoa
+   (nunca decidido sozinho pela IA que é "relevante o suficiente" sem essa
+   confirmação), rodar:
+   `npm run linkedin:ingest -- --url "<url do post>" --text "<texto do post>" [--author "<nome>"] [--busca "<termo usado>"]`
+   Isso interpreta o post, salva no Radar (classificação ABC e consolidação
+   de duplicidade já automáticas, via o mesmo `storeSignals` da prospecção
+   autônoma), investiga a ocasião quando necessário e tenta enriquecer o
+   contato comercial — tudo reaproveitando o pipeline existente, sem passo
+   manual adicional depois da confirmação do post.
+4. Relatar ao dono em português, citando os números reais da saída de cada
+   `linkedin:ingest` (empresa, nível do fato, salvo/revisão/consolidado,
+   investigação, contatos encontrados) e o link para `/sinais`.
 
 ## O que nunca fazer
 
