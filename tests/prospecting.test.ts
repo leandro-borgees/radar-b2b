@@ -2,6 +2,7 @@ import { describe, expect, it, vi, beforeEach } from "vitest";
 
 vi.mock("@/modules/intel/research", () => ({ runResearch: vi.fn() }));
 
+import type { ResearchDeps } from "@/modules/intel/research";
 import { runResearch } from "@/modules/intel/research";
 import { LIBRARY, resolveTerm } from "@/modules/signals/prospecting-library";
 import { runProspecting } from "@/modules/signals/prospecting";
@@ -20,10 +21,11 @@ function dbWithHistory(requests: string[] = [], priorities: number[] = []) {
         }),
       }),
     }),
-  } as any;
+  } as unknown as ResearchDeps["db"];
 }
 
-const deps = (db = dbWithHistory()) => ({ db, workspaceId: "w1", userId: null, today: "2027-01-01", search: {} as any } as any);
+const deps = (db = dbWithHistory()): ResearchDeps =>
+  ({ db, workspaceId: "w1", userId: null, today: "2027-01-01", search: {} as ResearchDeps["search"] });
 
 beforeEach(() => mockedRunResearch.mockReset());
 
@@ -33,6 +35,12 @@ describe("runProspecting", () => {
     const report = await runProspecting(deps(), { budget: 3, front: "explicit" });
     expect(mockedRunResearch).toHaveBeenCalledTimes(3);
     expect(report.totals).toMatchObject({ queries: 3, added: 6, duplicates: 3, errors: 0 });
+  });
+
+  it("sempre pede a importação automática (autoSave) ao motor de pesquisa, sem aprovação por item", async () => {
+    mockedRunResearch.mockResolvedValue({ items: [], added: 0, duplicates: 0, runId: null });
+    await runProspecting(deps(), { budget: 1, front: "explicit" });
+    expect(mockedRunResearch.mock.calls[0][0]).toMatchObject({ autoSave: true });
   });
 
   it("para no primeiro erro de cota e não tenta mais termos", async () => {

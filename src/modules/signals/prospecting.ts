@@ -55,7 +55,8 @@ export async function runProspecting(deps: ResearchDeps, opts: ProspectingOption
 
   for (const term of queue) {
     const query = resolveTerm(term, deps.today);
-    const result: ResearchResult = await runResearch(deps, query);
+    // autoSave: true — o dono autorizou a execução inteira de antemão; não há aprovação por item aqui.
+    const result: ResearchResult = await runResearch({ ...deps, autoSave: true }, query);
     if ("error" in result) {
       if (isQuotaError(result.error)) {
         stoppedReason = "quota";
