@@ -6,10 +6,12 @@
  */
 import { today } from "@/lib/format";
 import { adminClient } from "@/lib/supabase/admin";
-import { suggestLinkedInSearches } from "@/modules/signals/linkedin-discovery";
+import { suggestEventAwareSearches, suggestLinkedInSearches } from "@/modules/signals/linkedin-discovery";
 import { termPerformance } from "@/modules/signals/term-performance";
 
 const PERFORMANCE_WINDOW_DAYS = 90;
+/** kinds da frente "sinal antecipado" ligados a um evento específico (nunca demanda explícita). */
+const EVENT_KINDS = ["fair", "convention", "sponsor", "organizer", "exhibiting"];
 
 function arg(name: string) {
   const i = process.argv.indexOf(`--${name}`);
@@ -26,8 +28,25 @@ async function main() {
   const performance = new Map((await termPerformance(db, ws.data.id, since)).map((s) => [s.id, { queries: s.queries, yield: s.yield, score: s.score }] as const));
 
   const suggestions = suggestLinkedInSearches({ budget, performance }, today(ws.data.timezone));
-  if (!suggestions.length) { console.log("Nenhum termo direcionado ao LinkedIn disponível na biblioteca."); return; }
-  console.log(`${suggestions.length} pesquisa(s) sugerida(s) para fazer manualmente no LinkedIn (uma por vez):`);
-  for (const s of suggestions) console.log(`  - [${s.term.category}] ${s.query}`);
+
+  // Estratégia F (pedido do dono, evolução da inteligência LinkedIn): eventos futuros já achados pelo
+  // próprio Radar geram pesquisas mais específicas (quem mais patrocina/expõe o MESMO evento), nunca
+  // repetindo sozinho o nome do evento, que já provou baixa produtividade.
+  const todayIso = today(ws.data.timezone);
+  const futureEvents = await db.from("signals").select("company_name,kind,description,evidence")
+    .eq("workspace_id", ws.data.id).in("kind", EVENT_KINDS).gte("occurs_on", todayIso).limit(50);
+  const eventAware = suggestEventAwareSearches((futureEvents.data ?? []).map((r) => ({
+    companyName: r.company_name, kind: r.kind, description: r.description, evidence: r.evidence,
+  })));
+
+  if (!suggestions.length && !eventAware.length) { console.log("Nenhum termo direcionado ao LinkedIn disponível na biblioteca."); return; }
+  if (suggestions.length) {
+    console.log(`${suggestions.length} pesquisa(s) sugerida(s) para fazer manualmente no LinkedIn (uma por vez):`);
+    for (const s of suggestions) console.log(`  - [${s.term.category}] ${s.query}`);
+  }
+  if (eventAware.length) {
+    console.log(`\n${eventAware.length} pesquisa(s) sobre eventos futuros já conhecidos pelo Radar (estratégia F):`);
+    for (const s of eventAware) console.log(`  - [${s.term.category}] ${s.query}`);
+  }
 }
 void main();

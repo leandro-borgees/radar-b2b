@@ -37,7 +37,9 @@ async function main() {
   if ("pending" in outcome) {
     console.log(`Empresa (candidata): ${outcome.candidate.companyName} · Fato: ${outcome.candidate.kind}`);
     console.log(`Pendência (${outcome.pending}): ${outcome.details}`);
-    console.log("Nada foi salvo: revise manualmente antes de decidir.");
+    console.log(outcome.flagged
+      ? `Salvo em /sinais como ${outcome.pending === "ambiguous_buyer" ? "\"Revisar\"" : "\"Descartados\" (com o motivo acima)"} — revise manualmente antes de decidir. Ver: ${appUrl()}/sinais`
+      : "Não foi possível marcar em /sinais (provável duplicidade já existente) — revise manualmente antes de decidir.");
     return;
   }
 

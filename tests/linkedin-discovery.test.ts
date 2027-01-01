@@ -2,12 +2,13 @@ import { describe, expect, it, vi } from "vitest";
 
 vi.mock("@/modules/signals/enrichment", () => ({ confirmOccasion: vi.fn(), discoverContacts: vi.fn() }));
 vi.mock("@/modules/signals/service", async (importOriginal) =>
-  ({ ...(await importOriginal<object>()), reclassifyAfterConfirmation: vi.fn(), storeSignals: vi.fn(), previewContacts: vi.fn() }));
+  ({ ...(await importOriginal<object>()), reclassifyAfterConfirmation: vi.fn(), storeSignals: vi.fn(), previewContacts: vi.fn(),
+    flagForReview: vi.fn(), dismissSignal: vi.fn() }));
 
 import { confirmOccasion, discoverContacts } from "@/modules/signals/enrichment";
-import { ingestLinkedInPost, interpretLinkedInPost, suggestLinkedInSearches, toLinkedInQuery } from "@/modules/signals/linkedin-discovery";
+import { extractEventName, ingestLinkedInPost, interpretLinkedInPost, suggestEventAwareSearches, suggestLinkedInSearches, toLinkedInQuery } from "@/modules/signals/linkedin-discovery";
 import { LIBRARY } from "@/modules/signals/prospecting-library";
-import { previewContacts, reclassifyAfterConfirmation, storeSignals } from "@/modules/signals/service";
+import { dismissSignal, flagForReview, previewContacts, reclassifyAfterConfirmation, storeSignals } from "@/modules/signals/service";
 import type { AiDeps } from "@/modules/ai/client";
 
 const mockedStore = storeSignals as unknown as ReturnType<typeof vi.fn>;
@@ -15,6 +16,8 @@ const mockedConfirm = confirmOccasion as unknown as ReturnType<typeof vi.fn>;
 const mockedReclassify = reclassifyAfterConfirmation as unknown as ReturnType<typeof vi.fn>;
 const mockedDiscover = discoverContacts as unknown as ReturnType<typeof vi.fn>;
 const mockedPreview = previewContacts as unknown as ReturnType<typeof vi.fn>;
+const mockedFlag = flagForReview as unknown as ReturnType<typeof vi.fn>;
+const mockedDismiss = dismissSignal as unknown as ReturnType<typeof vi.fn>;
 
 describe("toLinkedInQuery", () => {
   it("tira o prefixo site:linkedin.com/posts, já que a busca acontece dentro da própria plataforma", () => {
@@ -50,6 +53,33 @@ function fakeAiDeps(json: string): AiDeps {
       usage: { input_tokens: 100, output_tokens: 50 } }) } } } as never,
   };
 }
+
+describe("extractEventName/suggestEventAwareSearches (estratégia F, evolução da inteligência LinkedIn)", () => {
+  it("acha sigla/nome próprio seguido do ano, no mesmo padrão dos posts reais já importados", () => {
+    expect(extractEventName("ID SAFETY tem presença confirmada na PROTEMINAS 2027 - Feira Brasil de Segurança")).toBe("PROTEMINAS 2027");
+    expect(extractEventName("A Cobreflex anunciou que é patrocinadora do Ranking INTEC 2027")).toBe("Ranking INTEC 2027");
+  });
+  it("nunca inventa nome de evento quando o padrão não aparece no texto", () => {
+    expect(extractEventName("Vamos inaugurar nossa nova loja em breve")).toBeNull();
+  });
+  it("sugere pesquisas específicas (patrocinador/expositor/estande) sobre evento futuro já conhecido, nunca repete o nome do evento sozinho", () => {
+    const suggestions = suggestEventAwareSearches([
+      { companyName: "ID SAFETY", kind: "exhibiting", description: "ID SAFETY confirmou presença na PROTEMINAS 2027", evidence: null },
+    ]);
+    expect(suggestions.length).toBe(3);
+    for (const s of suggestions) {
+      expect(s.query).toContain("PROTEMINAS 2027");
+      expect(s.query).toMatch(/patrocinador|expositor|estande/);
+    }
+  });
+  it("nunca duplica o mesmo evento achado em mais de um sinal", () => {
+    const suggestions = suggestEventAwareSearches([
+      { companyName: "A", kind: "exhibiting", description: "presença na PROTEMINAS 2027", evidence: null },
+      { companyName: "B", kind: "sponsor", description: "patrocínio da PROTEMINAS 2027", evidence: null },
+    ]);
+    expect(suggestions.length).toBe(3);
+  });
+});
 
 describe("interpretLinkedInPost", () => {
   it("extrai um fato comercial do texto do post usando o mesmo esquema da busca na web", async () => {
@@ -180,28 +210,38 @@ describe("ingestLinkedInPost (pedido do dono, 01/01/2027) — reaproveita todo o
     expect(mockedDiscover).not.toHaveBeenCalled();
   });
 
-  it("sinaliza comprador ambíguo sem salvar nem gastar investigação/enriquecimento (pedido do dono, 01/01/2027, refinamento)", async () => {
+  it("sinaliza comprador ambíguo como needs_review em /sinais, sem gastar investigação/enriquecimento (auditoria 03/01/2027: antes ficava só no console)", async () => {
     const json = JSON.stringify({ kind: "other", companyName: "RARUS", eventName: null,
       description: "Indicação de fornecedor", occursOn: null, city: null, evidence: "e", factLevel: "hypothesis", score: null,
       buyerAmbiguous: true, occasionStatus: "unknown" });
-    mockedStore.mockReset(); mockedConfirm.mockReset(); mockedDiscover.mockReset();
-    const outcome = await ingestLinkedInPost({ ...deps, ai: fakeAiDeps(json) }, post, "2027-01-01");
+    mockedStore.mockReset().mockResolvedValue({ added: 1, review: 0, consolidated: 0 });
+    mockedConfirm.mockReset(); mockedDiscover.mockReset();
+    mockedFlag.mockReset().mockResolvedValue(true); mockedDismiss.mockReset();
+    const db = fakeDbRow({ id: "s-pending-1" });
+    const outcome = await ingestLinkedInPost({ ...deps, db, ai: fakeAiDeps(json) }, post, "2027-01-01");
     if (!("pending" in outcome)) throw new Error("esperava pending");
     expect(outcome.pending).toBe("ambiguous_buyer");
-    expect(mockedStore).not.toHaveBeenCalled();
+    expect(outcome.flagged).toBe(true);
+    expect(mockedStore).toHaveBeenCalledTimes(1);
+    expect(mockedFlag).toHaveBeenCalledWith(db, "w1", "s-pending-1", null);
+    expect(mockedDismiss).not.toHaveBeenCalled();
     expect(mockedConfirm).not.toHaveBeenCalled();
     expect(mockedDiscover).not.toHaveBeenCalled();
   });
 
-  it("sinaliza ocasião já concluída sem presumir demanda em aberto, sem salvar (pedido do dono, 01/01/2027, refinamento)", async () => {
+  it("sinaliza ocasião já concluída como dismissed com o motivo registrado em /sinais, sem presumir demanda em aberto (auditoria 03/01/2027)", async () => {
     const json = JSON.stringify({ kind: "inauguration", companyName: "Empresa Y", eventName: null,
       description: "Inauguração já em andamento", occursOn: null, city: null, evidence: "e", factLevel: "confirmed", score: 50,
       buyerAmbiguous: false, explicitlyConcluded: true });
-    mockedStore.mockReset();
-    const outcome = await ingestLinkedInPost({ ...deps, ai: fakeAiDeps(json) }, post, "2027-01-01");
+    mockedStore.mockReset().mockResolvedValue({ added: 1, review: 0, consolidated: 0 });
+    mockedFlag.mockReset(); mockedDismiss.mockReset().mockResolvedValue(true);
+    const db = fakeDbRow({ id: "s-pending-2" });
+    const outcome = await ingestLinkedInPost({ ...deps, db, ai: fakeAiDeps(json) }, post, "2027-01-01");
     if (!("pending" in outcome)) throw new Error("esperava pending");
     expect(outcome.pending).toBe("occasion_concluded");
-    expect(mockedStore).not.toHaveBeenCalled();
+    expect(outcome.flagged).toBe(true);
+    expect(mockedDismiss).toHaveBeenCalledWith(db, "w1", "s-pending-2", outcome.details, null);
+    expect(mockedFlag).not.toHaveBeenCalled();
   });
 
   it("descarta automaticamente site de concorrente (mesma regra da prospecção autônoma), sem salvar nem gastar enriquecimento", async () => {

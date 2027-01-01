@@ -152,6 +152,85 @@ para avaliação comparativa Haiku/Sonnet, framework formal de precisão/recall
 com amostra rotulada por humano, motivo de descarte estruturado em coluna nova
 do banco): ficam como pendência explícita, não como concluído.
 
+## Auditoria dos resultados anteriores e correção de um erro real (03/01/2027)
+
+Revisão dos 7 sinais com `source_name=LinkedIn` já no banco (todas as rodadas até aqui) e dos casos
+que NUNCA chegaram ao banco:
+
+- **Erro real encontrado e corrigido nesta rodada**: `ingestLinkedInPost` só imprimia no console do
+  script as pendências de comprador ambíguo e ocasião concluída — nunca salvava nada em `/sinais`.
+  Isso significa que o caso do Grupo Fertipar (Norte Show 2027, comprador ambíguo entre a própria
+  marca e a organizadora), achado na homologação de janelas de recência, nunca ficou disponível para
+  revisão humana fora do console daquela sessão — uma empresa compradora que efetivamente passou
+  despercebida pelo fluxo, mesmo tendo sido corretamente identificada pela IA como precisando de
+  revisão. Corrigido: `persistPending` agora salva via `storeSignals` e marca `needs_review`
+  (comprador ambíguo) ou `dismissed` com o motivo (ocasião concluída, auditável e reabrível se houver
+  recorrência) — sempre visível em `/sinais`, nunca mais só no console.
+- Os 7 sinais salvos foram todos classificados de forma defensável: nenhum descarte anterior (Honda
+  Samurai/Revemar, Mercedes-Benz/Divena, ambos "evento já realizado") foi revertido nesta auditoria —
+  a evidência registrada sustenta o motivo. Nenhuma ocasião futura mencionada dentro de um post
+  retrospectivo foi encontrada nos 7 sinais (não há, nesta amostra pequena, o padrão "eventos passados
+  que também anunciam a próxima edição" — mas a regra para esse caso ainda não existe explicitamente no
+  prompt, ver pendência abaixo).
+
+## Estratégias de descoberta testadas (auditoria + nova amostra real, 03/01/2027)
+
+Biblioteca reorganizada nocionalmente em 6 estratégias pedidas pelo dono (sem mudar a estrutura de
+categorias já existente, só a forma de testar e relatar):
+
+- **A — linguagem de planejamento**: `"contagem regressiva" convenção` — zero leads (3 posts
+  avaliados, todos sobre a reforma trabalhista da escala 6x1, não sobre convenção comercial; a palavra
+  "convenção" sozinha colide com "convenção coletiva" trabalhista — termo a reformular, nunca usar
+  sozinha sem qualificador do nosso domínio).
+- **B — linguagem de contratação de fornecedor**: `"selecionando parceiros" brindes` — zero
+  resultado. `"homologação de novos fornecedores" brindes` (rodada anterior) — zero resultado. Essa
+  estratégia, pelo menos com esses termos, não encontrou nada na amostra.
+- **C — marketing/RH**: `"planejamento de endomarketing"` — 3 posts avaliados, nenhum lead (conteúdo
+  consultivo genérico + confraternização já realizada). `"clube de benefícios" parceiros` (rodada
+  anterior) — 1 post, institucional, não comprador. `"kits de onboarding"` — 3 posts avaliados: 1 é
+  concorrente direto (Ateliê de Brindes) anunciando o próprio produto — descarte correto; 2 são
+  funcionários comemorando ter RECEBIDO o kit — demanda já satisfeita, não achado. Termo na forma de
+  substantivo atrai conteúdo de quem já comprou, não de quem está comprando — reformular para verbo no
+  gerúndio/planejamento ("preparando kits de onboarding").
+- **E — expansão empresarial**: `"estamos chegando em" nova loja` — **melhor resultado da rodada**: 3
+  posts avaliados, 1 novo lead real importado (Espaço Smart, nova loja em Santa Maria/RS, forecast),
+  1 fora do escopo comercial (Evviva, expansão para o Chile — fora do Brasil, descarte correto por
+  critério já existente), 1 duplicado (AgriSys, já no banco). Um quarto post (Marana, nova loja em
+  Aracati/CE) apareceu de relance durante a rolagem da página mas seu link não foi recapturado a tempo
+  (a página voltou ao estado inicial ao navegar "voltar") — fica como pendência para busca manual
+  futura, não foi descartado nem inventado.
+- **F — eventos já conhecidos pelo Radar** (nova capacidade: `suggestEventAwareSearches` em
+  `linkedin-discovery.ts`, ligada ao `linkedin:suggest`): testada com 2 eventos reais já no banco
+  (PROTEMINAS 2027, Ranking INTEC 2027) — zero resultado em ambos. Esses dois eventos específicos têm
+  alcance indexado baixo no LinkedIn (poucas publicações citam o nome exato); a estratégia em si
+  (gerar "<evento> patrocinador/expositor/estande" a partir de sinais já existentes, em vez de repetir
+  o nome do evento sozinho) é sólida e está implementada — só não teve amostra favorável nesta rodada
+  pequena. Vale testar com eventos de maior porte/alcance numa próxima rodada.
+- **D — calendário comercial**: não testada nesta rodada pequena (orçamento de consultas já esgotado
+  na amostra) — fica pendente para a próxima.
+
+**Resumo desta rodada**: 7 consultas novas, 12 publicações efetivamente avaliadas (nunca só a
+primeira), 1 oportunidade nova importada (Espaço Smart), 3 consultas sem nenhum resultado, 1 resultado
+fora do escopo comercial (Brasil), 1 duplicado, 1 candidato visto mas não capturado a tempo.
+Comparando com a rodada anterior (40 consultas, 4 sinais, nenhuma consulta específica de evento
+conhecido): a taxa de achado por consulta foi parecida (~14% vs. ~10%), mas a amostra é pequena demais
+para concluir qual estratégia é melhor — a auditoria mostrou que o ganho real desta rodada foi
+estrutural (Grupo Fertipar deixando de se perder) mais do que um salto de produtividade comercial.
+
+## Pendências explícitas (não concluídas nesta rodada, por serem projetos à parte)
+
+- Referência de avaliação comercial com 30–50 publicações humanamente classificadas: a amostra real
+  disponível hoje é pequena (7 sinais salvos + os poucos pendentes desta e da rodada anterior, ~10-12
+  no total) — insuficiente para o tamanho pedido. Expandir exige mais rodadas reais de homologação
+  (custo de tempo/cota), não pode ser preenchida com exemplo sintético sem descaracterizar a proposta
+  do dono ("utilize publicações reais disponíveis").
+- Medição formal de precisão/recall/F1/falsos positivos sobre essa referência: depende do item acima.
+- Regra explícita para "post retrospectivo que também anuncia a próxima edição, avaliada à parte":
+  ainda não está no prompt (`LINKEDIN_EXTRA_RULES`) — não apareceu nenhum exemplo real até agora para
+  basear o ajuste; adicionar quando houver um caso real, não antes.
+- Comparação Haiku x Sonnet: fica para quando houver orçamento de IA disponível dedicado a isso,
+  como o próprio dono autorizou adiar.
+
 ## O que nunca fazer
 
 - Nunca automatizar navegação/extração direta contra o LinkedIn (viola os

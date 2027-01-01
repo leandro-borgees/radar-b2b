@@ -16,7 +16,7 @@ import { confirmOccasion, discoverContacts, type TypedContactCandidate } from ".
 import { OFFSET_UNITS, resolveOccasionTemporal, type OccasionStatus, type RelativeOffset } from "./linkedin-time";
 import type { SearchDeps } from "@/modules/intel/web-search";
 import { LIBRARY, pickTerms, resolveTerm, type LibraryTerm, type TermScore } from "./prospecting-library";
-import { previewContacts, reclassifyAfterConfirmation, storeSignals } from "./service";
+import { dismissSignal, flagForReview, previewContacts, reclassifyAfterConfirmation, storeSignals } from "./service";
 import { classifyFront, dedupeKey, type Candidate } from "./signal";
 
 /** Só os termos já escritos para mirar o LinkedIn (site:linkedin.com/posts ...) — a biblioteca é a mesma, nunca duplicada. */
@@ -39,6 +39,44 @@ export function suggestLinkedInSearches(opts: { budget: number; exclude?: Set<st
   const ranked = pickTerms({ front: "all", budget: LIBRARY.length, exclude: opts.exclude, performance: opts.performance });
   return ranked.filter(isLinkedInTerm).slice(0, opts.budget)
     .map((term) => ({ term, query: toLinkedInQuery(resolveTerm(term, today)) }));
+}
+
+/**
+ * Nome do evento/feira/convenção dentro de um texto já salvo (description/evidence de um sinal),
+ * pela mesma convenção observada nos posts reais desta operação: uma sigla/nome próprio seguido do
+ * ano (ex. "PROTEMINAS 2027", "Ranking INTEC 2027"). Heurística, não sempre acha — nunca inventa um
+ * nome quando não há esse padrão no texto (pedido do dono: "nunca invente dados").
+ */
+export function extractEventName(text: string): string | null {
+  const m = text.match(/\b([A-ZÀ-Ü][\p{L}]*(?:\s+[A-ZÀ-Ü0-9][\p{L}0-9]*){0,3}\s+20\d{2})\b/u);
+  return m ? m[1].trim() : null;
+}
+
+export type KnownFutureEvent = { companyName: string; kind: string; description: string | null; evidence: string | null };
+
+/**
+ * Estratégia F do pedido do dono (evolução da inteligência LinkedIn): em vez de repetir a mesma
+ * consulta genérica pelo nome da ocasião (baixa produtividade já comprovada), usa eventos futuros já
+ * conhecidos pelo próprio Radar (sinais kind=fair/convention/sponsor/organizer/exhibiting com ocasião
+ * futura) para sugerir pesquisas ESPECÍFICAS sobre quem mais expõe/patrocina esse mesmo evento —
+ * nunca reconsulta o nome do evento sozinho, sempre cruzado com "patrocinador"/"expositor"/"estande".
+ */
+export function suggestEventAwareSearches(knownEvents: KnownFutureEvent[]): SuggestedSearch[] {
+  const seen = new Set<string>();
+  const out: SuggestedSearch[] = [];
+  for (const e of knownEvents) {
+    const eventName = extractEventName(e.description ?? "") ?? extractEventName(e.evidence ?? "");
+    if (!eventName || seen.has(eventName)) continue;
+    seen.add(eventName);
+    for (const suffix of ['"patrocinador"', '"expositor"', '"nosso estande"']) {
+      out.push({
+        term: { id: `event-aware:${eventName}:${suffix}`, front: "signal", category: "eventos_conhecidos", priority: "alta",
+          template: `site:linkedin.com/posts "${eventName}" ${suffix}` },
+        query: `"${eventName}" ${suffix}`,
+      });
+    }
+  }
+  return out;
 }
 
 export type LinkedInPostInput = {
@@ -148,11 +186,38 @@ export async function interpretLinkedInPost(deps: AiDeps, post: LinkedInPostInpu
   return { candidate: resolvedCandidate, eventName, occasionStatus: temporal.status, temporalNote: temporal.note };
 }
 
+type PendingKind = "ambiguous_buyer" | "occasion_concluded";
+
+/**
+ * Salva a pendência em /sinais em vez de só console (achado na auditoria de 03/01/2027): comprador
+ * ambíguo vira needs_review (decisão humana pendente); ocasião concluída vira dismissed com o motivo
+ * registrado (auditável e, se houver recorrência, reaberto manualmente depois) — nunca status "new",
+ * nunca presume a associação/demanda sozinha. Se storeSignals não adicionar nada novo (duplicidade já
+ * existente), não há o que marcar: o registro já existente manda.
+ */
+async function persistPending(
+  ctx: { db: SupabaseClient; workspaceId: string; userId: string | null },
+  candidate: Candidate, kind: PendingKind, details: string,
+): Promise<LinkedInIngestOutcome> {
+  const stored = await storeSignals(ctx.db, ctx.workspaceId, [candidate]);
+  let flagged = false;
+  if (stored.added) {
+    const row = await ctx.db.from("signals").select("id").eq("workspace_id", ctx.workspaceId)
+      .eq("dedupe_key", dedupeKey(candidate)).order("collected_at", { ascending: false }).limit(1).maybeSingle();
+    if (!row.error && row.data) {
+      flagged = kind === "ambiguous_buyer"
+        ? await flagForReview(ctx.db, ctx.workspaceId, row.data.id, ctx.userId)
+        : await dismissSignal(ctx.db, ctx.workspaceId, row.data.id, details, ctx.userId);
+    }
+  }
+  return { pending: kind, candidate, details, flagged };
+}
+
 export type LinkedInIngestOutcome = {
   candidate: Candidate; stored: { added: number; review: number; consolidated: number } | { dismissedNoise: true };
   investigation: { attempted: boolean; confirmed?: boolean; reclassified?: boolean };
   enrichment: { attempted: boolean; found?: number; candidates?: TypedContactCandidate[] };
-} | { pending: "ambiguous_buyer" | "occasion_concluded"; candidate: Candidate; details: string } | { error: string };
+} | { pending: "ambiguous_buyer" | "occasion_concluded"; candidate: Candidate; details: string; flagged: boolean } | { error: string };
 
 /**
  * Do post interpretado até salvo/investigado/enriquecido no Radar B2B — cada etapa reaproveita o
@@ -166,11 +231,13 @@ export async function ingestLinkedInPost(
   const guidance = buildGuidance();
   const interpreted = await interpretLinkedInPost(ctx.ai, post, today, `\n\n${guidance}`);
   if ("error" in interpreted) return interpreted;
-  // Comprador ambíguo ou ocasião já concluída (pedido do dono, 01/01/2027, refinamento): nunca salva
-  // uma associação inventada nem presume demanda aberta de um fato já encerrado — só sinaliza a
-  // pendência para revisão humana, sem gastar investigação/enriquecimento.
-  if ("ambiguousBuyer" in interpreted) return { pending: "ambiguous_buyer", candidate: interpreted.candidate, details: interpreted.details };
-  if ("occasionConcluded" in interpreted) return { pending: "occasion_concluded", candidate: interpreted.candidate, details: interpreted.details };
+  // Comprador ambíguo ou ocasião já concluída (pedido do dono, 01/01/2027; auditoria de 03/01/2027
+  // achou que isso ficava só no console do script, nunca visível em /sinais — agora salva e marca o
+  // status certo, reaproveitando storeSignals/flagForReview/dismissSignal, para sempre poder ser
+  // revisado manualmente depois, nunca presumindo a associação/demanda sozinha): nunca gasta
+  // investigação/enriquecimento para esses dois casos.
+  if ("ambiguousBuyer" in interpreted) return persistPending(ctx, interpreted.candidate, "ambiguous_buyer", interpreted.details);
+  if ("occasionConcluded" in interpreted) return persistPending(ctx, interpreted.candidate, "occasion_concluded", interpreted.details);
   const { candidate } = interpreted;
 
   // Mesma regra que a prospecção autônoma usa (commercial-knowledge.ts/detectCompetitorNoise): site de
