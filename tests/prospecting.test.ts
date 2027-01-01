@@ -5,7 +5,7 @@ vi.mock("@/modules/intel/research", () => ({ runResearch: vi.fn() }));
 import type { ResearchDeps } from "@/modules/intel/research";
 import { runResearch } from "@/modules/intel/research";
 import { LIBRARY, resolveTerm } from "@/modules/signals/prospecting-library";
-import { detectDirectoryNoise, parseBudget, runProspecting } from "@/modules/signals/prospecting";
+import { detectCompetitorNoise, detectDirectoryNoise, parseBudget, runProspecting } from "@/modules/signals/prospecting";
 import { dedupeKey } from "@/modules/signals/signal";
 
 const mockedRunResearch = runResearch as unknown as ReturnType<typeof vi.fn>;
@@ -154,28 +154,48 @@ describe("runProspecting", () => {
 });
 
 describe("detectDirectoryNoise", () => {
-  it("marca kind=fair e organizer, mesmo em URLs diferentes — a feira não é a empresa prospect", () => {
+  it("marca kind=fair sempre, mesmo em URLs diferentes — a feira não é a empresa prospect", () => {
     const items = [
-      { sourceUrl: "https://a.com.br/feira1", kind: "fair", companyName: "Feira A" },
-      { sourceUrl: "https://b.com.br/feira2", kind: "fair", companyName: "Feira B" },
-      { sourceUrl: "https://c.com.br/organizador", kind: "organizer", companyName: "Organizador X" },
+      { sourceUrl: "https://a.com.br/feira1", kind: "fair", companyName: "Feira A", description: "", evidence: null },
+      { sourceUrl: "https://b.com.br/feira2", kind: "fair", companyName: "Feira B", description: "", evidence: null },
     ] as Parameters<typeof detectDirectoryNoise>[0];
-    expect(detectDirectoryNoise(items)).toHaveLength(3);
+    expect(detectDirectoryNoise(items)).toHaveLength(2);
+  });
+
+  it("marca organizer genérico (sem evidência de necessidade comercial), mas não descarta incondicionalmente", () => {
+    const generic = { sourceUrl: "https://c.com.br/organizador", kind: "organizer" as const, companyName: "Organizador X", description: "Calendário de feiras 2027", evidence: null };
+    const withNeed = { sourceUrl: "https://d.com.br/organizador2", kind: "organizer" as const, companyName: "Organizador Y", description: "Busca patrocinadores para fornecer brindes aos participantes", evidence: null };
+    const items = [generic, withNeed] as Parameters<typeof detectDirectoryNoise>[0];
+    expect(detectDirectoryNoise(items)).toEqual([generic]);
   });
 
   it("não marca sponsor (nomeia a marca patrocinadora, uma empresa real)", () => {
     const items = [
-      { sourceUrl: "https://a.com.br/patrocinio", kind: "sponsor", companyName: "Marca X" },
+      { sourceUrl: "https://a.com.br/patrocinio", kind: "sponsor", companyName: "Marca X", description: "", evidence: null },
     ] as Parameters<typeof detectDirectoryNoise>[0];
     expect(detectDirectoryNoise(items)).toHaveLength(0);
   });
 
   it("não marca outros kinds (expansion, inauguration etc.)", () => {
     const items = [
-      { sourceUrl: "https://a.com.br/1", kind: "expansion", companyName: "A" },
-      { sourceUrl: "https://a.com.br/2", kind: "inauguration", companyName: "B" },
+      { sourceUrl: "https://a.com.br/1", kind: "expansion", companyName: "A", description: "", evidence: null },
+      { sourceUrl: "https://a.com.br/2", kind: "inauguration", companyName: "B", description: "", evidence: null },
     ] as Parameters<typeof detectDirectoryNoise>[0];
     expect(detectDirectoryNoise(items)).toHaveLength(0);
+  });
+});
+
+describe("detectCompetitorNoise", () => {
+  it("marca site de concorrente conhecido só nas consultas de demanda explícita", () => {
+    const items = [{ sourceUrl: "https://www.cotebrindes.com.br/catalogo", kind: "other", companyName: "Cote Brindes" }] as Parameters<typeof detectCompetitorNoise>[0];
+    expect(detectCompetitorNoise(items, "explicit")).toHaveLength(1);
+    expect(detectCompetitorNoise(items, "signal")).toHaveLength(0);
+    expect(detectCompetitorNoise(items, "all")).toHaveLength(0);
+  });
+
+  it("não marca domínio fora da lista", () => {
+    const items = [{ sourceUrl: "https://www.empresa-real.com.br/noticia", kind: "other", companyName: "Empresa Real" }] as Parameters<typeof detectCompetitorNoise>[0];
+    expect(detectCompetitorNoise(items, "explicit")).toHaveLength(0);
   });
 });
 

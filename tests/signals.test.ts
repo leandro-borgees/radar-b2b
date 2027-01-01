@@ -1,9 +1,25 @@
 import { describe, expect, it } from "vitest";
 import { manualConnector } from "@/modules/signals/connectors";
-import { dedupe, dedupeKey, KINDS, occasionDate, quality, reason, toOpportunity } from "@/modules/signals/signal";
+import { classifyFront, dedupe, dedupeKey, KINDS, occasionDate, quality, reason, toOpportunity } from "@/modules/signals/signal";
 
 const base = { kind: "inauguration", companyName: "Padaria São João Ltda", description: "Nova loja", occursOn: "2027-03-10" };
 const one = async (over: Record<string, unknown> = {}) => (await manualConnector.collect({ ...base, ...over }))[0];
+
+describe("classifyFront", () => {
+  it("licitação pública é sempre a própria frente", () => {
+    expect(classifyFront("public_purchase")).toBe("public_purchase");
+  });
+  it("ocasião futura (feira, inauguração, aniversário etc.) é sinal antecipado", () => {
+    for (const k of ["fair", "organizer", "sponsor", "exhibiting", "convention", "inauguration", "launch", "expansion", "anniversary"] as const) {
+      expect(classifyFront(k)).toBe("signal");
+    }
+  });
+  it("contato direto, indicação e o resto são demanda explícita", () => {
+    for (const k of ["inbound", "referral", "repurchase", "ad_lead", "news", "other", "partnership"] as const) {
+      expect(classifyFront(k)).toBe("explicit");
+    }
+  });
+});
 
 describe("sinais", () => {
   it("normaliza o cadastro manual", async () => {

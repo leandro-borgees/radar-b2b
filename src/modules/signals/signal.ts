@@ -79,6 +79,23 @@ export function toOpportunity(kind: Kind): { signal: OpportunitySignal; inbound:
 export const quality = (score: number | null, hasEvidence: boolean) =>
   score === null ? (hasEvidence ? "medium" : "low") : score >= 70 ? "high" : score >= 40 ? "medium" : "low";
 
+export type Front = "explicit" | "signal" | "public_purchase";
+/**
+ * As duas frentes da prospecção (demanda explícita x sinal antecipado) e licitação pública, a
+ * partir do kind já existente — sem campo novo. kind=fair/organizer/sponsor/exhibiting/convention e
+ * as ocasiões futuras (inauguração, lançamento, franquia, expansão, aniversário, sazonal, campanha,
+ * endomarketing, matrícula, universidade, contratação em volume) são sinal antecipado: a empresa
+ * ainda não pediu nada, mas algo futuro sugere necessidade. O resto (contato direto, indicação,
+ * recompra, parceria, notícia, lead de anúncio ou outro) é tratado como demanda explícita.
+ */
+const SIGNAL_KINDS = new Set<Kind>(["fair", "organizer", "sponsor", "exhibiting", "convention", "inauguration",
+  "launch", "franchise", "expansion", "anniversary", "seasonal", "campaign", "endomarketing", "enrollment",
+  "university", "hiring"]);
+export function classifyFront(kind: Kind): Front {
+  if (kind === "public_purchase") return "public_purchase";
+  return SIGNAL_KINDS.has(kind) ? "signal" : "explicit";
+}
+
 export const reason = (s: { kind: Kind; description: string; occurs_on: string | null; source_name: string; source_url: string | null }) =>
   // Data e link vêm antes da descrição para não serem cortados.
   `${KIND_LABEL[s.kind]}${s.occurs_on ? ` em ${s.occurs_on.split("-").reverse().join("/")}` : ""} (${s.source_url ?? s.source_name}): ${s.description}`.slice(0, 500);

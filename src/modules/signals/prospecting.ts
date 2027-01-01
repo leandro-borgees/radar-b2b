@@ -26,13 +26,37 @@ export type ProspectingReport = {
 const DEFAULT_BUDGET = 20;
 const RECENT_DAYS = 7;
 /**
- * kind=fair/organizer: o campo "empresa" é o nome da feira/evento em si (ex. "Expo Revestir",
- * "NürnbergMesse Brasil"), não uma empresa com necessidade de compra demonstrável — confirmado na
- * homologação real (01/01/2027): todos os 8 sinais `fair` encontrados eram exatamente isso, de
- * páginas-calendário de feiras. "Uma feira existir não é suficiente para gerar um lead." `sponsor`
- * fica de fora: esse kind nomeia a marca patrocinadora, que é uma empresa real.
+ * kind=fair: o campo "empresa" é sempre o nome da feira/evento em si (ex. "Expo Revestir"), nunca
+ * uma empresa — confirmado na homologação real (01/01/2027): os 8 sinais `fair` encontrados eram
+ * exatamente isso, de páginas-calendário de feiras. "Uma feira existir não é suficiente para gerar
+ * um lead." kind=organizer É descartado como calendário genérico, A MENOS que haja evidência de
+ * necessidade comercial (patrocínio, brindes para participantes, material promocional etc.) — o
+ * dono pediu para não descartar organizador incondicionalmente. sponsor fica sempre fora da
+ * checagem: esse kind já nomeia a marca patrocinadora, uma empresa real.
  */
-const NEVER_A_LEAD_ALONE = new Set(["fair", "organizer"]);
+const COMMERCIAL_NEED_WORDS = [
+  "patrocin", "brinde", "material promocional", "parceiro comercial", "ativação de marca",
+  "chamada para fornecedor", "apoio institucional", "cota de patrocínio", "permuta",
+];
+const hasCommercialEvidence = (item: FoundItem) =>
+  COMMERCIAL_NEED_WORDS.some((w) => `${item.description} ${item.evidence ?? ""}`.toLowerCase().includes(w));
+
+/**
+ * Sites de concorrentes (outras empresas de brindes) aparecendo como se fossem o comprador, só nas
+ * consultas de demanda explícita (ex. "procuro fornecedor de brindes" também acha quem OFERECE).
+ * Lista curta e explícita, vista na homologação real — nunca um domínio genérico.
+ */
+const COMPETITOR_DOMAINS = new Set([
+  "luminatibrindes.com.br", "cotebrindes.com.br", "iniciativabrindes.com.br",
+  "overbrindes.com.br", "brindice.com.br", "brindessp.com.br", "giftcampaign.pt",
+]);
+const isCompetitorSite = (url: string | null) => {
+  try {
+    return url != null && COMPETITOR_DOMAINS.has(new URL(url).hostname.replace(/^www\./, ""));
+  } catch {
+    return false;
+  }
+};
 /**
  * Erros que não são do termo pesquisado, e sim do orçamento/pausa da operação inteira: se um
  * termo bateu nisso, o próximo vai bater igual. Parar a execução, não gastar tentando os outros.
@@ -58,12 +82,18 @@ const linkedinHost = (url: string | null) => {
   }
 };
 
-/** Uma feira (ou seu organizador) existir não é, por si só, uma empresa com necessidade de compra. */
+/** Uma feira é sempre só o evento; um organizador, só quando não há evidência de necessidade comercial. */
 export function detectDirectoryNoise(items: FoundItem[]): FoundItem[] {
-  return items.filter((item) => NEVER_A_LEAD_ALONE.has(item.kind));
+  return items.filter((item) => item.kind === "fair" || (item.kind === "organizer" && !hasCommercialEvidence(item)));
 }
 
-async function dismissNoise(deps: ResearchDeps, items: FoundItem[]): Promise<number> {
+/** Concorrente oferecendo (não comprador procurando) só é ruído nas consultas de demanda explícita. */
+export function detectCompetitorNoise(items: FoundItem[], front: Front | "all"): FoundItem[] {
+  if (front !== "explicit") return [];
+  return items.filter((item) => isCompetitorSite(item.sourceUrl));
+}
+
+async function dismissNoise(deps: ResearchDeps, items: FoundItem[], reason: string): Promise<number> {
   if (!items.length) return 0;
   const keys = items.map((i) => dedupeKey(i));
   const { data, error } = await deps.db.from("signals").select("id,status").eq("workspace_id", deps.workspaceId).in("dedupe_key", keys);
@@ -71,7 +101,7 @@ async function dismissNoise(deps: ResearchDeps, items: FoundItem[]): Promise<num
   const ids = ((data ?? []) as { id: string; status: string }[]).filter((r) => r.status === "new").map((r) => r.id);
   for (const id of ids) {
     const { error: updErr } = await deps.db.from("signals")
-      .update({ status: "dismissed", dismiss_reason: "A feira/organizador existir não é, por si só, uma empresa com necessidade de compra demonstrável." })
+      .update({ status: "dismissed", dismiss_reason: reason })
       .eq("workspace_id", deps.workspaceId).eq("id", id);
     if (updErr) throw new Error(updErr.message);
   }
@@ -133,7 +163,10 @@ export async function runProspecting(deps: ResearchDeps, opts: ProspectingOption
     }
     terms.push({ term: query, status: "done", found: result.items.length, added: result.added, duplicates: result.duplicates });
     fromLinkedin += result.items.filter((i) => linkedinHost(i.sourceUrl)).length;
-    dismissedNoise += await dismissNoise(deps, detectDirectoryNoise(result.items));
+    dismissedNoise += await dismissNoise(deps, detectDirectoryNoise(result.items),
+      "Calendário genérico de feira/organizador, sem evidência de necessidade comercial.");
+    dismissedNoise += await dismissNoise(deps, detectCompetitorNoise(result.items, term.front),
+      "Site de um concorrente (oferece brindes), não uma empresa procurando fornecedor.");
   }
 
   const totals = terms.reduce((a, t) => ({
