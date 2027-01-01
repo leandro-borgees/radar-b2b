@@ -70,6 +70,42 @@ describe("interpretLinkedInPost", () => {
     const result = await interpretLinkedInPost(fakeAiDeps("não é json"), { url: "https://linkedin.com/posts/1", text: "Texto longo o suficiente mas a resposta da IA virá quebrada de propósito." }, "2027-01-01");
     expect(result).toHaveProperty("error");
   });
+
+  it("nunca registra o nome do evento como companyName: usa a empresa responsável, separando eventName (pedido do dono, 01/01/2027, refinamento)", async () => {
+    const json = JSON.stringify({ kind: "organizer", companyName: "Senior Sistemas", eventName: "Senior Experience",
+      description: "Evento anual da Senior Sistemas", occursOn: "2027-03-18", city: "São Paulo",
+      evidence: "nosso evento Senior Experience", factLevel: "confirmed", score: 60, buyerAmbiguous: false, occasionStatus: "future" });
+    const result = await interpretLinkedInPost(fakeAiDeps(json),
+      { url: "https://linkedin.com/posts/2", text: "Texto longo o suficiente contando como surgiu o nosso evento Senior Experience." }, "2027-01-01");
+    if ("error" in result || "ambiguousBuyer" in result || "occasionConcluded" in result) throw new Error("esperava candidato normal");
+    expect(result.candidate.companyName).toBe("Senior Sistemas");
+    expect(result.eventName).toBe("Senior Experience");
+    expect(result.occasionStatus).toBe("future");
+  });
+
+  it("sinaliza pendência de comprador ambíguo em vez de inventar a associação (ex.: fornecedor citado x compradora real)", async () => {
+    const json = JSON.stringify({ kind: "other", companyName: "RARUS", eventName: null,
+      description: "Indicação de fornecedor de kit de onboarding", occursOn: null, city: null,
+      evidence: "tivemos uma ótima experiência aqui na RARUS com a Unity Brindes", factLevel: "hypothesis", score: null,
+      buyerAmbiguous: true, occasionStatus: "unknown" });
+    const result = await interpretLinkedInPost(fakeAiDeps(json),
+      { url: "https://linkedin.com/posts/3", text: "Texto longo o suficiente sobre indicação de fornecedor de brindes para a RARUS." }, "2027-01-01");
+    if (!("ambiguousBuyer" in result)) throw new Error("esperava ambiguousBuyer");
+    expect(result.ambiguousBuyer).toBe(true);
+    expect(result.details).toMatch(/RARUS/);
+  });
+
+  it("não presume demanda em aberto quando a ocasião já estava concluída na data da publicação (ex.: inauguração já realizada)", async () => {
+    const json = JSON.stringify({ kind: "inauguration", companyName: "Mercedes-Benz / Divena", eventName: null,
+      description: "Celebração de inauguração de loja e fábrica", occursOn: null, city: "Itapevi",
+      evidence: "agora estamos realizando nosso primeiro projeto", factLevel: "confirmed", score: 60,
+      buyerAmbiguous: false, occasionStatus: "concluded" });
+    const result = await interpretLinkedInPost(fakeAiDeps(json),
+      { url: "https://linkedin.com/posts/4", text: "Texto longo o suficiente sobre a inauguração já em andamento da loja.", postedOn: "2026-12-11" },
+      "2027-01-01");
+    if (!("occasionConcluded" in result)) throw new Error("esperava occasionConcluded");
+    expect(result.occasionConcluded).toBe(true);
+  });
 });
 
 /** Fake mínimo só do que ingestLinkedInPost lê de volta (select().eq().eq().order().limit().maybeSingle()). */
@@ -98,7 +134,7 @@ describe("ingestLinkedInPost (pedido do dono, 01/01/2027) — reaproveita todo o
     mockedPreview.mockReset();
 
     const outcome = await ingestLinkedInPost({ ...deps, db, ai: fakeAiDeps(json) }, post, "2027-01-01");
-    if ("error" in outcome) throw new Error(`esperava sucesso, veio erro: ${outcome.error}`);
+    if ("error" in outcome || "pending" in outcome) throw new Error("esperava sucesso");
     expect(mockedStore).toHaveBeenCalledTimes(1);
     expect(outcome.investigation).toMatchObject({ attempted: true, confirmed: true, reclassified: true });
     expect(outcome.enrichment).toMatchObject({ attempted: true, found: 1 });
@@ -112,11 +148,35 @@ describe("ingestLinkedInPost (pedido do dono, 01/01/2027) — reaproveita todo o
     mockedConfirm.mockReset();
     mockedDiscover.mockReset();
     const outcome = await ingestLinkedInPost({ ...deps, ai: fakeAiDeps(json) }, post, "2027-01-01");
-    if ("error" in outcome) throw new Error("esperava sucesso");
+    if ("error" in outcome || "pending" in outcome) throw new Error("esperava sucesso");
     expect(outcome.investigation).toEqual({ attempted: false });
     expect(outcome.enrichment).toEqual({ attempted: false });
     expect(mockedConfirm).not.toHaveBeenCalled();
     expect(mockedDiscover).not.toHaveBeenCalled();
+  });
+
+  it("sinaliza comprador ambíguo sem salvar nem gastar investigação/enriquecimento (pedido do dono, 01/01/2027, refinamento)", async () => {
+    const json = JSON.stringify({ kind: "other", companyName: "RARUS", eventName: null,
+      description: "Indicação de fornecedor", occursOn: null, city: null, evidence: "e", factLevel: "hypothesis", score: null,
+      buyerAmbiguous: true, occasionStatus: "unknown" });
+    mockedStore.mockReset(); mockedConfirm.mockReset(); mockedDiscover.mockReset();
+    const outcome = await ingestLinkedInPost({ ...deps, ai: fakeAiDeps(json) }, post, "2027-01-01");
+    if (!("pending" in outcome)) throw new Error("esperava pending");
+    expect(outcome.pending).toBe("ambiguous_buyer");
+    expect(mockedStore).not.toHaveBeenCalled();
+    expect(mockedConfirm).not.toHaveBeenCalled();
+    expect(mockedDiscover).not.toHaveBeenCalled();
+  });
+
+  it("sinaliza ocasião já concluída sem presumir demanda em aberto, sem salvar (pedido do dono, 01/01/2027, refinamento)", async () => {
+    const json = JSON.stringify({ kind: "inauguration", companyName: "Empresa Y", eventName: null,
+      description: "Inauguração já em andamento", occursOn: null, city: null, evidence: "e", factLevel: "confirmed", score: 50,
+      buyerAmbiguous: false, occasionStatus: "concluded" });
+    mockedStore.mockReset();
+    const outcome = await ingestLinkedInPost({ ...deps, ai: fakeAiDeps(json) }, post, "2027-01-01");
+    if (!("pending" in outcome)) throw new Error("esperava pending");
+    expect(outcome.pending).toBe("occasion_concluded");
+    expect(mockedStore).not.toHaveBeenCalled();
   });
 
   it("descarta automaticamente site de concorrente (mesma regra da prospecção autônoma), sem salvar nem gastar enriquecimento", async () => {
@@ -124,7 +184,7 @@ describe("ingestLinkedInPost (pedido do dono, 01/01/2027) — reaproveita todo o
       occursOn: null, city: null, evidence: "e", factLevel: "confirmed", score: 50 });
     const outcome = await ingestLinkedInPost({ ...deps, ai: fakeAiDeps(json) },
       { url: "https://www.cotebrindes.com.br/catalogo", text: "Texto longo o suficiente sobre a feira de brindes corporativos." }, "2027-01-01");
-    if ("error" in outcome) throw new Error("esperava sucesso");
+    if ("error" in outcome || "pending" in outcome) throw new Error("esperava sucesso");
     expect(outcome.stored).toEqual({ dismissedNoise: true });
     expect(mockedStore).not.toHaveBeenCalled();
   });

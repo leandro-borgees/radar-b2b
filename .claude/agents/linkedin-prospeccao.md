@@ -42,19 +42,37 @@ loop. O papel deste agente é só no que vem antes e depois da busca em si:
 2. O dono (ou quem estiver conduzindo) faz CADA pesquisa sugerida
    individualmente no LinkedIn, via Claude in Chrome, na sessão logada do
    dono — uma consulta por vez, nunca em loop, respeitando toda confirmação
-   que a ferramenta do navegador pedir.
+   que a ferramenta do navegador pedir. A partir da homologação de
+   01/01/2027 (refinamento): priorize o filtro de recência da própria
+   interface do LinkedIn ("Última semana" / "Último mês") combinado com
+   termos que indiquem acontecimento futuro — frases longas e específicas
+   demais (com ano obrigatório, por exemplo) renderam majoritariamente posts
+   retrospectivos ou de concorrentes vendendo brindes, não de compradoras
+   com data futura. Ao relatar o desempenho de cada consulta, registre também
+   a recência predominante dos resultados (quão antigos eram os posts),
+   não só se a consulta teve ou não resultado.
 3. Para cada post real encontrado e confirmado como relevante pela pessoa
    (nunca decidido sozinho pela IA que é "relevante o suficiente" sem essa
    confirmação), rodar:
-   `npm run linkedin:ingest -- --url "<url do post>" --text "<texto do post>" [--author "<nome>"] [--busca "<termo usado>"]`
-   Isso interpreta o post, salva no Radar (classificação ABC e consolidação
-   de duplicidade já automáticas, via o mesmo `storeSignals` da prospecção
-   autônoma), investiga a ocasião quando necessário e tenta enriquecer o
-   contato comercial — tudo reaproveitando o pipeline existente, sem passo
-   manual adicional depois da confirmação do post.
+   `npm run linkedin:ingest -- --url "<url do post>" --text "<texto do post>" [--author "<nome>"] [--busca "<termo usado>"] [--publicado-em "<AAAA-MM-DD>"]`
+   Passe `--publicado-em` sempre que souber (mesmo aproximado) a data da
+   publicação: é a referência para expressões relativas ("em breve", "há 3
+   semanas", "no próximo mês") — sem ela, a interpretação usa hoje como
+   referência, menos precisa.
+   Isso interpreta o post, distinguindo a empresa possivelmente compradora
+   do nome do evento, de um fornecedor/concorrente citado e do organizador
+   (pedido do dono, 01/01/2027, refinamento pós-homologação), salva no Radar
+   (classificação ABC e consolidação de duplicidade já automáticas, via o
+   mesmo `storeSignals` da prospecção autônoma), investiga a ocasião quando
+   necessário e tenta enriquecer o contato comercial — tudo reaproveitando o
+   pipeline existente, sem passo manual adicional depois da confirmação do
+   post. Quando o comprador for ambíguo ou a ocasião já tiver se encerrado na
+   data da publicação, nada é salvo automaticamente: a saída aponta a
+   pendência para revisão manual.
 4. Relatar ao dono em português, citando os números reais da saída de cada
    `linkedin:ingest` (empresa, nível do fato, salvo/revisão/consolidado,
-   investigação, contatos encontrados) e o link para `/sinais`.
+   investigação, contatos encontrados, ou a pendência sinalizada) e o link
+   para `/sinais`.
 
 ## O que nunca fazer
 

@@ -4,7 +4,7 @@
  * consolidação de duplicidade, investigação complementar e enriquecimento de contato — tudo
  * reaproveitado de src/modules/signals/{ai-draft,service,enrichment}.ts, nada reconstruído aqui.
  *
- * npm run linkedin:ingest -- --url "https://linkedin.com/posts/..." --text "texto do post" [--author "Nome"] [--busca "termo usado"]
+ * npm run linkedin:ingest -- --url "https://linkedin.com/posts/..." --text "texto do post" [--author "Nome"] [--busca "termo usado"] [--publicado-em "AAAA-MM-DD"]
  */
 import { today } from "@/lib/format";
 import { appUrl } from "@/lib/env";
@@ -20,7 +20,7 @@ function arg(name: string) {
 
 async function main() {
   const url = arg("url"), text = arg("text");
-  if (!url || !text) throw new Error('Uso: npm run linkedin:ingest -- --url "..." --text "..." [--author "..."] [--busca "..."]');
+  if (!url || !text) throw new Error('Uso: npm run linkedin:ingest -- --url "..." --text "..." [--author "..."] [--busca "..."] [--publicado-em "AAAA-MM-DD"]');
 
   const db = adminClient();
   const ws = await db.from("workspaces").select("id,timezone").eq("slug", "geobrindes").maybeSingle();
@@ -31,9 +31,15 @@ async function main() {
     ai: aiDeps(ws.data.id, { tier: "standard", agent: "linkedin_post_interpretation" }),
     economy: searchDeps(ws.data.id, { agent: "linkedin_contact", tier: "economy" }),
     standard: searchDeps(ws.data.id, { agent: "linkedin_contact", tier: "standard" }),
-  }, { url, text, author: arg("author") ?? null, searchUsed: arg("busca") ?? null }, today(ws.data.timezone));
+  }, { url, text, author: arg("author") ?? null, searchUsed: arg("busca") ?? null, postedOn: arg("publicado-em") ?? null }, today(ws.data.timezone));
 
   if ("error" in outcome) { console.error(`Erro: ${outcome.error}`); process.exitCode = 1; return; }
+  if ("pending" in outcome) {
+    console.log(`Empresa (candidata): ${outcome.candidate.companyName} · Fato: ${outcome.candidate.kind}`);
+    console.log(`Pendência (${outcome.pending}): ${outcome.details}`);
+    console.log("Nada foi salvo: revise manualmente antes de decidir.");
+    return;
+  }
 
   console.log(`Empresa: ${outcome.candidate.companyName} · Fato: ${outcome.candidate.kind} · Nível: ${outcome.candidate.factLevel ?? "(não informado)"}`);
   if ("dismissedNoise" in outcome.stored) { console.log("Descartado automaticamente: site de concorrente, não de comprador."); return; }
