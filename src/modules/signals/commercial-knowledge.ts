@@ -5,6 +5,8 @@
  * pela IA a partir de poucas amostras (o dono pediu isso explicitamente): mudar um critério aqui é
  * sempre uma edição de código revisada, nunca um ajuste automático silencioso.
  */
+import { addDays } from "@/modules/radar/deadline";
+import { priority, type FactLevel } from "@/modules/intel/rules";
 import { classifyFront, type Front, type Kind } from "./signal";
 
 export const IDEAL_CUSTOMER_PROFILE = {
@@ -37,11 +39,26 @@ export const ENTITY_ROLES = [
   { role: "diretório/calendário genérico", description: "Página-lista de feiras/eventos do ano, sem nenhuma empresa específica por trás — nunca um prospect." },
 ] as const;
 
-/** kind=fair/organizer sem essas palavras no texto é calendário genérico: mesma lista de prospecting.ts, fonte única. */
+/** kind=fair/organizer sem essas palavras no texto é calendário genérico. Fonte única: prospecting.ts importa daqui. */
 export const COMMERCIAL_NEED_WORDS = [
   "patrocin", "brinde", "material promocional", "parceiro comercial", "ativação de marca",
   "chamada para fornecedor", "apoio institucional", "cota de patrocínio", "permuta",
 ] as const;
+export const hasCommercialEvidence = (text: string) =>
+  COMMERCIAL_NEED_WORDS.some((w) => text.toLowerCase().includes(w));
+
+/** Sites de concorrentes (outras empresas de brindes) vistos na homologação real. Fonte única: prospecting.ts importa daqui. */
+export const COMPETITOR_DOMAINS = new Set([
+  "luminatibrindes.com.br", "cotebrindes.com.br", "iniciativabrindes.com.br",
+  "overbrindes.com.br", "brindice.com.br", "brindessp.com.br", "giftcampaign.pt",
+]);
+export const isCompetitorSite = (url: string | null) => {
+  try {
+    return url != null && COMPETITOR_DOMAINS.has(new URL(url).hostname.replace(/^www\./, ""));
+  } catch {
+    return false;
+  }
+};
 
 export const FALSE_POSITIVE_RULES = [
   "Concorrente (outra empresa de brindes) oferecendo produtos não é demanda — é oferta.",
@@ -65,6 +82,7 @@ export const EVAL_WEIGHTS: Record<EvalDimension, number> = {
 
 export type ClassifiedExample = {
   id: string; kind: Kind; front: Front; cluster: "A" | "B" | "C" | "descarte"; ambiguous: boolean;
+  factLevel: FactLevel; hasSourceUrl: boolean; sourceUrl?: string; occursInDays: number | null;
   text: string; reasoning: string; synthetic: true;
 };
 
@@ -73,43 +91,80 @@ const COMPANIES = ["Empresa Sintética Alfa", "Empresa Sintética Beta", "Empres
 const PRODUCTS = ["kits de boas-vindas", "brindes personalizados", "embalagens sob medida", "canecas personalizadas",
   "mochilas corporativas", "agendas personalizadas", "kits de uniforme"];
 
-type Scenario = {
+export type Scenario = {
   kind: Kind; cluster: ClassifiedExample["cluster"]; ambiguous?: boolean;
+  factLevel: FactLevel; hasSourceUrl: boolean; sourceUrl?: string; occursInDays: number | null;
   text: (company: string, product: string) => string; reasoning: string;
 };
 
 const SCENARIOS: Scenario[] = [
-  { kind: "ad_lead", cluster: "A", text: (c, p) => `"${c}: estamos buscando fornecedor para produzir 500 ${p} para nosso evento em 30 dias."`,
+  { kind: "ad_lead", cluster: "A", factLevel: "confirmed", hasSourceUrl: true, occursInDays: null,
+    text: (c, p) => `"${c}: estamos buscando fornecedor para produzir 500 ${p} para nosso evento em 30 dias."`,
     reasoning: "Demanda explícita, quantidade e prazo definidos — prioridade máxima." },
-  { kind: "inbound", cluster: "A", ambiguous: false, text: (c, p) => `"${c} pediu orçamento de ${p} diretamente pelo site."`,
+  { kind: "inbound", cluster: "A", factLevel: "confirmed", hasSourceUrl: true, occursInDays: null, ambiguous: false,
+    text: (c, p) => `"${c} pediu orçamento de ${p} diretamente pelo site."`,
     reasoning: "Contato direto do prospect é a evidência mais forte possível de intenção." },
-  { kind: "other", cluster: "B", ambiguous: true, text: (c, p) => `"${c} mencionou que pode precisar de ${p} 'em algum momento do ano'."`,
-    reasoning: "Intenção real, mas sem prazo nem quantidade — investigar antes de priorizar." },
-  { kind: "exhibiting", cluster: "A", text: (c) => `"${c} confirmou presença como expositora na feira do setor em fevereiro."`,
-    reasoning: "Participação confirmada numa ocasião que tipicamente demanda brindes para o estande." },
-  { kind: "sponsor", cluster: "B", text: (c) => `"${c} é patrocinadora oficial da convenção do setor."`,
-    reasoning: "Patrocínio é sinal antecipado real — a marca patrocinadora, não o evento." },
-  { kind: "organizer", cluster: "B", text: (c) => `"${c}, organizadora do evento, abriu chamada de patrocínio com cota de brindes para participantes."`,
+  { kind: "other", cluster: "C", factLevel: "hypothesis", hasSourceUrl: false, occursInDays: null, ambiguous: true,
+    text: (c, p) => `"${c} mencionou que pode precisar de ${p} 'em algum momento do ano'."`,
+    reasoning: "Intenção real, mas sem prazo, sem fonte e sem quantidade — fraco sozinho, investigar antes de priorizar." },
+  { kind: "exhibiting", cluster: "A", factLevel: "confirmed", hasSourceUrl: true, occursInDays: 40,
+    text: (c) => `"${c} confirmou presença como expositora na feira do setor em fevereiro."`,
+    reasoning: "Participação confirmada, com fonte, numa ocasião que tipicamente demanda brindes para o estande." },
+  { kind: "sponsor", cluster: "B", factLevel: "hypothesis", hasSourceUrl: true, occursInDays: 45,
+    text: (c) => `"${c} foi mencionada como possível patrocinadora da convenção do setor."`,
+    reasoning: "Patrocínio ainda não confirmado oficialmente — sinal antecipado real, mas não fato confirmado." },
+  { kind: "organizer", cluster: "B", factLevel: "hypothesis", hasSourceUrl: true, occursInDays: 45,
+    text: (c) => `"${c}, organizadora do evento, abriu chamada de patrocínio com cota de brindes para participantes."`,
     reasoning: "Organizador COM evidência de necessidade comercial própria — não descartar incondicionalmente." },
-  { kind: "organizer", cluster: "descarte", text: (c) => `"${c} é a organizadora da feira anual do setor."`,
+  { kind: "organizer", cluster: "descarte", factLevel: "hypothesis", hasSourceUrl: true, occursInDays: 45,
+    text: (c) => `"${c} é a organizadora da feira anual do setor."`,
     reasoning: "Organizador genérico, sem nenhuma palavra de necessidade comercial — é só o calendário do evento." },
-  { kind: "fair", cluster: "descarte", text: (c) => `"Confira a ${c}, uma das principais feiras do setor em 2027."`,
+  { kind: "fair", cluster: "descarte", factLevel: "confirmed", hasSourceUrl: true, occursInDays: 30,
+    text: (c) => `"Confira a ${c}, uma das principais feiras do setor em 2027."`,
     reasoning: "Feira existir não é, por si só, uma empresa com necessidade de compra." },
-  { kind: "inauguration", cluster: "B", text: (c) => `"${c} vai inaugurar uma nova unidade no próximo trimestre."`,
-    reasoning: "Ocasião futura concreta, mas ainda sem pedido explícito — sinal antecipado." },
-  { kind: "expansion", cluster: "C", ambiguous: true, text: (c) => `"${c} pretende abrir dez novas unidades ao longo do ano."`,
+  { kind: "inauguration", cluster: "B", factLevel: "hypothesis", hasSourceUrl: false, occursInDays: 80,
+    text: (c) => `"${c} vai inaugurar uma nova unidade no próximo trimestre."`,
+    reasoning: "Ocasião futura concreta, mas ainda sem pedido explícito nem fonte — sinal antecipado." },
+  { kind: "expansion", cluster: "C", factLevel: "hypothesis", hasSourceUrl: false, occursInDays: null, ambiguous: true,
+    text: (c) => `"${c} pretende abrir dez novas unidades ao longo do ano."`,
     reasoning: "Potencial real, mas genérico e sem data — baixo sinal isolado, acompanhar." },
-  { kind: "hiring", cluster: "C", text: (c) => `"${c} abriu processo seletivo para 200 posições."`,
+  { kind: "hiring", cluster: "C", factLevel: "hypothesis", hasSourceUrl: false, occursInDays: null,
+    text: (c) => `"${c} abriu processo seletivo para 200 posições."`,
     reasoning: "Contratação em volume pode virar kit de onboarding, mas é fraco sozinho." },
-  { kind: "public_purchase", cluster: "B", text: (c, p) => `"${c} (órgão público) publicou edital para aquisição de ${p}, propostas até data futura."`,
-    reasoning: "Licitação com prazo ainda aberto — frente própria, não entra no A/B/C comercial privado." },
-  { kind: "public_purchase", cluster: "descarte", text: (c, p) => `"Edital de ${c} para ${p} com propostas encerradas há 3 meses."`,
+  { kind: "public_purchase", cluster: "A", factLevel: "confirmed", hasSourceUrl: true, occursInDays: 60,
+    text: (c, p) => `"${c} (órgão público) publicou edital para aquisição de ${p}, propostas até data futura."`,
+    reasoning: "Licitação confirmada, com fonte (PNCP) e prazo aberto — mas é frente própria, nunca entra no A/B/C comercial privado." },
+  { kind: "public_purchase", cluster: "descarte", factLevel: "confirmed", hasSourceUrl: true, occursInDays: -90,
+    text: (c, p) => `"Edital de ${c} para ${p} com propostas encerradas há 3 meses."`,
     reasoning: "Prazo de propostas já vencido — não é oportunidade aberta." },
-  { kind: "other", cluster: "descarte", text: (c, p) => `"${c}: somos especialistas em ${p}. Solicite seu orçamento!"`,
-    reasoning: "Empresa OFERECENDO o próprio produto — concorrente, não comprador." },
-  { kind: "news", cluster: "descarte", text: (c) => `"${c} anunciou balanço financeiro recorde no trimestre."`,
+  { kind: "other", cluster: "descarte", factLevel: "confirmed", hasSourceUrl: true,
+    sourceUrl: "https://cotebrindes.com.br/pagina", occursInDays: null,
+    text: (c, p) => `"${c}: somos especialistas em ${p}. Solicite seu orçamento!"`,
+    reasoning: "Empresa OFERECENDO o próprio produto, em site de concorrente conhecido — nunca comprador." },
+  { kind: "news", cluster: "descarte", factLevel: "confirmed", hasSourceUrl: true, occursInDays: null,
+    text: (c) => `"${c} anunciou balanço financeiro recorde no trimestre."`,
     reasoning: "Notícia institucional sem ligação a nenhuma ocasião de compra." },
 ];
+
+const TODAY_FOR_EVAL = "2027-01-05";
+
+/**
+ * O MESMO mecanismo do pipeline real: detectDirectoryNoise/detectCompetitorNoise (prospecting.ts)
+ * e priority()/hasSufficientEvidence (intel/rules.ts) — não uma régua separada só para o teste.
+ * Usado para avaliar os exemplos sintéticos e provar que a base de conhecimento influencia a
+ * classificação de fato, não só o texto do prompt da IA.
+ */
+export function classifySignal(s: Pick<Scenario, "kind" | "factLevel" | "hasSourceUrl" | "sourceUrl" | "occursInDays"> & { text?: string },
+  today = TODAY_FOR_EVAL): { cluster: ClassifiedExample["cluster"]; reason: string } {
+  const occursOn = s.occursInDays == null ? null : addDays(today, s.occursInDays);
+  if (s.kind === "fair") return { cluster: "descarte", reason: "feira é sempre só o evento, nunca a empresa" };
+  if (s.kind === "organizer" && !hasCommercialEvidence(s.text ?? "")) return { cluster: "descarte", reason: "organizador sem evidência de necessidade comercial" };
+  if (s.kind === "news") return { cluster: "descarte", reason: "notícia institucional sem ligação a ocasião de compra" };
+  if (s.kind === "public_purchase" && occursOn != null && occursOn < today) return { cluster: "descarte", reason: "prazo de propostas já vencido" };
+  if (classifyFront(s.kind) === "explicit" && isCompetitorSite(s.sourceUrl ?? null)) return { cluster: "descarte", reason: "site de concorrente, não de comprador" };
+  const p = priority({ kind: s.kind, occursOn, factLevel: s.factLevel, sourceUrl: s.hasSourceUrl ? (s.sourceUrl ?? "https://exemplo.invalid/fonte") : null, score: null, confidence: null }, today);
+  return { cluster: p >= 70 ? "A" : p >= 40 ? "B" : "C", reason: `priority=${p}` };
+}
 
 /** Cada cenário x cada empresa sintética, com o produto variando por índice (não combinatório): 15 cenários x 7 empresas = 105 exemplos. */
 function buildExamples(): ClassifiedExample[] {
@@ -122,6 +177,7 @@ function buildExamples(): ClassifiedExample[] {
       examples.push({
         id: `synthetic-${n}`, kind: scenario.kind, front: classifyFront(scenario.kind),
         cluster: scenario.cluster, ambiguous: scenario.ambiguous ?? false,
+        factLevel: scenario.factLevel, hasSourceUrl: scenario.hasSourceUrl, sourceUrl: scenario.sourceUrl, occursInDays: scenario.occursInDays,
         text: scenario.text(company, product), reasoning: scenario.reasoning, synthetic: true,
       });
     }

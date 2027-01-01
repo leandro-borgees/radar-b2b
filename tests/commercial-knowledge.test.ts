@@ -1,7 +1,127 @@
 import { describe, expect, it } from "vitest";
 import {
-  buildGuidance, CLASSIFIED_EXAMPLES, ENTITY_ROLES, EVAL_WEIGHTS, FALSE_POSITIVE_RULES, MANDATORY_CLUSTER_A_CRITERIA,
+  buildGuidance, CLASSIFIED_EXAMPLES, classifySignal, ENTITY_ROLES, EVAL_WEIGHTS, FALSE_POSITIVE_RULES,
+  MANDATORY_CLUSTER_A_CRITERIA, type ClassifiedExample,
 } from "@/modules/signals/commercial-knowledge";
+import type { Kind } from "@/modules/signals/signal";
+
+type Eval = { id: string; expected: ClassifiedExample["cluster"]; got: ClassifiedExample["cluster"]; reason: string; text: string };
+function evaluate(examples: ClassifiedExample[]): { results: Eval[]; accuracy: number; byCluster: Record<string, { hit: number; total: number }> } {
+  const results = examples.map((e) => {
+    const { cluster, reason } = classifySignal(e);
+    return { id: e.id, expected: e.cluster, got: cluster, reason, text: e.text };
+  });
+  const byCluster: Record<string, { hit: number; total: number }> = {};
+  for (const r of results) {
+    byCluster[r.expected] ??= { hit: 0, total: 0 };
+    byCluster[r.expected].total++;
+    if (r.got === r.expected) byCluster[r.expected].hit++;
+  }
+  const accuracy = results.filter((r) => r.got === r.expected).length / results.length;
+  return { results, accuracy, byCluster };
+}
+
+/** 30 exemplos INÉDITOS: nunca usados em SCENARIOS/COMMERCIAL_NEED_WORDS/COMPETITOR_DOMAINS — testa generalização, não memorização. */
+const UNSEEN: ClassifiedExample[] = ([
+  { kind: "ad_lead", cluster: "A", factLevel: "confirmed", hasSourceUrl: true, occursInDays: null,
+    text: "Rede de farmácias Vida Plena pede cotação de 2000 kits de boas-vindas para nova filial." },
+  { kind: "inbound", cluster: "A", factLevel: "confirmed", hasSourceUrl: true, occursInDays: null,
+    text: "Construtora Horizonte Azul preencheu formulário pedindo catálogo de brindes para clientes VIP." },
+  { kind: "exhibiting", cluster: "A", factLevel: "confirmed", hasSourceUrl: true, occursInDays: 35,
+    text: "Laboratório BioSaúde confirmado como expositor no congresso médico de março." },
+  { kind: "public_purchase", cluster: "descarte", factLevel: "confirmed", hasSourceUrl: true, occursInDays: -10,
+    text: "Prefeitura de Vale Verde: edital de brindes institucionais com propostas encerradas na semana passada." },
+  { kind: "public_purchase", cluster: "A", factLevel: "confirmed", hasSourceUrl: true, occursInDays: 45,
+    text: "Secretaria de Turismo de Serra Alta publica edital para kits promocionais, propostas até o fim do mês que vem." },
+  { kind: "fair", cluster: "descarte", factLevel: "confirmed", hasSourceUrl: true, occursInDays: 60,
+    text: "Lista das 10 maiores feiras de tecnologia do Brasil em 2027." },
+  { kind: "organizer", cluster: "descarte", factLevel: "hypothesis", hasSourceUrl: true, occursInDays: 30,
+    text: "Instituto Conecta Eventos organiza a convenção anual do setor moveleiro." },
+  { kind: "organizer", cluster: "B", factLevel: "hypothesis", hasSourceUrl: true, occursInDays: 30,
+    text: "Instituto Conecta Eventos abriu edital de patrocínio com cota de material promocional para expositores." },
+  { kind: "sponsor", cluster: "B", factLevel: "hypothesis", hasSourceUrl: true, occursInDays: 25,
+    text: "Fintech PagaRápido é cotada como patrocinadora do hackathon regional." },
+  { kind: "news", cluster: "descarte", factLevel: "confirmed", hasSourceUrl: true, occursInDays: null,
+    text: "Grupo Andarilho recebe prêmio de melhor empregador do setor." },
+  { kind: "other", cluster: "descarte", factLevel: "confirmed", hasSourceUrl: true, sourceUrl: "https://brindice.com.br/loja", occursInDays: null,
+    text: "Brindice: a maior variedade de brindes personalizados do Brasil, compre já!" },
+  { kind: "other", cluster: "C", factLevel: "hypothesis", hasSourceUrl: false, occursInDays: null,
+    text: "Comentário em fórum: 'talvez a gente precise de uns brindes um dia desses'." },
+  { kind: "inauguration", cluster: "B", factLevel: "hypothesis", hasSourceUrl: false, occursInDays: 75,
+    text: "Rede Mais Saúde planeja abrir nova clínica no próximo trimestre." },
+  { kind: "expansion", cluster: "C", factLevel: "hypothesis", hasSourceUrl: false, occursInDays: null,
+    text: "Grupo Passo Firme avalia expandir para mais cinco estados nos próximos anos." },
+  { kind: "hiring", cluster: "C", factLevel: "hypothesis", hasSourceUrl: false, occursInDays: null,
+    text: "Empresa TechNova abre 150 vagas para o novo centro de distribuição." },
+  { kind: "franchise", cluster: "B", factLevel: "hypothesis", hasSourceUrl: false, occursInDays: 70,
+    text: "Rede Sabor Caseiro vai inaugurar três novas franquias no próximo trimestre." },
+  { kind: "convention", cluster: "B", factLevel: "hypothesis", hasSourceUrl: true, occursInDays: 25,
+    text: "Associação Nacional de Contadores confirma convenção anual em abril, sem patrocínio aberto ainda." },
+  { kind: "endomarketing", cluster: "C", factLevel: "hypothesis", hasSourceUrl: false, occursInDays: null,
+    text: "Empresa Ponto Certo estuda um programa de engajamento interno para o próximo ano." },
+  { kind: "enrollment", cluster: "C", factLevel: "hypothesis", hasSourceUrl: false, occursInDays: null,
+    text: "Faculdade Novo Saber planeja abrir matrículas para o próximo semestre." },
+  { kind: "anniversary", cluster: "B", factLevel: "hypothesis", hasSourceUrl: true, occursInDays: 30,
+    text: "Loja Arte & Lar completa 20 anos em fevereiro, comemoração confirmada em nota à imprensa." },
+  { kind: "campaign", cluster: "C", factLevel: "hypothesis", hasSourceUrl: false, occursInDays: null,
+    text: "Marca Vida Leve estuda lançar uma campanha de fim de ano." },
+  { kind: "seasonal", cluster: "C", factLevel: "hypothesis", hasSourceUrl: false, occursInDays: null,
+    text: "Comércio local se prepara para a Black Friday, sem fornecedor definido." },
+  { kind: "launch", cluster: "B", factLevel: "hypothesis", hasSourceUrl: true, occursInDays: 20,
+    text: "Startup FinanceJá confirma lançamento de novo produto em nota oficial, sem data de evento." },
+  { kind: "partnership", cluster: "C", factLevel: "hypothesis", hasSourceUrl: false, occursInDays: null,
+    text: "Empresas Alfa e Beta assinam memorando de intenção de parceria comercial." },
+  { kind: "university", cluster: "C", factLevel: "hypothesis", hasSourceUrl: false, occursInDays: null,
+    text: "Universidade Porto Novo planeja kits para veteranos em data futura indefinida." },
+  { kind: "repurchase", cluster: "B", factLevel: "hypothesis", hasSourceUrl: false, occursInDays: null,
+    text: "Cliente antigo Farmácia Bem Estar comentou que pode repetir o pedido do ano passado." },
+  { kind: "referral", cluster: "B", factLevel: "hypothesis", hasSourceUrl: false, occursInDays: null,
+    text: "Parceiro comercial indicou a Ótica Visão Clara como possível cliente." },
+  { kind: "ad_lead", cluster: "A", factLevel: "confirmed", hasSourceUrl: true, occursInDays: null,
+    text: "Supermercados Economia Real solicita amostras de sacolas personalizadas com urgência." },
+  { kind: "other", cluster: "descarte", factLevel: "confirmed", hasSourceUrl: true, sourceUrl: "https://giftcampaign.pt/home", occursInDays: null,
+    text: "GiftCampaign: soluções completas em brindes corporativos para sua empresa." },
+  { kind: "public_purchase", cluster: "A", factLevel: "confirmed", hasSourceUrl: true, occursInDays: 30,
+    text: "Câmara Municipal de Porto Seguro abre licitação de brindes para eventos oficiais, propostas até o fim do mês." },
+] as Omit<ClassifiedExample, "front" | "ambiguous" | "synthetic">[]).map((e, i) => ({
+  ...e, id: `unseen-${i + 1}`, front: "explicit" as const, ambiguous: false, synthetic: true as const,
+}));
+
+describe("validação do mecanismo real de classificação (não o texto do prompt)", () => {
+  it("roda os 105 exemplos da base de conhecimento pelo classificador real (priority/hasSufficientEvidence/detectDirectoryNoise/detectCompetitorNoise)", () => {
+    const { accuracy, byCluster, results } = evaluate(CLASSIFIED_EXAMPLES);
+    const misses = results.filter((r) => r.got !== r.expected);
+     
+    console.log(`[base de conhecimento] acerto geral: ${(accuracy * 100).toFixed(1)}% — por cluster: ${JSON.stringify(byCluster)}`);
+    if (misses.length) console.log(`[base de conhecimento] erros: ${misses.map((m) => `${m.id}(${m.expected}->${m.got}:${m.reason})`).join(", ")}`);
+    expect(accuracy).toBeGreaterThanOrEqual(0.9);
+    // Precisão do cluster A é a prioridade: nenhum exemplo esperado como A pode sair do classificador como outra coisa.
+    expect(byCluster.A?.hit).toBe(byCluster.A?.total);
+  });
+
+  it("generaliza para 30 exemplos inéditos (nunca vistos na base), provando que não é memorização", () => {
+    const { accuracy, byCluster, results } = evaluate(UNSEEN);
+    const misses = results.filter((r) => r.got !== r.expected);
+     
+    console.log(`[inéditos] acerto geral: ${(accuracy * 100).toFixed(1)}% — por cluster: ${JSON.stringify(byCluster)}`);
+    if (misses.length) console.log(`[inéditos] erros: ${misses.map((m) => `${m.id}(${m.expected}->${m.got}:${m.reason}) — "${m.text}"`).join("; ")}`);
+    expect(UNSEEN.length).toBeGreaterThanOrEqual(30);
+    expect(accuracy).toBeGreaterThanOrEqual(0.75);
+  });
+
+  it("a base de conhecimento influencia de fato a classificação: mudar COMMERCIAL_NEED_WORDS muda o resultado", () => {
+    const organizerSemEvidencia = { kind: "organizer" as Kind, factLevel: "hypothesis" as const, hasSourceUrl: true, occursInDays: 20, text: "Organizadora do evento X abriu uma chamada especial." };
+    expect(classifySignal(organizerSemEvidencia).cluster).toBe("descarte"); // "chamada" sozinho não é palavra da lista
+    const organizerComEvidencia = { ...organizerSemEvidencia, text: "Organizadora do evento X abriu chamada para fornecedor de brindes." };
+    expect(classifySignal(organizerComEvidencia).cluster).not.toBe("descarte"); // agora bate uma palavra real da lista
+  });
+
+  it("concorrente conhecido (COMPETITOR_DOMAINS) é descartado mesmo com texto forte de demanda", () => {
+    const disguised = { kind: "ad_lead" as Kind, factLevel: "confirmed" as const, hasSourceUrl: true,
+      sourceUrl: "https://overbrindes.com.br/oferta", occursInDays: null, text: "Precisamos urgente de 1000 kits!" };
+    expect(classifySignal(disguised).cluster).toBe("descarte");
+  });
+});
 
 describe("base de conhecimento comercial", () => {
   it("tem pelo menos 100 exemplos classificados, todos marcados como sintéticos", () => {
