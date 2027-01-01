@@ -77,6 +77,14 @@ describe("motor de pesquisa", () => {
     expect(saved.research_runs[0]).toMatchObject({ status: "done", searches: 2, added: 1 });
     expect(await run(db)).toMatchObject({ added: 0, duplicates: 1, items: [] });
   });
+  it("extraGuidance (base de conhecimento do agente de prospecção) entra no prompt do sistema, além da preferência de estilo do time", async () => {
+    const stream = vi.fn(() => ({ finalMessage: async () => response([item]) as never }));
+    const { db } = fakeDb();
+    await runResearch({ db, workspaceId: "w", userId: "u", today: "2026-12-26", autoSave: true,
+      search: deps({ claude: { beta: { messages: { stream } } } }), extraGuidance: "REGRA ESPECIAL DA PROSPECÇÃO" },
+      "clínicas com inauguração na zona leste");
+    expect(stream).toHaveBeenCalledWith(expect.objectContaining({ system: expect.stringContaining("REGRA ESPECIAL DA PROSPECÇÃO") }), expect.anything());
+  });
   it("sem a migração 0021 a pesquisa paga é bloqueada", async () => {
     const stream = vi.fn();
     const { db, saved } = fakeDb({ migrated: false });

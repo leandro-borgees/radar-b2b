@@ -36,6 +36,12 @@ export type ResearchDeps = {
   search: SearchDeps; profile?: string; dailyLimit?: number;
   /** true = novos itens entram como sinais "para revisão". */
   autoSave?: boolean;
+  /**
+   * Regras extras de classificação, além da preferência de estilo do time (promptGuidance):
+   * usado pelo agente de prospecção (base de conhecimento comercial), nunca pela busca inteligente
+   * da tela — aditivo, não substitui promptGuidance.
+   */
+  extraGuidance?: string;
 };
 export type ResearchResult =
   | { error: string }
@@ -54,8 +60,9 @@ export async function runResearch(deps: ResearchDeps, request: string): Promise<
     return { error: "Cota diária de pesquisas atingida. Tente amanhã." };
   }
 
+  const guidance = await promptGuidance(db, workspaceId, "signals");
   const result = await searchSignals(deps.search, query, deps.today, deps.profile,
-    await promptGuidance(db, workspaceId, "signals"));
+    deps.extraGuidance ? `${guidance}\n${deps.extraGuidance}` : guidance);
   // Sem chamada à API (sem chave, pedido curto) não há o que registrar.
   const trace = result.trace;
   const log = async (patch: Record<string, unknown>) => {

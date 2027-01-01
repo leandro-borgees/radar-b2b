@@ -7,6 +7,7 @@ import type { FoundItem } from "@/modules/signals/ai-search";
 import { dedupeKey } from "@/modules/signals/signal";
 import type { ResearchDeps, ResearchResult } from "@/modules/intel/research";
 import { runResearch } from "@/modules/intel/research";
+import { buildGuidance } from "./commercial-knowledge";
 import { LIBRARY, pickTerms, resolveTerm, type Front } from "./prospecting-library";
 
 export type ProspectingOptions = { front?: Front | "all"; budget?: number };
@@ -152,7 +153,7 @@ export async function runProspecting(deps: ResearchDeps, opts: ProspectingOption
   for (const term of queue) {
     const query = resolveTerm(term, deps.today);
     // autoSave: true — o dono autorizou a execução inteira de antemão; não há aprovação por item aqui.
-    const result: ResearchResult = await runResearch({ ...deps, autoSave: true }, query);
+    const result: ResearchResult = await runResearch({ ...deps, autoSave: true, extraGuidance: buildGuidance() }, query);
     if ("error" in result) {
       if (isQuotaError(result.error)) {
         stoppedReason = "quota";

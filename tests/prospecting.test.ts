@@ -70,6 +70,14 @@ describe("runProspecting", () => {
     expect(mockedRunResearch.mock.calls[0][0]).toMatchObject({ autoSave: true });
   });
 
+  it("envia a base de conhecimento comercial (extraGuidance) em toda consulta", async () => {
+    mockedRunResearch.mockResolvedValue({ items: [], added: 0, duplicates: 0, runId: null });
+    await runProspecting(deps(), { budget: 1, front: "explicit" });
+    const call = mockedRunResearch.mock.calls[0][0] as { extraGuidance?: string };
+    expect(call.extraGuidance).toBeTruthy();
+    expect(call.extraGuidance).toContain("concorrente");
+  });
+
   it.each([
     "Cota diária de pesquisas atingida. Tente amanhã.",
     "Cota mensal de pesquisas atingida.",
