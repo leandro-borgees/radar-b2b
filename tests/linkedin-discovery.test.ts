@@ -99,12 +99,25 @@ describe("interpretLinkedInPost", () => {
     const json = JSON.stringify({ kind: "inauguration", companyName: "Mercedes-Benz / Divena", eventName: null,
       description: "Celebração de inauguração de loja e fábrica", occursOn: null, city: "Itapevi",
       evidence: "agora estamos realizando nosso primeiro projeto", factLevel: "confirmed", score: 60,
-      buyerAmbiguous: false, occasionStatus: "concluded" });
+      buyerAmbiguous: false, explicitlyConcluded: true });
     const result = await interpretLinkedInPost(fakeAiDeps(json),
       { url: "https://linkedin.com/posts/4", text: "Texto longo o suficiente sobre a inauguração já em andamento da loja.", postedOn: "2026-12-11" },
       "2027-01-01");
     if (!("occasionConcluded" in result)) throw new Error("esperava occasionConcluded");
     expect(result.occasionConcluded).toBe(true);
+  });
+
+  it("calcula a data a partir da publicação, não de hoje, para expressão relativa (correção de inteligência temporal, 01/01/2027)", async () => {
+    const json = JSON.stringify({ kind: "inauguration", companyName: "Empresa Z", eventName: null,
+      description: "Vamos inaugurar nossa nova loja", occursOn: null, city: null,
+      evidence: "vamos inaugurar nossa nova loja na próxima semana", factLevel: "hypothesis", score: 50,
+      buyerAmbiguous: false, relativeOffsetUnit: "week", relativeOffsetAmount: 1 });
+    const result = await interpretLinkedInPost(fakeAiDeps(json),
+      { url: "https://linkedin.com/posts/5", text: "Texto longo o suficiente sobre a inauguração da nova loja na próxima semana.", postedOn: "2026-12-10" },
+      "2027-01-01");
+    if ("error" in result || "ambiguousBuyer" in result || "occasionConcluded" in result) throw new Error("esperava candidato normal");
+    expect(result.occasionStatus).toBe("needs_reconfirmation");
+    expect(result.candidate.factLevel).toBe("hypothesis");
   });
 });
 
@@ -171,7 +184,7 @@ describe("ingestLinkedInPost (pedido do dono, 01/01/2027) — reaproveita todo o
   it("sinaliza ocasião já concluída sem presumir demanda em aberto, sem salvar (pedido do dono, 01/01/2027, refinamento)", async () => {
     const json = JSON.stringify({ kind: "inauguration", companyName: "Empresa Y", eventName: null,
       description: "Inauguração já em andamento", occursOn: null, city: null, evidence: "e", factLevel: "confirmed", score: 50,
-      buyerAmbiguous: false, occasionStatus: "concluded" });
+      buyerAmbiguous: false, explicitlyConcluded: true });
     mockedStore.mockReset();
     const outcome = await ingestLinkedInPost({ ...deps, ai: fakeAiDeps(json) }, post, "2027-01-01");
     if (!("pending" in outcome)) throw new Error("esperava pending");
