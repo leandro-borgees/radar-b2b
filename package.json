@@ -11,6 +11,7 @@
     "test": "vitest run",
     "worker": "tsx --env-file=.env.local src/worker/index.ts",
     "bootstrap": "tsx --env-file=.env.local scripts/bootstrap.ts",
+    "prospect": "tsx --env-file=.env.local scripts/prospect.ts",
     "test:ui": "bash tests/ui/ci.sh"
   },
   "dependencies": {
