@@ -119,6 +119,18 @@ describe("interpretLinkedInPost", () => {
     expect(result.occasionStatus).toBe("needs_reconfirmation");
     expect(result.candidate.factLevel).toBe("hypothesis");
   });
+
+  it("identifica a expositora citada, não a organizadora que postou, quando o post é da feira anunciando terceiro (regressão, homologação 03/01/2027)", async () => {
+    const json = JSON.stringify({ kind: "exhibiting", companyName: "ID SAFETY", eventName: "PROTEMINAS 2027",
+      description: "ID SAFETY confirmou presença na feira de segurança do trabalho", occursOn: "2027-10-05", city: "Belo Horizonte",
+      evidence: "ID SAFETY tem presença confirmada na PROTEMINAS 2027", factLevel: "confirmed", score: 70, buyerAmbiguous: false });
+    const result = await interpretLinkedInPost(fakeAiDeps(json),
+      { url: "https://linkedin.com/posts/6", text: "Texto longo o suficiente: ID SAFETY tem presença confirmada na PROTEMINAS 2027, feira de segurança do trabalho.",
+        postedOn: "2026-12-11" }, "2027-01-01");
+    if ("error" in result || "ambiguousBuyer" in result || "occasionConcluded" in result) throw new Error("esperava candidato normal");
+    expect(result.candidate.companyName).toBe("ID SAFETY");
+    expect(result.eventName).toBe("PROTEMINAS 2027");
+  });
 });
 
 /** Fake mínimo só do que ingestLinkedInPost lê de volta (select().eq().eq().order().limit().maybeSingle()). */

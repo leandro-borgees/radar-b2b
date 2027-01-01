@@ -80,6 +80,11 @@ const EXPLICIT: [string, string][] = [
   ["presentes_corporativos", '"fornecedor de material promocional para campanha"'],
   ["presentes_corporativos", '"preciso de kits para convenção de vendas"'],
   ["presentes_corporativos", '"fornecedor de brindes para premiação"'],
+  // homologacao_fornecedor — ampliação pedida pelo dono (evolução da inteligência LinkedIn): linguagem
+  // de quem está ativamente selecionando/qualificando fornecedor, não só pedindo cotação pontual.
+  ["homologacao_fornecedor", '"homologação de novos fornecedores" "brindes"'],
+  ["homologacao_fornecedor", '"buscamos parceiros para produção de kits"'],
+  ["homologacao_fornecedor", '"fornecedores para ação promocional"'],
 ];
 
 /** Seção 5 do Prompt Master V2 — sinal antecipado, seções A a J. */
@@ -238,6 +243,19 @@ const SIGNAL: [string, Priority, string][] = [
   ["inauguracoes_setoriais", "media", '"inauguração do novo hospital"'],
   ["inauguracoes_setoriais", "media", '"inauguração da nova academia"'],
   ["inauguracoes_setoriais", "media", '"inauguração da nova unidade industrial"'],
+  // N. RH/endomarketing e relacionamento — ampliação pedida pelo dono (evolução da inteligência LinkedIn):
+  // linguagem de quem está preparando a ação, não só o nome do evento em si.
+  ["rh_endomarketing_planejamento", "baixa", '"kits de boas-vindas" "{mes}"'],
+  ["rh_endomarketing_planejamento", "baixa", '"programa de onboarding" "{ano}"'],
+  ["rh_endomarketing_planejamento", "baixa", '"campanha de valorização" "colaboradores"'],
+  ["rh_endomarketing_planejamento", "baixa", '"celebração de metas" "{ano}"'],
+  ["incentivo_relacionamento", "baixa", '"clube de benefícios" "parceiros"'],
+  ["incentivo_relacionamento", "baixa", '"confraternização de final de ano" "{ano}"'],
+  ["incentivo_relacionamento", "baixa", '"confraternização corporativa" "{mes}"'],
+  // O. Lançamento/marca e influenciadores — ampliação pedida pelo dono (evolução da inteligência LinkedIn).
+  ["lancamentos", "baixa", '"ação de relacionamento com clientes" "{ano}"'],
+  ["lancamentos", "baixa", '"kits para influenciadores"'],
+  ["lancamentos", "baixa", '"campanha com influenciadores" "{ano}"'],
 ];
 
 export const LIBRARY: LibraryTerm[] = [

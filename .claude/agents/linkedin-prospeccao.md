@@ -113,6 +113,45 @@ duas janelas, após a correção da inteligência temporal (`linkedin-time.ts`):
   interpretado (só chamada de interpretação; investigação/enriquecimento
   não rodaram por cota de pesquisa diária já esgotada no dia).
 
+## Evolução estrutural da inteligência LinkedIn (diagnóstico e ampliação, 01/01/2027)
+
+Pedido do dono de reformular a inteligência em 23 frentes. Diagnóstico do código
+já existente (antes de qualquer mudança) mostrou que grande parte já estava
+implementada em rodadas anteriores:
+
+- Ranking adaptativo de termos (pesquisa que "acha 15 patrocinadores do mesmo
+  evento" não supera automaticamente "3 compradores independentes"), reserva de
+  30% do orçamento para termos nunca testados, e composto comercial (leads A,
+  demanda explícita, contato útil, diversidade, falso-positivo, custo por
+  qualificado) já existiam em `prospecting-library.ts`/`term-performance.ts` —
+  usados por `suggestLinkedInSearches` sem mudança necessária.
+- Distinção comprador/evento/fornecedor/organizador, exemplos de regressão
+  (Senior Sistemas/Experience, RARUS/Unity Brindes) e o critério "nunca descartar
+  por só mencionar concorrente" já estavam em `LINKEDIN_EXTRA_RULES`.
+- ABC sem filtro de produto (catalogFit removido de propósito), pesos 40/30/20/10,
+  base de conhecimento com exemplos sintéticos separados dos reais, e qualificação
+  de contato (direto/departamento/canal de fornecedor/imprensa/vendas) já existiam
+  em `commercial-knowledge.ts`.
+
+Trabalho novo desta rodada: teste de regressão fixando o caso ID SAFETY/Proteminas
+(organizadora posta sobre expositora real — já funcionava, agora está coberto por
+teste); ampliação da biblioteca com termos de homologação de fornecedor, RH/
+endomarketing e relacionamento (categorias `homologacao_fornecedor`,
+`rh_endomarketing_planejamento`, acréscimos em `incentivo_relacionamento` e
+`lancamentos`). Amostra real pequena dos termos novos (2 consultas, para não
+repetir a varredura de 40 consultas já feita): **"homologação de novos
+fornecedores" brindes** (mês) — zero resultado; **"clube de benefícios"
+parceiros** (mês) — 1 resultado, mas institucional/genérico (consultoria de
+marketing divulgando projeto próprio, não uma empresa com demanda de brinde) —
+nenhum dos dois gerou lead nesta amostra; candidatos a reformular ou descartar
+se a próxima rodada confirmar.
+
+Itens do pedido de 23 frentes que exigiriam trabalho novo e substancial — não
+feitos nesta rodada por serem, cada um, um projeto à parte (custo de IA real
+para avaliação comparativa Haiku/Sonnet, framework formal de precisão/recall
+com amostra rotulada por humano, motivo de descarte estruturado em coluna nova
+do banco): ficam como pendência explícita, não como concluído.
+
 ## O que nunca fazer
 
 - Nunca automatizar navegação/extração direta contra o LinkedIn (viola os
