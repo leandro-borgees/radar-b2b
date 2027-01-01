@@ -5,7 +5,7 @@ import { date, today } from "@/lib/format";
 import { COMMERCIAL } from "@/lib/roles";
 import { orIlike, PAGE_SIZE, pageNumber, searchTerm } from "@/modules/crm/util";
 import { deadlines, DISMISS_REASONS, FACT_LABEL, FACT_LEVELS, type FactLevel } from "@/modules/intel/rules";
-import { KIND_LABEL, KINDS, STATUS_LABEL, STATUSES, type Kind, type Status } from "@/modules/signals/signal";
+import { classifyFront, KIND_LABEL, KINDS, STATUS_LABEL, STATUSES, type Front, type Kind, type Status } from "@/modules/signals/signal";
 import { accept, acceptByCriteria, acceptSelected, dismiss, importSignals, review } from "./actions";
 import { NewSignal, SmartSearch } from "./ai-panels";
 
@@ -20,11 +20,17 @@ type Row = {
   expires_on: string | null; dismiss_reason: string | null; opportunity_id: string | null;
   history: { at: string; action: string; note?: string }[];
 };
-type Params = { status?: string; tipo?: string; fato?: string; regiao?: string; q?: string; p?: string; revisar?: string; empresa?: string; ok?: string; erro?: string };
+type Params = { status?: string; tipo?: string; fato?: string; regiao?: string; q?: string; p?: string; revisar?: string; empresa?: string; ok?: string; erro?: string; frente?: string; cluster?: string };
 
 const HISTORY: Record<string, string> = { accepted: "Aceito", dismissed: "Descartado", needs_review: "Enviado para revisão",
   validated: "Revisado", expired: "Expirado", checked: "Fonte conferida" };
 const NA = "não informado";
+const FRONT_LABEL: Record<Front, string> = { explicit: "Demanda explícita", signal: "Sinal antecipado", public_purchase: "Licitação pública" };
+const FRONTS: Front[] = ["explicit", "signal", "public_purchase"];
+/** Mesma régua do relatório de prospecção (src/modules/signals/prospecting.ts): A>=70, B>=40, C abaixo. */
+type Cluster = "A" | "B" | "C";
+const clusterOf = (priority: number | null): Cluster => ((priority ?? 0) >= 70 ? "A" : (priority ?? 0) >= 40 ? "B" : "C");
+const CLUSTERS: Cluster[] = ["A", "B", "C"];
 
 export default async function Page({ searchParams }: { searchParams: Promise<Params> }) {
   const params = await searchParams;
@@ -32,6 +38,8 @@ export default async function Page({ searchParams }: { searchParams: Promise<Par
   const status: Status = STATUSES.find((s) => s === params.status) ?? "new";
   const kind = KINDS.find((k) => k === params.tipo);
   const fact = FACT_LEVELS.find((f) => f === params.fato);
+  const frente = FRONTS.find((f) => f === params.frente);
+  const cluster = CLUSTERS.find((c) => c === params.cluster);
   const term = searchTerm(params.q), region = searchTerm(params.regiao);
   const page = pageNumber(params.p);
   const tz = workspace.timezone, day = today(tz);
@@ -41,6 +49,10 @@ export default async function Page({ searchParams }: { searchParams: Promise<Par
     .eq("workspace_id", workspace.id).eq("status", status);
   if (kind) query = query.eq("kind", kind);
   if (fact) query = query.eq("fact_level", fact);
+  if (frente) query = query.in("kind", KINDS.filter((k) => classifyFront(k) === frente));
+  if (cluster === "A") query = query.gte("priority", 70);
+  else if (cluster === "B") query = query.gte("priority", 40).lt("priority", 70);
+  else if (cluster === "C") query = query.or("priority.lt.40,priority.is.null");
   if (term) query = query.or(orIlike(["company_name", "description"], term));
   if (region) query = query.or(orIlike(["city", "region", "zone"], region));
   // Intenção (prioridade), depois o que vence antes, depois a nota.
@@ -55,7 +67,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<Par
     ? (await supabase.from("companies").select("id,name").eq("workspace_id", workspace.id).eq("id", params.empresa).maybeSingle()).data
     : null;
 
-  const filters = new URLSearchParams(Object.entries({ tipo: kind, fato: fact, q: params.q, regiao: params.regiao })
+  const filters = new URLSearchParams(Object.entries({ tipo: kind, fato: fact, frente, cluster, q: params.q, regiao: params.regiao })
     .filter((e): e is [string, string] => Boolean(e[1])));
   const link = (s: Status) => `/sinais?${new URLSearchParams([["status", s], ...filters])}`;
 
@@ -90,7 +102,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<Par
             className={s === status ? buttonCls : ghostCls}>{STATUS_LABEL[s]}</Link>
         ))}
       </nav>
-      <form className="mb-4 grid gap-2 sm:grid-cols-5">
+      <form className="mb-4 grid gap-2 sm:grid-cols-7">
         <input type="hidden" name="status" value={status} />
         <input className={inputCls} name="q" defaultValue={params.q} aria-label="Buscar empresa ou descrição" placeholder="Empresa ou descrição" />
         <select className={inputCls} name="tipo" defaultValue={kind ?? ""} aria-label="Tipo">
@@ -100,6 +112,14 @@ export default async function Page({ searchParams }: { searchParams: Promise<Par
         <select className={inputCls} name="fato" defaultValue={fact ?? ""} aria-label="Fato, hipótese ou previsão">
           <option value="">Fato, hipótese e previsão</option>
           {FACT_LEVELS.map((f) => <option key={f} value={f}>{FACT_LABEL[f]}</option>)}
+        </select>
+        <select className={inputCls} name="frente" defaultValue={frente ?? ""} aria-label="Demanda explícita, sinal antecipado ou licitação">
+          <option value="">Qualquer frente</option>
+          {FRONTS.map((f) => <option key={f} value={f}>{FRONT_LABEL[f]}</option>)}
+        </select>
+        <select className={inputCls} name="cluster" defaultValue={cluster ?? ""} aria-label="Cluster A, B ou C">
+          <option value="">Qualquer cluster</option>
+          {CLUSTERS.map((c) => <option key={c} value={c}>Cluster {c}</option>)}
         </select>
         <input className={inputCls} name="regiao" defaultValue={params.regiao} aria-label="Cidade, região ou zona" placeholder="Cidade, região ou zona" />
         <button className={ghostCls}>Filtrar</button>
@@ -142,6 +162,8 @@ export default async function Page({ searchParams }: { searchParams: Promise<Par
                   {s.status === "new" && <input type="checkbox" form="batch" name="ids" value={s.id} aria-label={`Marcar ${s.company_name}`} />}
                   <p className="font-medium">{s.company_name}</p>
                   <Badge tone={(s.priority ?? 0) >= 70 ? "good" : "neutral"}>Prioridade {s.priority ?? NA}</Badge>
+                  {s.kind !== "public_purchase" && <Badge tone={clusterOf(s.priority) === "A" ? "good" : clusterOf(s.priority) === "B" ? "neutral" : "warn"}>Cluster {clusterOf(s.priority)}</Badge>}
+                  <Badge>{FRONT_LABEL[classifyFront(s.kind)]}</Badge>
                   <Badge>{KIND_LABEL[s.kind]}</Badge>
                   <Badge tone={s.fact_level === "confirmed" ? "good" : "warn"}>{FACT_LABEL[s.fact_level]}</Badge>
                 </div>
@@ -162,6 +184,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<Par
                   <div>Validado: {s.validated_at ? date(s.validated_at, tz) : "ainda não"}{s.expires_on && ` · vale até ${date(s.expires_on)}`}</div>
                   <div>CNPJ: {s.company_document ?? NA} · site: {s.company_domain ?? NA}</div>
                   <div>Evidência: {s.evidence ?? NA}</div>
+                  <div>Contato comercial: {s.opportunity_id ? <Link className="underline" href={`/funil/${s.opportunity_id}`}>ver na oportunidade</Link> : "ainda não apurado (disponível após aceitar)"}</div>
                 </div>
                 {s.kind === "public_purchase" && <p className="mt-1 text-xs text-stone-600">Edital aberto não é venda confirmada.</p>}
                 {d.deadlineOn && d.assumed.length > 0 && <p className="mt-1 text-xs text-stone-600">Prazo calculado com dias padrão em {d.assumed.length} etapa(s); ajuste em Configurações &gt; Operação.</p>}
