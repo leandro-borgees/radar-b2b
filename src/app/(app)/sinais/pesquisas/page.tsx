@@ -97,13 +97,18 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ o
         <Card title="Histórico">
           {runs.error ? <p className="text-sm text-stone-600">{NO_HISTORY}</p> : !history.length ? <Empty>Nenhuma pesquisa registrada.</Empty> : (
             <ul className="space-y-3 text-sm">
-              {history.map((r) => (
+              {history.map((r, i) => (
                 <li key={r.id} className="rounded-md border border-stone-200 p-3">
                   <p className="font-medium">{r.request}</p>
                   <p className="text-stone-600">
                     {date(r.created_at, workspace.timezone)} · {r.status === "error" ? `falhou: ${r.error}` : `${r.found} achado(s), ${r.added} salvo(s), ${r.duplicates} repetido(s)`}
                     {" · "}{r.searches} busca(s), {r.tokens} tokens{r.cost_micros === null ? "" : ` · custo estimado US$ ${(r.cost_micros / 1e6).toFixed(3)}`}
                   </p>
+                  {r.added > 0 && (
+                    <Link className="text-sm underline" href={`/sinais?status=needs_review&desde=${encodeURIComponent(r.created_at)}${history[i - 1] ? `&ate=${encodeURIComponent(history[i - 1].created_at)}` : ""}`}>
+                      Ver sinais desta execução (mantém o status de revisão)
+                    </Link>
+                  )}
                   <details className="mt-1">
                     <summary className="cursor-pointer text-stone-600">Consultas e resultados ({r.results.length})</summary>
                     {r.queries.length > 0 && <p className="my-1">Consultas: {r.queries.join("; ")}</p>}

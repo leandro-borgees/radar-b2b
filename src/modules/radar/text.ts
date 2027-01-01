@@ -17,6 +17,12 @@ export function httpUrl(value: unknown, base?: string): string | null {
 }
 
 /** Aceita AAAA-MM-DD(...), AAAAMMDD(...) e DD/MM/AAAA. Datas impossíveis viram null. */
+/** Timestamp ISO completo (data+hora+fuso), só para filtrar por janela de tempo — nunca aceita entrada livre. */
+export function isoTimestamp(value: unknown): string | null {
+  if (typeof value !== "string") return null;
+  return /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:\d{2})$/.test(value) ? value : null;
+}
+
 export function isoDate(value: unknown): string | null {
   if (typeof value !== "string") return null;
   const s = value.trim();
