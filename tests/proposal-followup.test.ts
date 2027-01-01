@@ -11,12 +11,23 @@ import { followProposal } from "@/modules/sales/proposal-link";
 import { copyExternalLogo } from "@/modules/sales/proposal-logo";
 import { decideProposal } from "@/modules/sales/proposal-public";
 import { loadProposal, proposalFile } from "@/modules/sales/proposal-view";
+import { isBusinessDay } from "@/modules/scoring/sla";
 import { freshDb, seedWorkspace } from "./db-harness";
 import { pgClient } from "./pg-client";
 
 vi.mock("@/lib/env", async (original) => ({ ...(await original<object>()), supabaseUrl: () => "https://banco.invalid" }));
 
 const day = (n: number) => new Date(Date.now() + n * 86400_000).toISOString().slice(0, 10);
+// Primeiro dia útil a partir de agora (sem feriado fixo nem Sexta Santa): evita que o e-mail do
+// teste caia, por acaso do dia em que a suíte roda, num feriado (isBusinessDay bloquearia o envio).
+// workDays=todos porque é isso que o teste configura em radar_settings.sla mais abaixo.
+const NOW = (() => {
+  let d = new Date();
+  while (!isBusinessDay(d.toISOString().slice(0, 10), { startHour: 0, endHour: 24, workDays: [0, 1, 2, 3, 4, 5, 6], holidays: [], minutes: 0 })) {
+    d = new Date(d.getTime() + 86400_000);
+  }
+  return d;
+})();
 
 function chunk(name: string, body: Buffer) {
   const size = Buffer.alloc(4);
@@ -70,7 +81,7 @@ async function setup() {
 }
 
 /** Proposta que saiu por e-mail (provedor falso). */
-async function mail(t: Awaited<ReturnType<typeof setup>>, version = t.version, simulated = false, now = new Date()) {
+async function mail(t: Awaited<ReturnType<typeof setup>>, version = t.version, simulated = false, now = NOW) {
   await t.pg.query("insert into radar_settings (workspace_id,channels) values ($1,$2) on conflict (workspace_id) do update set channels=excluded.channels", [t.ws,
     JSON.stringify({ email: { mode: "auto", fromEmail: "v@marca.test", footer: "Marca", startHour: 0, endHour: 24 }, sla: { startHour: 0, endHour: 24, workDays: [0, 1, 2, 3, 4, 5, 6] } })]);
   const token = await t.link(version);
@@ -137,10 +148,10 @@ describe("acompanhamento por e-mail", { timeout: 60_000 }, () => {
 
     const v2 = await t.publish(2);
     // Outro dia: o teto é de um e-mail por endereço em 24 horas.
-    expect((await mail(t, v2, false, new Date(Date.now() + 2 * 86400_000))).status).toBe("sent");
+    expect((await mail(t, v2, false, new Date(NOW.getTime() + 2 * 86400_000))).status).toBe("sent");
     expect((await t.enrollments()).find((e) => e.dedupe_key.endsWith(v2))?.status).toBe("active");
     await t.pg.query("update proposal_links set revoked_at=now()");
-    await advanceDue(t.db, t.ws, new Date(Date.now() + 6 * 86400_000));
+    await advanceDue(t.db, t.ws, new Date(NOW.getTime() + 6 * 86400_000));
     expect((await t.enrollments()).find((e) => e.dedupe_key.endsWith(v2))).toMatchObject({ status: "stopped", stop_reason: expect.stringContaining("revogado") });
   });
 
@@ -153,7 +164,7 @@ describe("acompanhamento por e-mail", { timeout: 60_000 }, () => {
 });
 
 describe("depois de inscrito", { timeout: 60_000 }, () => {
-  const later = (days: number) => new Date(Date.now() + days * 86400_000);
+  const later = (days: number) => new Date(NOW.getTime() + days * 86400_000);
 
   it("gera o rascunho no D+2, respeita a parada de emergência", async () => {
     const t = await setup();
