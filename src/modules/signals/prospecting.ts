@@ -18,7 +18,14 @@ export type ProspectingReport = {
 
 const DEFAULT_BUDGET = 20;
 const RECENT_DAYS = 7;
-const isQuotaError = (message: string) => message.includes("Cota");
+/**
+ * Erros que não são do termo pesquisado, e sim do orçamento/pausa da operação inteira: se um
+ * termo bateu nisso, o próximo vai bater igual. Parar a execução, não gastar tentando os outros.
+ * Cobre: cota de pesquisas (intel/quota.ts), limite de tokens de IA (intel/web-search.ts) e
+ * pausa de emergência (maintenance/emergency.ts).
+ */
+const isQuotaError = (message: string) =>
+  message.includes("Cota") || message.includes("Limite de IA") || message.includes("pausa de emergência");
 
 async function recentRequests(deps: ResearchDeps): Promise<Set<string>> {
   const since = new Date(new Date(`${deps.today}T00:00:00Z`).getTime() - RECENT_DAYS * 86_400_000).toISOString();

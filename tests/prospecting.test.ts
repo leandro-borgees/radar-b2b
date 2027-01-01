@@ -43,8 +43,14 @@ describe("runProspecting", () => {
     expect(mockedRunResearch.mock.calls[0][0]).toMatchObject({ autoSave: true });
   });
 
-  it("para no primeiro erro de cota e não tenta mais termos", async () => {
-    mockedRunResearch.mockResolvedValueOnce({ error: "Cota diária de pesquisas atingida. Tente amanhã." });
+  it.each([
+    "Cota diária de pesquisas atingida. Tente amanhã.",
+    "Cota mensal de pesquisas atingida.",
+    "Limite de IA (do dia ou do mês) insuficiente para uma busca.",
+    "Retido pela pausa de emergência: nada foi enviado.",
+    "Não foi possível conferir a pausa de emergência: nada foi enviado.",
+  ])("para no primeiro erro de orçamento/pausa (%s) e não tenta mais termos", async (message) => {
+    mockedRunResearch.mockResolvedValueOnce({ error: message });
     const report = await runProspecting(deps(), { budget: 5, front: "explicit" });
     expect(mockedRunResearch).toHaveBeenCalledTimes(1);
     expect(report.stoppedReason).toBe("quota");
