@@ -12,7 +12,7 @@ import { decodeBody } from "@/modules/radar/net";
 import { isoDate } from "@/modules/radar/text";
 import { normalizeDocument, normalizeDomain } from "@/modules/radar/match";
 import { manualConnector } from "@/modules/signals/connectors";
-import { confirmOccasion, findContactChannels } from "@/modules/signals/enrichment";
+import { confirmOccasion, discoverContacts } from "@/modules/signals/enrichment";
 import { searchDeps } from "@/modules/intel/research-deps";
 import { acceptBatch, acceptSignal, approveReview, BATCH_MAX, dismissSignal, FEEDBACK_LABELS, flagForReview, previewConfirmation, previewContacts, recordFeedback,
   saveSignals, storeSignals, type Accepted, type Choice } from "@/modules/signals/service";
@@ -149,14 +149,19 @@ export async function enrichContact(form: FormData) {
   const { supabase, workspace, user } = await requireContext(COMMERCIAL);
   const id = uuid(form.get("id"));
   if (!id) return fail(back, "Sinal inválido.");
-  const signal = await supabase.from("signals").select("company_name,company_domain,city")
+  const signal = await supabase.from("signals").select("company_name,company_domain,city,kind,description,evidence")
     .eq("workspace_id", workspace.id).eq("id", id).maybeSingle();
   if (signal.error || !signal.data) return fail(back, "Sinal não encontrado.");
   const settings = await supabase.from("radar_settings").select("ai_monthly_token_limit").eq("workspace_id", workspace.id).maybeSingle();
+  const limit = settings.data?.ai_monthly_token_limit ?? null;
   let outcome;
   try {
-    outcome = await findContactChannels(searchDeps(workspace.id, { agent: "signal_contact", limit: settings.data?.ai_monthly_token_limit ?? null }),
-      { name: signal.data.company_name, domain: signal.data.company_domain, city: signal.data.city });
+    // economy (Haiku) tenta primeiro; standard (Sonnet) só entra se vier vazio/ambíguo — isolado, não muda o padrão do Radar.
+    outcome = await discoverContacts({
+      economy: searchDeps(workspace.id, { agent: "signal_contact", limit, tier: "economy" }),
+      standard: searchDeps(workspace.id, { agent: "signal_contact", limit, tier: "standard" }),
+    }, { name: signal.data.company_name, domain: signal.data.company_domain, city: signal.data.city, kind: signal.data.kind,
+      storedText: `${signal.data.description ?? ""} ${signal.data.evidence ?? ""}` });
   } catch (e) { console.error(e); return fail(back, "Não foi possível buscar contato agora."); }
   if ("error" in outcome) return fail(back, outcome.error);
   await previewContacts(supabase, workspace.id, id, user.id, outcome.candidates);

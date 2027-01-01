@@ -3,6 +3,8 @@
  * O dono decide se usa ao aceitar o sinal (acceptSignal já cria o registro formal).
  */
 import { anthropicWebSearch, type SearchDeps } from "@/modules/intel/web-search";
+import { CONTACT_KIND_LABEL, type ContactKind } from "./commercial-knowledge";
+import type { Kind } from "./signal";
 
 export type ContactCandidate = { channel: "site" | "email" | "phone"; value: string; verified: false };
 
@@ -43,6 +45,83 @@ export async function findContactChannels(deps: SearchDeps,
   if ("error" in outcome) return outcome;
   return { candidates: parseContactCandidates(outcome.text) };
 }
+
+/**
+ * Descoberta de contato melhorada (pedido do dono, 01/01/2027): tenta primeiro extrair do que JÁ
+ * está salvo (evidência/descrição), sem nenhuma chamada de IA; só pesquisa na web se não achar nada
+ * ali. Quando pesquisa, mira o departamento mais provável pela ocasião (marketing, eventos, compras,
+ * RH, canal de fornecedor, WhatsApp comercial) antes de cair num contato institucional genérico —
+ * e tenta primeiro no nível econômico (Haiku), só escalando para o padrão (Sonnet) quando o
+ * resultado do econômico vier vazio/ambíguo. A troca de modelo é só deste fluxo: não muda o padrão
+ * usado pelo resto do Radar B2B.
+ */
+const DEPARTMENT_BY_KIND: Partial<Record<Kind, { kind: ContactKind; term: string }>> = {
+  public_purchase: { kind: "department", term: "departamento de compras/licitações" },
+  sponsor: { kind: "department", term: "departamento de marketing ou patrocínios" },
+  campaign: { kind: "department", term: "departamento de marketing" },
+  endomarketing: { kind: "department", term: "departamento de RH ou endomarketing" },
+  hiring: { kind: "department", term: "departamento de RH" },
+  enrollment: { kind: "department", term: "departamento de RH ou integração" },
+  convention: { kind: "department", term: "departamento de eventos ou marketing" },
+  exhibiting: { kind: "department", term: "departamento de eventos ou marketing" },
+  fair: { kind: "department", term: "departamento de eventos ou marketing" },
+  organizer: { kind: "department", term: "departamento de eventos" },
+  inauguration: { kind: "department", term: "departamento de compras ou suprimentos" },
+  expansion: { kind: "department", term: "departamento de compras ou suprimentos" },
+  franchise: { kind: "department", term: "departamento de expansão ou marketing" },
+  ad_lead: { kind: "direct_buyer", term: "responsável direto pela compra" },
+  inbound: { kind: "direct_buyer", term: "responsável direto pela compra" },
+};
+
+/** Ordem de tentativa: departamento específico (se a ocasião sugerir um) → canal de fornecedor → WhatsApp → institucional (sempre o último recurso). */
+export function targetedContactQueries(company: { name: string; domain?: string | null; city?: string | null },
+  kind: Kind): { kind: ContactKind; system: string; prompt: string }[] {
+  const base = `${company.name}${company.domain ? ` (site conhecido: ${company.domain})` : ""}${company.city ? `, ${company.city}` : ""}`;
+  const system = "Você procura canais de contato comercial PÚBLICOS e verificáveis de uma empresa específica. " +
+    "Nunca invente: relate só o que encontrar, com a fonte. Se não encontrar nada confiável, diga isso claramente em vez de supor.";
+  const queries: { kind: ContactKind; system: string; prompt: string }[] = [];
+  const dept = DEPARTMENT_BY_KIND[kind];
+  if (dept) queries.push({ kind: dept.kind, system, prompt: `Empresa: ${base}. Encontre o contato (e-mail ou telefone) do ${dept.term} dessa empresa.` });
+  queries.push({ kind: "supplier_channel", system, prompt: `Empresa: ${base}. Encontre o canal oficial para fornecedores/parceiros comerciais se existir (ex.: "fale conosco" voltado a fornecedores).` });
+  queries.push({ kind: "business_whatsapp", system, prompt: `Empresa: ${base}. Encontre um WhatsApp comercial/empresarial oficial, se divulgado.` });
+  queries.push({ kind: "institutional", system, prompt: `Empresa: ${base}. Encontre um canal de contato comercial oficial (telefone ou e-mail institucional).` });
+  return queries;
+}
+
+export type TypedContactCandidate = ContactCandidate & { kind: ContactKind };
+export type DiscoveryOutcome = { candidates: TypedContactCandidate[]; source: "stored" | "economy" | "standard" } | { error: string };
+
+/**
+ * `economy` e `standard` são dois SearchDeps do MESMO workspace, só com o nível de modelo diferente
+ * (ver intel/research-deps.ts: tier "economy" = Haiku, "standard" = Sonnet) — nunca dois workspaces.
+ * `storedText` é evidência/descrição já salva: checado antes de qualquer chamada paga.
+ */
+export async function discoverContacts(
+  deps: { economy: SearchDeps; standard: SearchDeps },
+  company: { name: string; domain?: string | null; city?: string | null; kind: Kind; storedText: string },
+): Promise<DiscoveryOutcome> {
+  const stored = parseContactCandidates(company.storedText);
+  if (stored.length) return { candidates: stored.map((c) => ({ ...c, kind: "institutional" as const })), source: "stored" };
+
+  const queries = targetedContactQueries(company, company.kind);
+  const economy = anthropicWebSearch(deps.economy);
+  if (!economy) return { error: "Provedor de busca não configurado." };
+  const primary = queries[0];
+  const first = await economy.search({ system: primary.system, prompt: primary.prompt, purpose: "signal_contact_enrichment" });
+  if ("error" in first) return first;
+  const fromEconomy = parseContactCandidates(first.text).map((c) => ({ ...c, kind: primary.kind }));
+  if (fromEconomy.length) return { candidates: fromEconomy, source: "economy" };
+
+  // Econômico veio vazio/ambíguo: escala uma única vez para o padrão, com a pergunta mais genérica (institucional).
+  const standard = anthropicWebSearch(deps.standard);
+  if (!standard) return { candidates: [], source: "economy" };
+  const fallback = queries[queries.length - 1];
+  const second = await standard.search({ system: fallback.system, prompt: fallback.prompt, purpose: "signal_contact_enrichment" });
+  if ("error" in second) return second;
+  return { candidates: parseContactCandidates(second.text).map((c) => ({ ...c, kind: fallback.kind })), source: "standard" };
+}
+
+export { CONTACT_KIND_LABEL };
 
 /**
  * Investigação complementar (pedido do dono, 03/01/2027): antes de tratar um sinal promissor como B

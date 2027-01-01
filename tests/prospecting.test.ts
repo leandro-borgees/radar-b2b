@@ -1,21 +1,23 @@
 import { describe, expect, it, vi, beforeEach } from "vitest";
 
 vi.mock("@/modules/intel/research", () => ({ runResearch: vi.fn() }));
-vi.mock("@/modules/signals/enrichment", () => ({ confirmOccasion: vi.fn() }));
+vi.mock("@/modules/signals/enrichment", () => ({ confirmOccasion: vi.fn(), discoverContacts: vi.fn() }));
 vi.mock("@/modules/signals/service", async (importOriginal) =>
-  ({ ...(await importOriginal<object>()), reclassifyAfterConfirmation: vi.fn() }));
+  ({ ...(await importOriginal<object>()), reclassifyAfterConfirmation: vi.fn(), previewContacts: vi.fn() }));
 
 import type { ResearchDeps } from "@/modules/intel/research";
 import { runResearch } from "@/modules/intel/research";
-import { confirmOccasion } from "@/modules/signals/enrichment";
+import { confirmOccasion, discoverContacts } from "@/modules/signals/enrichment";
 import { LIBRARY, resolveTerm } from "@/modules/signals/prospecting-library";
-import { detectCompetitorNoise, detectDirectoryNoise, parseBudget, runProspecting, selectForInvestigation } from "@/modules/signals/prospecting";
-import { reclassifyAfterConfirmation } from "@/modules/signals/service";
+import { detectCompetitorNoise, detectDirectoryNoise, parseBudget, runProspecting, selectForEnrichment, selectForInvestigation } from "@/modules/signals/prospecting";
+import { previewContacts, reclassifyAfterConfirmation } from "@/modules/signals/service";
 import { dedupeKey } from "@/modules/signals/signal";
 
 const mockedRunResearch = runResearch as unknown as ReturnType<typeof vi.fn>;
 const mockedConfirmOccasion = confirmOccasion as unknown as ReturnType<typeof vi.fn>;
+const mockedDiscoverContacts = discoverContacts as unknown as ReturnType<typeof vi.fn>;
 const mockedReclassify = reclassifyAfterConfirmation as unknown as ReturnType<typeof vi.fn>;
+const mockedPreviewContacts = previewContacts as unknown as ReturnType<typeof vi.fn>;
 
 type SignalRow = { id: string; dedupe_key: string; priority: number | null; kind: string; occurs_on: string | null; status: string };
 type Filter = (r: Record<string, unknown>) => boolean;
@@ -28,6 +30,7 @@ function chain(rows: Record<string, unknown>[], filters: Filter[] = []) {
     in: (c: string, vs: unknown[]) => chain(rows, [...filters, (r) => vs.includes(r[c])]),
     then: (resolve: (v: { data: unknown[]; error: null }) => void) =>
       resolve({ data: rows.filter((r) => filters.every((f) => f(r))), error: null }),
+    maybeSingle: async () => ({ data: rows.find((r) => filters.every((f) => f(r))) ?? null, error: null }),
   };
   return self;
 }
@@ -63,8 +66,10 @@ const deps = (db = fakeDb()): ResearchDeps =>
 
 beforeEach(() => {
   mockedRunResearch.mockReset();
-  mockedConfirmOccasion.mockReset();
+  mockedConfirmOccasion.mockReset().mockResolvedValue({ error: "sem provedor (padrão do teste)" });
+  mockedDiscoverContacts.mockReset().mockResolvedValue({ candidates: [], source: "economy" });
   mockedReclassify.mockReset();
+  mockedPreviewContacts.mockReset();
 });
 
 describe("runProspecting", () => {
@@ -313,6 +318,69 @@ describe("detectCompetitorNoise", () => {
   it("não marca domínio fora da lista", () => {
     const items = [{ sourceUrl: "https://www.empresa-real.com.br/noticia", kind: "other", companyName: "Empresa Real" }] as Parameters<typeof detectCompetitorNoise>[0];
     expect(detectCompetitorNoise(items, "explicit")).toHaveLength(0);
+  });
+});
+
+describe("selectForEnrichment", () => {
+  const base = { id: "x", priority: 50, status: "needs_review", factLevel: "confirmed", sourceUrl: "https://x.com" };
+  it("só pega fato confirmado e com fonte, nunca hipótese nem sem fonte", () => {
+    const candidates = [
+      { ...base, id: "confirmado-com-fonte" },
+      { ...base, id: "hipotese", factLevel: "hypothesis" },
+      { ...base, id: "sem-fonte", sourceUrl: null },
+      { ...base, id: "ja-aceito", status: "accepted" },
+    ];
+    expect(selectForEnrichment(candidates, 10).map((c) => c.id)).toEqual(["confirmado-com-fonte"]);
+  });
+  it("prioriza por prioridade e nunca passa do limite", () => {
+    const candidates = [{ ...base, id: "baixa", priority: 30 }, { ...base, id: "alta", priority: 90 }];
+    expect(selectForEnrichment(candidates, 1).map((c) => c.id)).toEqual(["alta"]);
+  });
+});
+
+describe("reserva de orçamento por etapa (runProspecting) — pedido do dono, 01/01/2027", () => {
+  it("com orçamento pequeno, a descoberta usa tudo — reserva zero não tira nada dela", async () => {
+    mockedRunResearch.mockResolvedValue({ items: [], added: 0, duplicates: 0, runId: null });
+    const report = await runProspecting(deps(), { budget: 5, front: "explicit" });
+    expect(mockedRunResearch).toHaveBeenCalledTimes(5);
+    expect(report.totals.queries).toBe(5);
+  });
+
+  it("com orçamento maior, a descoberta roda com menos consultas do que o orçamento total — a diferença fica reservada para investigação e enriquecimento", async () => {
+    mockedRunResearch.mockResolvedValue({ items: [], added: 0, duplicates: 0, runId: null });
+    const report = await runProspecting(deps(), { budget: 10, front: "explicit" });
+    // reserva: floor(10*0.15)=1 para investigação + 1 para enriquecimento => descoberta com 8.
+    expect(mockedRunResearch).toHaveBeenCalledTimes(8);
+    expect(report.totals.queries).toBe(8);
+  });
+
+  it("enriquecimento automático tenta os sinais mais fortes desta rodada e registra o contato encontrado", async () => {
+    const rows: SignalRow[] = [{ id: "s1", dedupe_key: "k1", priority: 80, kind: "other", occurs_on: null, status: "needs_review" } as SignalRow];
+    (rows[0] as unknown as Record<string, unknown>).fact_level = "confirmed";
+    (rows[0] as unknown as Record<string, unknown>).source_url = "https://x.com";
+    (rows[0] as unknown as Record<string, unknown>).company_name = "Empresa X";
+    (rows[0] as unknown as Record<string, unknown>).company_domain = null;
+    (rows[0] as unknown as Record<string, unknown>).city = "SP";
+    (rows[0] as unknown as Record<string, unknown>).description = "fato";
+    (rows[0] as unknown as Record<string, unknown>).evidence = null;
+    (rows[0] as unknown as Record<string, unknown>).history = [];
+    mockedRunResearch.mockResolvedValue({ items: [], added: 0, duplicates: 0, runId: null });
+    mockedDiscoverContacts.mockResolvedValue({ candidates: [{ channel: "email", value: "c@x.com", verified: false, kind: "department" }], source: "economy" });
+    const report = await runProspecting(deps(fakeDb([], rows)), { budget: 10, front: "explicit" });
+    expect(report.enrichment).toEqual({ attempted: 1, found: 1 });
+    expect(mockedDiscoverContacts).toHaveBeenCalledTimes(1);
+    expect(mockedPreviewContacts).toHaveBeenCalledWith(expect.anything(), "w1", "s1", null,
+      [{ channel: "email", value: "c@x.com", verified: false, kind: "department" }]);
+  });
+
+  it("orçamento pequeno demais não gera nenhum enriquecimento extra", async () => {
+    const rows: SignalRow[] = [{ id: "s1", dedupe_key: "k1", priority: 80, kind: "other", occurs_on: null, status: "needs_review" } as SignalRow];
+    (rows[0] as unknown as Record<string, unknown>).fact_level = "confirmed";
+    (rows[0] as unknown as Record<string, unknown>).source_url = "https://x.com";
+    mockedRunResearch.mockResolvedValue({ items: [], added: 0, duplicates: 0, runId: null });
+    const report = await runProspecting(deps(fakeDb([], rows)), { budget: 2, front: "explicit" });
+    expect(report.enrichment).toEqual({ attempted: 0, found: 0 });
+    expect(mockedDiscoverContacts).not.toHaveBeenCalled();
   });
 });
 

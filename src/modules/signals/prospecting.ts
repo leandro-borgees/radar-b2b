@@ -8,12 +8,14 @@ import { dedupeKey } from "@/modules/signals/signal";
 import { recentFeedback } from "@/modules/signals/service";
 import type { ResearchDeps, ResearchResult } from "@/modules/intel/research";
 import { runResearch } from "@/modules/intel/research";
+import type { SearchDeps } from "@/modules/intel/web-search";
 import { buildGuidance, hasCommercialEvidence, isCompetitorSite } from "./commercial-knowledge";
-import { confirmOccasion } from "./enrichment";
+import { confirmOccasion, discoverContacts } from "./enrichment";
 import { LIBRARY, pickTerms, resolveTerm, type Front } from "./prospecting-library";
-import { reclassifyAfterConfirmation } from "./service";
+import { previewContacts, reclassifyAfterConfirmation } from "./service";
 import { termPerformance } from "./term-performance";
 import { CLUSTER_A_CUTOFF } from "@/modules/intel/rules";
+import type { Kind } from "./signal";
 
 /** Histórico para o aprendizado contínuo de pickTerms: 90 dias é bastante para pesar sem ficar preso a uma rodada ruim isolada. */
 const PERFORMANCE_WINDOW_DAYS = 90;
@@ -42,12 +44,22 @@ export type ProspectingReport = {
    * de maior potencial comercial desta rodada — respeita o próprio orçamento de busca.
    */
   investigation: { attempted: number; confirmed: number; reclassified: number };
+  /** Enriquecimento automático de contato dos leads mais fortes (pedido do dono, 01/01/2027): também com orçamento próprio reservado. */
+  enrichment: { attempted: number; found: number };
   stoppedReason: "budget" | "quota" | "library_exhausted";
 };
 
-/** Fração do orçamento de buscas reservada à investigação complementar automática, nunca 0 consultas extras nem o total. */
+/**
+ * Frações do orçamento de buscas reservadas à investigação e ao enriquecimento de contato (pedido do
+ * dono, 01/01/2027: "o agente não poderá consumir toda a capacidade disponível apenas descobrindo
+ * empresas"). Reservadas ANTES da descoberta — não é só um teto calculado depois, o orçamento de
+ * descoberta já sai descontado das duas.
+ */
 const INVESTIGATION_BUDGET_RATIO = 0.15;
 const INVESTIGATION_MAX = 5;
+const ENRICHMENT_BUDGET_RATIO = 0.15;
+const ENRICHMENT_MAX = 5;
+const reservedBudget = (budget: number, ratio: number, max: number) => Math.min(max, Math.max(0, Math.floor(budget * ratio)));
 /** Falta pouco para A (mas ainda não chegou): essa faixa é o que mais vale confirmar. */
 const NEAR_CLUSTER_A = CLUSTER_A_CUTOFF - 15;
 
@@ -70,7 +82,7 @@ export function selectForInvestigation(candidates: InvestigationCandidate[], lim
 }
 
 async function autoInvestigate(deps: ResearchDeps, startedAt: string, budget: number): Promise<ProspectingReport["investigation"]> {
-  const limit = Math.min(INVESTIGATION_MAX, Math.max(0, Math.floor(budget * INVESTIGATION_BUDGET_RATIO)));
+  const limit = reservedBudget(budget, INVESTIGATION_BUDGET_RATIO, INVESTIGATION_MAX);
   const result = { attempted: 0, confirmed: 0, reclassified: 0 };
   if (!limit) return result;
   const { data, error } = await deps.db.from("signals")
@@ -91,6 +103,48 @@ async function autoInvestigate(deps: ResearchDeps, startedAt: string, budget: nu
     const applied = await reclassifyAfterConfirmation(deps.db, deps.workspaceId, c.id, deps.userId, outcome);
     if (outcome.occasionConfirmed) result.confirmed++;
     if (applied.reclassified) result.reclassified++;
+  }
+  return result;
+}
+
+export type EnrichmentCandidate = { id: string; priority: number | null; status: string; factLevel: string; sourceUrl: string | null };
+
+/** Só os leads com fato confirmado e sem contato útil ainda — sem isso, enriquecer não ajuda em nada. */
+export function selectForEnrichment(candidates: EnrichmentCandidate[], limit: number): EnrichmentCandidate[] {
+  return candidates
+    .filter((c) => c.factLevel === "confirmed" && c.sourceUrl != null && c.status !== "accepted")
+    .sort((a, b) => (b.priority ?? 0) - (a.priority ?? 0))
+    .slice(0, limit);
+}
+
+/**
+ * Enriquecimento automático dos leads mais fortes (pedido do dono, 01/01/2027): roda dentro do
+ * próprio orçamento reservado, nunca consumindo o que sobrou da descoberta. `economySearch`, quando
+ * informado, é o mesmo workspace em nível econômico (Haiku) — ausente, cai no mesmo `deps.search`
+ * nos dois papéis (sem quebrar quem ainda não passa o par).
+ */
+async function autoEnrichContacts(deps: ResearchDeps & { economySearch?: SearchDeps }, startedAt: string, budget: number): Promise<ProspectingReport["enrichment"]> {
+  const limit = reservedBudget(budget, ENRICHMENT_BUDGET_RATIO, ENRICHMENT_MAX);
+  const result = { attempted: 0, found: 0 };
+  if (!limit) return result;
+  const { data, error } = await deps.db.from("signals")
+    .select("id,kind,priority,status,fact_level,source_url,company_name,company_domain,city,description,evidence")
+    .eq("workspace_id", deps.workspaceId).in("status", ["new", "needs_review"]).gte("collected_at", startedAt);
+  if (error) throw new Error(error.message);
+  type Row = { id: string; kind: Kind; priority: number | null; status: string; fact_level: string; source_url: string | null;
+    company_name: string; company_domain: string | null; city: string | null; description: string; evidence: string | null };
+  const rows = (data ?? []) as Row[];
+  const picked = selectForEnrichment(rows.map((r) => ({ id: r.id, priority: r.priority, status: r.status, factLevel: r.fact_level, sourceUrl: r.source_url })), limit);
+  for (const c of picked) {
+    const row = rows.find((r) => r.id === c.id)!;
+    const outcome = await discoverContacts({ economy: deps.economySearch ?? deps.search, standard: deps.search },
+      { name: row.company_name, domain: row.company_domain, city: row.city, kind: row.kind, storedText: `${row.description} ${row.evidence ?? ""}` });
+    if ("error" in outcome) continue; // sem provedor/cota: não trava o resto da rodada
+    result.attempted++;
+    if (outcome.candidates.length) {
+      result.found++;
+      await previewContacts(deps.db, deps.workspaceId, c.id, deps.userId, outcome.candidates);
+    }
   }
   return result;
 }
@@ -184,9 +238,15 @@ async function buckets(deps: ResearchDeps, startedAt: string): Promise<Pick<Pros
   return { commercial, publicPurchase };
 }
 
-export async function runProspecting(deps: ResearchDeps, opts: ProspectingOptions = {}): Promise<ProspectingReport> {
+export async function runProspecting(deps: ResearchDeps & { economySearch?: SearchDeps }, opts: ProspectingOptions = {}): Promise<ProspectingReport> {
   const budget = opts.budget ?? DEFAULT_BUDGET;
   const startedAt = new Date().toISOString();
+
+  // Reserva de orçamento por etapa (pedido do dono, 01/01/2027): descoberta nunca consome o que é da
+  // investigação e do enriquecimento — a reserva sai ANTES da fila, não só vira um teto calculado depois.
+  const investigationReserve = reservedBudget(budget, INVESTIGATION_BUDGET_RATIO, INVESTIGATION_MAX);
+  const enrichmentReserve = reservedBudget(budget, ENRICHMENT_BUDGET_RATIO, ENRICHMENT_MAX);
+  const discoveryBudget = Math.max(0, budget - investigationReserve - enrichmentReserve);
 
   const recent = await recentRequests(deps);
   const byResolved = new Map(LIBRARY.map((t) => [resolveTerm(t, deps.today), t.id] as const));
@@ -197,9 +257,9 @@ export async function runProspecting(deps: ResearchDeps, opts: ProspectingOption
   const since = new Date(new Date(`${deps.today}T00:00:00Z`).getTime() - PERFORMANCE_WINDOW_DAYS * 86_400_000).toISOString();
   const stats = await termPerformance(deps.db, deps.workspaceId, since);
   const performance = new Map(stats.map((s) => [s.id, { queries: s.queries, yield: s.yield, score: s.score }] as const));
-  const queue = pickTerms({ front: opts.front ?? "all", budget, exclude, performance });
+  const queue = pickTerms({ front: opts.front ?? "all", budget: discoveryBudget, exclude, performance });
   const terms: TermOutcome[] = [];
-  let stoppedReason: ProspectingReport["stoppedReason"] = queue.length < budget ? "library_exhausted" : "budget";
+  let stoppedReason: ProspectingReport["stoppedReason"] = queue.length < discoveryBudget ? "library_exhausted" : "budget";
   let fromLinkedin = 0;
   let dismissedNoise = 0;
 
@@ -245,5 +305,6 @@ export async function runProspecting(deps: ResearchDeps, opts: ProspectingOption
   }), { queries: 0, found: 0, added: 0, duplicates: 0, errors: 0, fromLinkedin, linkedinZeroResults: 0 });
 
   const investigation = await autoInvestigate(deps, startedAt, budget);
-  return { terms, totals, ...(await buckets(deps, startedAt)), dismissedNoise, investigation, stoppedReason };
+  const enrichment = await autoEnrichContacts(deps, startedAt, budget);
+  return { terms, totals, ...(await buckets(deps, startedAt)), dismissedNoise, investigation, enrichment, stoppedReason };
 }

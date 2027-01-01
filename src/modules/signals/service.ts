@@ -194,15 +194,17 @@ export const recordFeedback = (db: SupabaseClient, workspaceId: string, id: stri
  * descoberta, sem criar empresa nem contato no CRM. Só registra no histórico, como o feedback —
  * nunca muda status nem company_id. Quem vira contato/empresa de verdade é acceptSignal.
  */
+/** `kind` (pedido do dono, 01/01/2027) é opcional: histórico antigo não tinha essa classificação. */
+export type PreviewedContact = { channel: "site" | "email" | "phone"; value: string; verified: boolean; kind?: string };
 export const previewContacts = (db: SupabaseClient, workspaceId: string, id: string, userId: string | null,
-  candidates: { channel: "site" | "email" | "phone"; value: string; verified: false }[]) =>
+  candidates: PreviewedContact[]) =>
   transition(db, workspaceId, id, STATUSES as unknown as Status[], {}, entry("enrichment", userId, JSON.stringify(candidates)));
 
 /** Últimos canais propostos (mais recente primeiro), para exibir na lista antes de aceitar o sinal. */
 export function lastPreviewedContacts(history: { action: string; note?: string }[]) {
   const last = [...history].reverse().find((h) => h.action === "enrichment");
-  if (!last?.note) return [] as { channel: "site" | "email" | "phone"; value: string; verified: false }[];
-  try { return JSON.parse(last.note) as { channel: "site" | "email" | "phone"; value: string; verified: false }[]; }
+  if (!last?.note) return [] as PreviewedContact[];
+  try { return JSON.parse(last.note) as PreviewedContact[]; }
   catch { return []; }
 }
 

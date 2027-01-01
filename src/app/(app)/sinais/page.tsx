@@ -8,6 +8,8 @@ import { isoTimestamp } from "@/modules/radar/text";
 import { deadlines, DISMISS_REASONS, FACT_LABEL, FACT_LEVELS, type FactLevel } from "@/modules/intel/rules";
 import { classifyFront, KIND_LABEL, KINDS, STATUS_LABEL, STATUSES, type Front, type Kind, type Status } from "@/modules/signals/signal";
 import { FEEDBACK_LABELS, lastConfirmation, lastPreviewedContacts } from "@/modules/signals/service";
+import { computeReadiness, READINESS_LABEL } from "@/modules/signals/readiness";
+import { CONTACT_KIND_LABEL } from "@/modules/signals/commercial-knowledge";
 import { accept, acceptByCriteria, acceptSelected, dismiss, enrichContact, feedback, importSignals, investigate, review } from "./actions";
 import { NewSignal, SmartSearch } from "./ai-panels";
 
@@ -182,6 +184,12 @@ export default async function Page({ searchParams }: { searchParams: Promise<Par
                   <Badge>{FRONT_LABEL[classifyFront(s.kind)]}</Badge>
                   <Badge>{KIND_LABEL[s.kind]}</Badge>
                   <Badge tone={s.fact_level === "confirmed" ? "good" : "warn"}>{FACT_LABEL[s.fact_level]}</Badge>
+                  {(() => {
+                    const readiness = computeReadiness({ status: s.status, factLevel: s.fact_level, sourceUrl: s.source_url, contacts: lastPreviewedContacts(s.history) });
+                    const tone = readiness === "approached" || readiness === "ready_to_approach" ? "good"
+                      : readiness === "needs_investigation" ? "warn" : "neutral";
+                    return <Badge tone={tone}>{READINESS_LABEL[readiness]}</Badge>;
+                  })()}
                 </div>
                 <p className="mt-1 text-sm">{s.description}</p>
                 {doubt && <p className="mt-1 text-sm text-amber-900">Revisar: {doubt}</p>}
@@ -242,7 +250,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<Par
                   return candidates.length > 0 && (
                     <p className="mt-2 text-sm text-stone-600">
                       Canal(is) possível(is), não verificado(s): {candidates.map((c, i) =>
-                        <span key={i}>{i > 0 && "; "}{CHANNEL_LABEL[c.channel]}: {c.value}</span>)}
+                        <span key={i}>{i > 0 && "; "}{CHANNEL_LABEL[c.channel]}: {c.value}{c.kind && ` (${CONTACT_KIND_LABEL[c.kind as keyof typeof CONTACT_KIND_LABEL] ?? c.kind})`}</span>)}
                     </p>
                   );
                 })()}

@@ -56,6 +56,9 @@ async function main() {
     console.log(`Investigação complementar automática: ${report.investigation.attempted} sinal(is) investigado(s), ` +
       `${report.investigation.confirmed} ocasião(ões) confirmada(s), ${report.investigation.reclassified} reclassificado(s).`);
   }
+  if (report.enrichment.attempted > 0) {
+    console.log(`Enriquecimento de contato automático: ${report.enrichment.attempted} sinal(is) tentado(s), ${report.enrichment.found} com canal encontrado.`);
+  }
   for (const t of report.terms) {
     const linkedinNote = t.linkedinTargeted ? ` [LinkedIn indexado: ${t.linkedinFound} de ${t.found}]` : "";
     console.log(`  - [${t.status}] ${t.term}${t.status === "error" ? ` (${t.error})` : ` — ${t.added} salvo(s), ${t.duplicates} duplicado(s)${linkedinNote}`}`);

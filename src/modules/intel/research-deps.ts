@@ -4,19 +4,25 @@ import Anthropic from "@anthropic-ai/sdk";
 import { today } from "@/lib/format";
 import { adminClient } from "@/lib/supabase/admin";
 import { dailyCap, dailyReserve } from "@/modules/agents/budget";
-import { pickModel } from "@/modules/ai/provider";
+import { pickModel, type Tier } from "@/modules/ai/provider";
 import { aiDeps } from "@/modules/ai/service";
 import { searchQuota } from "./quota";
 import { resolveMaxSearches, type SearchDeps } from "./web-search";
 import { emergencyReason } from "@/modules/maintenance/emergency";
 
-export function searchDeps(workspaceId: string, opts: { agent: string; limit?: number | null }): SearchDeps {
-  const ai = pickModel(process.env, "standard");
+/**
+ * `tier` (pedido do dono, 01/01/2027): isolado por chamada, nunca muda o padrão global — quem não
+ * informar continua em "standard" (Sonnet). Usado hoje só pelo enriquecimento de contato, que tenta
+ * "economy" (Haiku) primeiro e escala para "standard" apenas se o resultado ficar ambíguo.
+ */
+export function searchDeps(workspaceId: string, opts: { agent: string; limit?: number | null; tier?: Tier }): SearchDeps {
+  const tier = opts.tier ?? "standard";
+  const ai = pickModel(process.env, tier);
   return {
-    ...aiDeps(workspaceId, { tier: "standard", ...opts }),
+    ...aiDeps(workspaceId, { tier, ...opts }),
     stopped: () => emergencyReason(adminClient(), workspaceId, "research"),
     // O teto diário da operação vale para toda pesquisa na web, do agente ou pedida na tela.
-    reserve: dailyReserve((limit) => aiDeps(workspaceId, { tier: "standard", ...opts, limit }).reserve!,
+    reserve: dailyReserve((limit) => aiDeps(workspaceId, { tier, ...opts, limit }).reserve!,
       opts.limit ?? null, () => dailyCap(adminClient(), workspaceId, today())),
     // Vale para toda pesquisa paga (tela, assistente, pesquisa e parcerias).
     quota: searchQuota(adminClient(), workspaceId, () => today(),
