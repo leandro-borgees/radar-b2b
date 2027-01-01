@@ -160,4 +160,11 @@ describe("base de conhecimento comercial", () => {
     expect(g).toContain("organizador");
     expect(g).toContain("concorrente");
   });
+
+  it("buildGuidance mostra exemplos de pelo menos dois clusters diferentes, não só o primeiro bloco do array", () => {
+    const g = buildGuidance();
+    const amostra = g.slice(g.indexOf("Exemplos classificados"));
+    const clusters = new Set(["A", "B", "C", "descarte"].filter((c) => amostra.includes(`/${c}]`)));
+    expect(clusters.size).toBeGreaterThanOrEqual(2);
+  });
 });

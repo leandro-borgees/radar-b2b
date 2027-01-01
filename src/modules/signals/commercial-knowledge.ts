@@ -192,7 +192,13 @@ export const CLASSIFIED_EXAMPLES: ClassifiedExample[] = buildExamples();
 export function buildGuidance(): string {
   const roles = ENTITY_ROLES.map((r) => `- ${r.role}: ${r.description}`).join("\n");
   const falsePositives = FALSE_POSITIVE_RULES.map((r) => `- ${r}`).join("\n");
-  const examples = CLASSIFIED_EXAMPLES.slice(0, 8).map((e) => `- [${e.kind}/${e.cluster}] ${e.text} (${e.reasoning})`).join("\n");
+  // Amostra por cluster (A/B/C/descarte), não os 8 primeiros do array: sem isso a amostra batia
+  // quase só em "ad_lead" (cluster A) e nunca mostrava um exemplo real de descarte/organizador/etc.
+  const byCluster = new Map<ClassifiedExample["cluster"], ClassifiedExample[]>();
+  for (const e of CLASSIFIED_EXAMPLES) byCluster.set(e.cluster, [...(byCluster.get(e.cluster) ?? []), e]);
+  const perCluster = Math.max(1, Math.floor(8 / byCluster.size));
+  const sample = [...byCluster.values()].flatMap((list) => list.slice(0, perCluster)).slice(0, 8);
+  const examples = sample.map((e) => `- [${e.kind}/${e.cluster}] ${e.text} (${e.reasoning})`).join("\n");
   return [
     `Perfil de cliente ideal: ${IDEAL_CUSTOMER_PROFILE.summary}`,
     `Nunca prospect: ${IDEAL_CUSTOMER_PROFILE.excludes}`,
