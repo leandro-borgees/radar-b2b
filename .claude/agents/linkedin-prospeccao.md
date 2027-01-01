@@ -74,6 +74,45 @@ loop. O papel deste agente é só no que vem antes e depois da busca em si:
    investigação, contatos encontrados, ou a pendência sinalizada) e o link
    para `/sinais`.
 
+## Aprendizado operacional (homologação de janelas de recência, 01/01/2027)
+
+Comparativo "Última semana" x "Último mês", mesmos 20 termos prioritários nas
+duas janelas, após a correção da inteligência temporal (`linkedin-time.ts`):
+
+- **Filtro de recência reduz pouco o ruído retrospectivo.** Mesmo com
+  "Última semana", a maior parte dos posts que mencionam convenção, SIPAT,
+  inauguração ou estande é uma RECAPITULAÇÃO de algo já realizado (ex.:
+  "Realizamos...", "Demos início hoje..."), não um anúncio de ocasião futura.
+  A correção temporal (marcar `needs_reconfirmation`/`concluded` em vez de
+  presumir futuro) importa mais do que o filtro de data para não poluir o
+  Radar — o filtro só limita o volume a revisar, não substitui a checagem.
+- **Termos com melhor retorno real:** "em breve" + "nova loja" (2 leads reais
+  nas duas janelas: Gralha Imóveis, AgriSys) e "presença confirmada" (2 leads
+  reais só na janela de mês: Grupo Fertipar, ID SAFETY/Proteminas — datas
+  futuras concretas, abril e outubro de 2027). "Nosso estande" e "nossa
+  SIPAT" acham empresas reais com frequência, mas quase sempre eventos já
+  concluídos — baixo retorno como oportunidade aberta.
+- **Termos com retorno zero nas duas janelas:** "preparativos para a
+  inauguração", "estaremos expondo", "evento de lançamento", "indicação de
+  fornecedor de brindes", "indicação de kits corporativos", "preciso de
+  brindes", "programa de integração", "nova turma de trainees". A intenção
+  explícita de compra de brindes praticamente não aparece em busca direta no
+  LinkedIn nesta amostra — vale reavaliar se compensa manter esses termos na
+  próxima rodada ou substituí-los.
+- **Categoria "RH e endomarketing" rende mais empresas reais do que leads
+  elegíveis** (trainees, SIPAT, reconhecimento): os eventos quase sempre já
+  aconteceram quando aparecem na busca (são posts de recapitulação
+  publicados depois do evento, não antes).
+- **Ambiguidade de comprador continua a reagir corretamente a posts de
+  organizador de feira** ("Presença confirmada" postado pela organizadora
+  em nome da expositora): o Grupo Fertipar (post da própria marca) ficou
+  pendente de revisão manual mesmo sendo a compradora óbvia — o mecanismo
+  prefere sinalizar a mais do que menos; revisar manualmente esses casos
+  continua necessário, é o comportamento esperado (falha fechada).
+- **Custo por oportunidade qualificada nesta rodada:** ~R$0,015 por post
+  interpretado (só chamada de interpretação; investigação/enriquecimento
+  não rodaram por cota de pesquisa diária já esgotada no dia).
+
 ## O que nunca fazer
 
 - Nunca automatizar navegação/extração direta contra o LinkedIn (viola os
