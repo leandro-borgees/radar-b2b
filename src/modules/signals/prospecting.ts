@@ -18,16 +18,21 @@ export type ProspectingReport = {
   commercial: { A: number; B: number; C: number };
   /** Licitações não entram no A/B/C comercial: aqui é "quantas" e "quantas com prazo ainda aberto hoje". */
   publicPurchase: { total: number; open: number };
-  /** Sinais descartados automaticamente por parecer calendário/diretório de feiras, não uma empresa real. */
+  /** Sinais descartados automaticamente por a "empresa" ser o nome da própria feira, não um prospect real. */
   dismissedNoise: number;
   stoppedReason: "budget" | "quota" | "library_exhausted";
 };
 
 const DEFAULT_BUDGET = 20;
 const RECENT_DAYS = 7;
-/** Kinds onde "a mesma URL lista N dessas" é characteristic de diretório/calendário, não de empresa com necessidade real. */
-const DIRECTORY_KINDS = new Set(["fair", "organizer", "sponsor"]);
-const DIRECTORY_MIN_GROUP = 3;
+/**
+ * kind=fair/organizer: o campo "empresa" é o nome da feira/evento em si (ex. "Expo Revestir",
+ * "NürnbergMesse Brasil"), não uma empresa com necessidade de compra demonstrável — confirmado na
+ * homologação real (01/01/2027): todos os 8 sinais `fair` encontrados eram exatamente isso, de
+ * páginas-calendário de feiras. "Uma feira existir não é suficiente para gerar um lead." `sponsor`
+ * fica de fora: esse kind nomeia a marca patrocinadora, que é uma empresa real.
+ */
+const NEVER_A_LEAD_ALONE = new Set(["fair", "organizer"]);
 /**
  * Erros que não são do termo pesquisado, e sim do orçamento/pausa da operação inteira: se um
  * termo bateu nisso, o próximo vai bater igual. Parar a execução, não gastar tentando os outros.
@@ -53,16 +58,9 @@ const linkedinHost = (url: string | null) => {
   }
 };
 
-/** Mesma URL produzindo 3+ "empresas" de feira/organizador/patrocinador é diretório de eventos, não lead. */
+/** Uma feira (ou seu organizador) existir não é, por si só, uma empresa com necessidade de compra. */
 export function detectDirectoryNoise(items: FoundItem[]): FoundItem[] {
-  const bySource = new Map<string, FoundItem[]>();
-  for (const item of items) {
-    if (!item.sourceUrl || !DIRECTORY_KINDS.has(item.kind)) continue;
-    const list = bySource.get(item.sourceUrl) ?? [];
-    list.push(item);
-    bySource.set(item.sourceUrl, list);
-  }
-  return [...bySource.values()].filter((group) => group.length >= DIRECTORY_MIN_GROUP).flat();
+  return items.filter((item) => NEVER_A_LEAD_ALONE.has(item.kind));
 }
 
 async function dismissNoise(deps: ResearchDeps, items: FoundItem[]): Promise<number> {
@@ -73,7 +71,7 @@ async function dismissNoise(deps: ResearchDeps, items: FoundItem[]): Promise<num
   const ids = ((data ?? []) as { id: string; status: string }[]).filter((r) => r.status === "new").map((r) => r.id);
   for (const id of ids) {
     const { error: updErr } = await deps.db.from("signals")
-      .update({ status: "dismissed", dismiss_reason: "Calendário/diretório de feiras: várias empresas na mesma URL, sem evidência de necessidade real." })
+      .update({ status: "dismissed", dismiss_reason: "A feira/organizador existir não é, por si só, uma empresa com necessidade de compra demonstrável." })
       .eq("workspace_id", deps.workspaceId).eq("id", id);
     if (updErr) throw new Error(updErr.message);
   }

@@ -45,7 +45,7 @@ async function main() {
   console.log(`Consultas: ${report.totals.queries} · achados: ${report.totals.found} · salvos: ${report.totals.added} · duplicados: ${report.totals.duplicates} · erros: ${report.totals.errors} · via LinkedIn indexado: ${report.totals.fromLinkedin}`);
   console.log(`Comercial (A/B/C): A ${report.commercial.A} · B ${report.commercial.B} · C ${report.commercial.C}`);
   console.log(`Licitações públicas: ${report.publicPurchase.total} (${report.publicPurchase.open} com prazo ainda aberto)`);
-  if (report.dismissedNoise > 0) console.log(`Descartados automaticamente por ruído de calendário/diretório de feiras: ${report.dismissedNoise}`);
+  if (report.dismissedNoise > 0) console.log(`Descartados automaticamente (feira/organizador sem empresa prospect demonstrável): ${report.dismissedNoise}`);
   for (const t of report.terms) {
     console.log(`  - [${t.status}] ${t.term}${t.status === "error" ? ` (${t.error})` : ` — ${t.added} salvo(s), ${t.duplicates} duplicado(s)`}`);
   }

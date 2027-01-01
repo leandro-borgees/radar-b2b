@@ -138,48 +138,42 @@ describe("runProspecting", () => {
     expect(report.totals.fromLinkedin).toBe(1);
   });
 
-  it("descarta ruído de calendário/diretório de feiras (mesma URL, 3+ empresas)", async () => {
-    const url = "https://blog.exemplo.com.br/calendario-de-feiras-2027";
+  it("descarta sinais kind=fair/organizer: a feira existir não é uma empresa com necessidade real", async () => {
     const items = [
-      { sourceUrl: url, kind: "fair" as const, companyName: "Feira A", description: "d", occursOn: null, sourceName: "blog", evidence: null, score: null },
-      { sourceUrl: url, kind: "fair" as const, companyName: "Feira B", description: "d", occursOn: null, sourceName: "blog", evidence: null, score: null },
-      { sourceUrl: url, kind: "fair" as const, companyName: "Feira C", description: "d", occursOn: null, sourceName: "blog", evidence: null, score: null },
+      { sourceUrl: "https://a.com.br/feira1", kind: "fair" as const, companyName: "Feira A", description: "d", occursOn: null, sourceName: "blog", evidence: null, score: null },
+      { sourceUrl: "https://b.com.br/feira2", kind: "fair" as const, companyName: "Feira B", description: "d", occursOn: null, sourceName: "blog", evidence: null, score: null },
+      { sourceUrl: "https://c.com.br/expansao", kind: "expansion" as const, companyName: "Empresa Real", description: "d", occursOn: null, sourceName: "notícia", evidence: null, score: null },
     ];
     const signalRows: SignalRow[] = items.map((item, i) => ({
-      id: String(i + 1), dedupe_key: dedupeKey(item), priority: 59, kind: "fair", occurs_on: null, status: "new",
+      id: String(i + 1), dedupe_key: dedupeKey(item), priority: 59, kind: item.kind, occurs_on: null, status: "new",
     }));
     mockedRunResearch.mockResolvedValue({ items, added: 3, duplicates: 0, runId: "r1" });
     const report = await runProspecting(deps(fakeDb([], signalRows)), { budget: 1, front: "explicit" });
-    expect(report.dismissedNoise).toBe(3);
+    expect(report.dismissedNoise).toBe(2);
   });
 });
 
 describe("detectDirectoryNoise", () => {
-  it("marca como ruído quando a mesma URL produz 3+ empresas de feira/organizador/patrocinador", () => {
-    const url = "https://blog.exemplo.com.br/calendario-de-feiras-2027";
+  it("marca kind=fair e organizer, mesmo em URLs diferentes — a feira não é a empresa prospect", () => {
     const items = [
-      { sourceUrl: url, kind: "fair", companyName: "Feira A" },
-      { sourceUrl: url, kind: "fair", companyName: "Feira B" },
-      { sourceUrl: url, kind: "organizer", companyName: "Feira C" },
+      { sourceUrl: "https://a.com.br/feira1", kind: "fair", companyName: "Feira A" },
+      { sourceUrl: "https://b.com.br/feira2", kind: "fair", companyName: "Feira B" },
+      { sourceUrl: "https://c.com.br/organizador", kind: "organizer", companyName: "Organizador X" },
     ] as Parameters<typeof detectDirectoryNoise>[0];
     expect(detectDirectoryNoise(items)).toHaveLength(3);
   });
 
-  it("não marca quando a mesma URL produz só 1 ou 2 empresas", () => {
-    const url = "https://exemplo.com.br/noticia-expansao";
+  it("não marca sponsor (nomeia a marca patrocinadora, uma empresa real)", () => {
     const items = [
-      { sourceUrl: url, kind: "fair", companyName: "Feira A" },
-      { sourceUrl: url, kind: "fair", companyName: "Feira B" },
+      { sourceUrl: "https://a.com.br/patrocinio", kind: "sponsor", companyName: "Marca X" },
     ] as Parameters<typeof detectDirectoryNoise>[0];
     expect(detectDirectoryNoise(items)).toHaveLength(0);
   });
 
-  it("não marca kinds fora de fair/organizer/sponsor mesmo em quantidade", () => {
-    const url = "https://exemplo.com.br/expansoes-2027";
+  it("não marca outros kinds (expansion, inauguration etc.)", () => {
     const items = [
-      { sourceUrl: url, kind: "expansion", companyName: "A" },
-      { sourceUrl: url, kind: "expansion", companyName: "B" },
-      { sourceUrl: url, kind: "expansion", companyName: "C" },
+      { sourceUrl: "https://a.com.br/1", kind: "expansion", companyName: "A" },
+      { sourceUrl: "https://a.com.br/2", kind: "inauguration", companyName: "B" },
     ] as Parameters<typeof detectDirectoryNoise>[0];
     expect(detectDirectoryNoise(items)).toHaveLength(0);
   });
