@@ -40,6 +40,14 @@ describe("prazos e prioridade", () => {
     expect(now).toBeGreaterThan(priority({ ...base, kind: "inauguration", occursOn: "2027-01-01" }, "2027-01-05"));
     expect(priority({ ...base, kind: "inauguration", occursOn: "2027-02-10", zone: "leste" }, "2027-01-05", {}, { priority_zones: ["Zona leste"] })).toBe(now + 5);
   });
+  it("sem evidência suficiente (fato confirmado + link da fonte), a nota não chega a virar cluster A", () => {
+    // Pedido do dono: pontuação alta sozinha não basta para A sem evidência real.
+    const strong = { kind: "ad_lead" as const, occursOn: "2027-01-06", factLevel: "hypothesis" as const, sourceUrl: null, score: 100, confidence: 100, zone: "leste" };
+    const strategy = { priority_zones: ["Zona leste"] };
+    expect(priority(strong, "2027-01-05", {}, strategy)).toBeLessThan(70); // sem fato confirmado + fonte, trava abaixo de A mesmo com nota/intenção máximas
+    const withEvidence = priority({ ...strong, factLevel: "confirmed", sourceUrl: "https://exemplo.invalid/fonte" }, "2027-01-05", {}, strategy);
+    expect(withEvidence).toBeGreaterThanOrEqual(70); // com evidência real, pode virar A
+  });
   it("marca como ambíguo o parecido na mesma ocasião, sem juntar", () => {
     const known = [{ kind: "inauguration", company_name: "Padaria Alfa", company_document: null, occurs_on: "2099-06-20", dedupe_key: dedupeKey(signal()) }];
     expect(ambiguity(signal(), known)).toBeNull(); // mesmo sinal: o índice único resolve

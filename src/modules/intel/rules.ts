@@ -74,6 +74,12 @@ export type Scored = {
   kind: Kind; occursOn: string | null; factLevel: FactLevel; sourceUrl: string | null;
   score: number | null; confidence: number | null; city?: string | null; region?: string | null; zone?: string | null;
 };
+/** Fato confirmado (não hipótese/previsão) com link da fonte: sem isso, a pontuação não vira cluster A sozinha. */
+export const CLUSTER_A_CUTOFF = 70;
+export function hasSufficientEvidence(s: Pick<Scored, "factLevel" | "sourceUrl">) {
+  return s.factLevel === "confirmed" && s.sourceUrl != null;
+}
+
 /** 0 a 100: intenção (50), momento (25), evidência (15), nota/confiança (5) e região (5). */
 export function priority(s: Scored, today: string, rules?: Record<string, unknown> | null, strategy?: Strategy | null) {
   const d = deadlines(s.kind, s.occursOn, rules);
@@ -86,7 +92,9 @@ export function priority(s: Scored, today: string, rules?: Record<string, unknow
   } else if (d.deadlineOn) timing = 25;
   const evidence = { confirmed: 10, hypothesis: 4, forecast: 2 }[s.factLevel] + (s.sourceUrl ? 5 : 0);
   const strength = Math.round((s.score ?? s.confidence ?? 0) / 20);
-  return Math.min(100, INTENT[s.kind] + timing + evidence + strength + (inPriorityRegion(s, strategy) ? 5 : 0));
+  const raw = Math.min(100, INTENT[s.kind] + timing + evidence + strength + (inPriorityRegion(s, strategy) ? 5 : 0));
+  // Pedido do dono: pontuação numérica alta sozinha não basta para cluster A sem evidência real.
+  return raw >= CLUSTER_A_CUTOFF && !hasSufficientEvidence(s) ? CLUSTER_A_CUTOFF - 1 : raw;
 }
 
 export type Known = {
