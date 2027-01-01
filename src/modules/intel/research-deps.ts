@@ -7,12 +7,11 @@ import { dailyCap, dailyReserve } from "@/modules/agents/budget";
 import { pickModel } from "@/modules/ai/provider";
 import { aiDeps } from "@/modules/ai/service";
 import { searchQuota } from "./quota";
-import { MAX_SEARCHES, type SearchDeps } from "./web-search";
+import { resolveMaxSearches, type SearchDeps } from "./web-search";
 import { emergencyReason } from "@/modules/maintenance/emergency";
 
 export function searchDeps(workspaceId: string, opts: { agent: string; limit?: number | null }): SearchDeps {
   const ai = pickModel(process.env, "standard");
-  const max = Number(process.env.RESEARCH_MAX_SEARCHES);
   return {
     ...aiDeps(workspaceId, { tier: "standard", ...opts }),
     stopped: () => emergencyReason(adminClient(), workspaceId, "research"),
@@ -23,7 +22,7 @@ export function searchDeps(workspaceId: string, opts: { agent: string; limit?: n
     quota: searchQuota(adminClient(), workspaceId, () => today(),
       { daily: researchDailyLimit(), monthly: envLimit("RESEARCH_MONTHLY_LIMIT") }),
     claude: ai?.provider === "anthropic" ? new Anthropic({ apiKey: ai.apiKey, maxRetries: 0 }) : undefined,
-    maxSearches: Number.isInteger(max) && max > 0 && max <= 10 ? max : MAX_SEARCHES,
+    maxSearches: resolveMaxSearches(opts.agent, process.env.RESEARCH_MAX_SEARCHES),
   };
 }
 

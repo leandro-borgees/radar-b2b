@@ -42,6 +42,18 @@ const MAX_CONTINUATIONS = 2, DEADLINE_MS = 240_000;
 
 export const sameUrl = (url: string) => url.replace(/#.*$/, "").replace(/\/+$/, "");
 
+/**
+ * Termo de pesquisa fixo e entre aspas (como os da biblioteca de prospecção) já é bem específico —
+ * não precisa de tantas buscas por consulta quanto um pedido livre da tela. Cada busca custa tokens
+ * de conteúdo lido; cortar esse teto para o agente de prospecção reduz o consumo por consulta sem
+ * mexer no orçamento mensal (RESEARCH_MAX_SEARCHES, se definido, continua podendo sobrepor os dois).
+ */
+export function resolveMaxSearches(agent: string | undefined, envRaw: string | undefined): number {
+  const n = Number(envRaw);
+  if (envRaw !== undefined && Number.isInteger(n) && n > 0 && n <= 10) return n;
+  return agent === "prospecting" ? 2 : MAX_SEARCHES;
+}
+
 export function anthropicWebSearch(deps: SearchDeps): WebSearchProvider | null {
   const { claude, model } = deps;
   if (deps.provider !== "anthropic" || !claude || !model) return null;
