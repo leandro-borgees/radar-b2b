@@ -12,7 +12,7 @@ import { rowsToSignals } from "@/modules/intel/import";
 import { schedule } from "@/modules/intel/jobs";
 import { ambiguity, deadlines, priority } from "@/modules/intel/rules";
 import { BlockedError } from "@/modules/radar/net";
-import { acceptBatch, acceptSignal, approveReview, dismissSignal, recordFeedback, refreshSignals, saveSignals, storeSignals, type NewSignal } from "@/modules/signals/service";
+import { acceptBatch, acceptSignal, approveReview, dismissSignal, recentFeedback, recordFeedback, refreshSignals, saveSignals, storeSignals, type NewSignal } from "@/modules/signals/service";
 import { dedupeKey } from "@/modules/signals/signal";
 import { freshDb, seedWorkspace } from "./db-harness";
 import { pgClient } from "./pg-client";
@@ -171,6 +171,7 @@ describe("fonte -> sinal -> dedupe -> aceite (PGlite)", () => {
       "select status,history from signals where id=$1", [first.id]);
     expect(withFeedback.status).toBe("dismissed");
     expect(withFeedback.history.at(-1)).toMatchObject({ action: "feedback", note: "Classificação incorreta: era concorrente" });
+    expect(await recentFeedback(db, ws, 5)).toMatchObject([{ note: "Classificação incorreta: era concorrente" }]);
 
     await saveSignals(db, ws, [signal({ companyName: "Vencida", occursOn: "2020-01-01" }),
       signal({ companyName: "Antiga", kind: "news", occursOn: null }), signal({ companyName: "Cliente", kind: "inbound", occursOn: "2020-01-01" })]);

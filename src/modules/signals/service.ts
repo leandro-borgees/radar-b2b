@@ -161,6 +161,21 @@ export type FeedbackLabel = (typeof FEEDBACK_LABELS)[number];
 export const recordFeedback = (db: SupabaseClient, workspaceId: string, id: string, userId: string | null, label: FeedbackLabel, note?: string) =>
   transition(db, workspaceId, id, STATUSES as unknown as Status[], {}, entry("feedback", userId, note ? `${label}: ${note}` : label));
 
+/**
+ * Últimas avaliações do dono (mais recentes primeiro): contexto para o agente, nunca reescreve
+ * sozinho os critérios de commercial-knowledge.ts — quem lê isso decide se algo vira regra nova.
+ */
+export async function recentFeedback(db: SupabaseClient, workspaceId: string, limit = 10): Promise<{ at: string; note: string }[]> {
+  const { data, error } = await db.from("signals").select("history").eq("workspace_id", workspaceId);
+  if (error) throw new Error(error.message);
+  return ((data ?? []) as { history: Entry[] }[])
+    .flatMap((r) => r.history ?? [])
+    .filter((h): h is Entry & { note: string } => h.action === "feedback" && Boolean(h.note))
+    .sort((a, b) => b.at.localeCompare(a.at))
+    .slice(0, limit)
+    .map((h) => ({ at: h.at, note: h.note }));
+}
+
 export const BATCH_MAX = 20;
 /** Aceite em lote: só sinais "novos". Empresa parecida ou conta protegida ficam para decisão individual. */
 export async function acceptBatch(db: SupabaseClient, workspace: Parameters<typeof acceptSignal>[1], userId: string, ids: string[]) {
