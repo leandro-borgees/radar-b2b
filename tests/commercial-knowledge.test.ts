@@ -167,4 +167,15 @@ describe("base de conhecimento comercial", () => {
     const clusters = new Set(["A", "B", "C", "descarte"].filter((c) => amostra.includes(`/${c}]`)));
     expect(clusters.size).toBeGreaterThanOrEqual(2);
   });
+  it("buildGuidance instrui a nunca trocar site:linkedin.com por outro domínio em silêncio", () => {
+    // Pedido do dono (03/01/2027): consulta com site: deve devolver vazio, nunca substituir por outra fonte sem avisar.
+    const g = buildGuidance().toLowerCase();
+    expect(g).toContain("site:");
+    expect(g).toMatch(/vazio|zero resultado/);
+  });
+  it("buildGuidance instrui que demanda explícita exige pedido literal de orçamento, não menção genérica", () => {
+    // Pedido do dono: consulta de demanda explícita não significa que todo achado seja, de fato, um pedido de orçamento.
+    const g = buildGuidance().toLowerCase();
+    expect(g).toMatch(/pedido literal|pedido explícito|declaração da própria empresa/);
+  });
 });

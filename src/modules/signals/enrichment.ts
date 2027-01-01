@@ -43,3 +43,31 @@ export async function findContactChannels(deps: SearchDeps,
   if ("error" in outcome) return outcome;
   return { candidates: parseContactCandidates(outcome.text) };
 }
+
+/**
+ * Investigação complementar (pedido do dono, 03/01/2027): antes de tratar um sinal promissor como B
+ * definitivo, confirma com uma busca extra os seis pontos abaixo. Não muda status nem cluster sozinha
+ * — só traz o texto da IA para o dono ler antes de decidir (como o enriquecimento de contato).
+ */
+export type ConfirmationOutcome = { summary: string } | { error: string };
+
+const CONFIRMATION_POINTS = ["participação da empresa no evento/ocasião citado", "data da ocasião",
+  "identidade da empresa (é mesmo quem o nome sugere, não outra com nome parecido)",
+  "papel comercial nessa ocasião (expositora, patrocinadora, organizadora etc.)",
+  "possível necessidade de brindes/kits/embalagens nessa ocasião", "canal comercial público para abordagem"];
+
+export async function confirmOccasion(deps: SearchDeps,
+  signal: { companyName: string; kind: string; description: string; occursOn: string | null; city: string | null }): Promise<ConfirmationOutcome> {
+  const provider = anthropicWebSearch(deps);
+  if (!provider) return { error: "Provedor de busca não configurado." };
+  const outcome = await provider.search({
+    system: "Você confirma, com fontes públicas reais, um sinal comercial antes de ele virar uma oportunidade. " +
+      `Responda em texto corrido, cobrindo cada um destes pontos (diga "não confirmado" quando não achar fonte, nunca invente): ` +
+      `${CONFIRMATION_POINTS.join("; ")}. Priorize o site oficial da empresa e do organizador do evento sobre notícia de terceiro.`,
+    prompt: `Sinal a confirmar — empresa: ${signal.companyName}; tipo: ${signal.kind}; fato: ${signal.description}` +
+      `${signal.occursOn ? `; data: ${signal.occursOn}` : ""}${signal.city ? `; local: ${signal.city}` : ""}.`,
+    purpose: "signal_occasion_confirmation",
+  });
+  if ("error" in outcome) return outcome;
+  return { summary: outcome.text.slice(0, 4000) };
+}

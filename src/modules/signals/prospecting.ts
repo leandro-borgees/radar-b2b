@@ -12,10 +12,18 @@ import { buildGuidance, hasCommercialEvidence, isCompetitorSite } from "./commer
 import { LIBRARY, pickTerms, resolveTerm, type Front } from "./prospecting-library";
 
 export type ProspectingOptions = { front?: Front | "all"; budget?: number };
-export type TermOutcome = { term: string; status: "done" | "error"; found: number; added: number; duplicates: number; error?: string };
+export type TermOutcome = {
+  term: string; status: "done" | "error"; found: number; added: number; duplicates: number; error?: string;
+  /** true quando o próprio termo pede site:linkedin.com — não um resultado que por acaso veio de lá. */
+  linkedinTargeted: boolean;
+  /** Resultados efetivamente em linkedin.com; quando linkedinTargeted e isto é 0, "found" veio de outro domínio — nunca conflar os dois. */
+  linkedinFound: number;
+};
 export type ProspectingReport = {
   terms: TermOutcome[];
-  totals: { queries: number; found: number; added: number; duplicates: number; errors: number; fromLinkedin: number };
+  totals: { queries: number; found: number; added: number; duplicates: number; errors: number; fromLinkedin: number;
+    /** Quantas consultas que miravam site:linkedin.com não trouxeram nenhum resultado desse domínio (pedido do dono, 03/01/2027). */
+    linkedinZeroResults: number };
   /** A/B/C só da prospecção comercial privada — licitações públicas têm contagem própria (ver publicPurchase). */
   commercial: { A: number; B: number; C: number };
   /** Licitações não entram no A/B/C comercial: aqui é "quantas" e "quantas com prazo ainda aberto hoje". */
@@ -137,6 +145,7 @@ export async function runProspecting(deps: ResearchDeps, opts: ProspectingOption
 
   for (const term of queue) {
     const query = resolveTerm(term, deps.today);
+    const linkedinTargeted = term.template.includes("site:linkedin.com");
     // autoSave: true — o dono autorizou a execução inteira de antemão; não há aprovação por item aqui.
     const result: ResearchResult = await runResearch({ ...deps, autoSave: true, extraGuidance: guidance }, query);
     if ("error" in result) {
@@ -144,11 +153,13 @@ export async function runProspecting(deps: ResearchDeps, opts: ProspectingOption
         stoppedReason = "quota";
         break;
       }
-      terms.push({ term: query, status: "error", found: 0, added: 0, duplicates: 0, error: result.error });
+      terms.push({ term: query, status: "error", found: 0, added: 0, duplicates: 0, error: result.error, linkedinTargeted, linkedinFound: 0 });
       continue;
     }
-    terms.push({ term: query, status: "done", found: result.items.length, added: result.added, duplicates: result.duplicates });
-    fromLinkedin += result.items.filter((i) => linkedinHost(i.sourceUrl)).length;
+    const linkedinFound = result.items.filter((i) => linkedinHost(i.sourceUrl)).length;
+    terms.push({ term: query, status: "done", found: result.items.length, added: result.added, duplicates: result.duplicates,
+      linkedinTargeted, linkedinFound });
+    fromLinkedin += linkedinFound;
     dismissedNoise += await dismissNoise(deps, detectDirectoryNoise(result.items),
       "Calendário genérico de feira/organizador, sem evidência de necessidade comercial.");
     dismissedNoise += await dismissNoise(deps, detectCompetitorNoise(result.items, term.front),
@@ -158,7 +169,8 @@ export async function runProspecting(deps: ResearchDeps, opts: ProspectingOption
   const totals = terms.reduce((a, t) => ({
     queries: a.queries + 1, found: a.found + t.found, added: a.added + t.added,
     duplicates: a.duplicates + t.duplicates, errors: a.errors + (t.status === "error" ? 1 : 0), fromLinkedin,
-  }), { queries: 0, found: 0, added: 0, duplicates: 0, errors: 0, fromLinkedin });
+    linkedinZeroResults: a.linkedinZeroResults + (t.linkedinTargeted && t.linkedinFound === 0 ? 1 : 0),
+  }), { queries: 0, found: 0, added: 0, duplicates: 0, errors: 0, fromLinkedin, linkedinZeroResults: 0 });
 
   return { terms, totals, ...(await buckets(deps, startedAt)), dismissedNoise, stoppedReason };
 }

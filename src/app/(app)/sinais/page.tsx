@@ -7,8 +7,8 @@ import { orIlike, PAGE_SIZE, pageNumber, searchTerm } from "@/modules/crm/util";
 import { isoTimestamp } from "@/modules/radar/text";
 import { deadlines, DISMISS_REASONS, FACT_LABEL, FACT_LEVELS, type FactLevel } from "@/modules/intel/rules";
 import { classifyFront, KIND_LABEL, KINDS, STATUS_LABEL, STATUSES, type Front, type Kind, type Status } from "@/modules/signals/signal";
-import { FEEDBACK_LABELS, lastPreviewedContacts } from "@/modules/signals/service";
-import { accept, acceptByCriteria, acceptSelected, dismiss, enrichContact, feedback, importSignals, review } from "./actions";
+import { FEEDBACK_LABELS, lastConfirmation, lastPreviewedContacts } from "@/modules/signals/service";
+import { accept, acceptByCriteria, acceptSelected, dismiss, enrichContact, feedback, importSignals, investigate, review } from "./actions";
 import { NewSignal, SmartSearch } from "./ai-panels";
 
 // Vale para as server actions desta tela; a busca na web pode levar minutos.
@@ -25,7 +25,8 @@ type Row = {
 type Params = { status?: string; tipo?: string; fato?: string; regiao?: string; q?: string; p?: string; revisar?: string; empresa?: string; ok?: string; erro?: string; frente?: string; cluster?: string; desde?: string; ate?: string };
 
 const HISTORY: Record<string, string> = { accepted: "Aceito", dismissed: "Descartado", needs_review: "Enviado para revisão",
-  validated: "Revisado", expired: "Expirado", checked: "Fonte conferida", feedback: "Avaliação", enrichment: "Canal de contato proposto" };
+  validated: "Revisado", expired: "Expirado", checked: "Fonte conferida", feedback: "Avaliação", enrichment: "Canal de contato proposto",
+  confirmation: "Investigação complementar" };
 const CHANNEL_LABEL = { site: "Site", email: "E-mail", phone: "Telefone" };
 const NA = "não informado";
 const FRONT_LABEL: Record<Front, string> = { explicit: "Demanda explícita", signal: "Sinal antecipado", public_purchase: "Licitação pública" };
@@ -229,6 +230,12 @@ export default async function Page({ searchParams }: { searchParams: Promise<Par
                       <button className={ghostCls}>Buscar canal de contato</button>
                     </form>
                   )}
+                  {!s.opportunity_id && (
+                    <form action={investigate}>
+                      <input type="hidden" name="id" value={s.id} />
+                      <button className={ghostCls}>Investigar mais</button>
+                    </form>
+                  )}
                 </div>
                 {(() => {
                   const candidates = lastPreviewedContacts(s.history);
@@ -238,6 +245,10 @@ export default async function Page({ searchParams }: { searchParams: Promise<Par
                         <span key={i}>{i > 0 && "; "}{CHANNEL_LABEL[c.channel]}: {c.value}</span>)}
                     </p>
                   );
+                })()}
+                {(() => {
+                  const confirmation = lastConfirmation(s.history);
+                  return confirmation && <p className="mt-2 text-sm text-stone-600">Investigação complementar: {confirmation}</p>;
                 })()}
                 <details className="mt-2 text-sm">
                   <summary className="cursor-pointer text-stone-600">Avaliar este sinal</summary>

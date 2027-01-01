@@ -12,9 +12,9 @@ import { decodeBody } from "@/modules/radar/net";
 import { isoDate } from "@/modules/radar/text";
 import { normalizeDocument, normalizeDomain } from "@/modules/radar/match";
 import { manualConnector } from "@/modules/signals/connectors";
-import { findContactChannels } from "@/modules/signals/enrichment";
+import { confirmOccasion, findContactChannels } from "@/modules/signals/enrichment";
 import { searchDeps } from "@/modules/intel/research-deps";
-import { acceptBatch, acceptSignal, approveReview, BATCH_MAX, dismissSignal, FEEDBACK_LABELS, flagForReview, previewContacts, recordFeedback,
+import { acceptBatch, acceptSignal, approveReview, BATCH_MAX, dismissSignal, FEEDBACK_LABELS, flagForReview, previewConfirmation, previewContacts, recordFeedback,
   saveSignals, storeSignals, type Accepted, type Choice } from "@/modules/signals/service";
 import { KINDS } from "@/modules/signals/signal";
 
@@ -164,6 +164,31 @@ export async function enrichContact(form: FormData) {
   done(back, outcome.candidates.length
     ? `${outcome.candidates.length} canal(is) possível(is) encontrado(s) (não verificado).`
     : "Nenhum canal de contato confiável encontrado para esta empresa.");
+}
+
+/**
+ * Investigação complementar (pedido do dono, 03/01/2027): antes de tratar um sinal promissor como B
+ * definitivo, confirma com uma busca extra participação/data/identidade/papel/necessidade/canal.
+ * Só registra o texto no histórico — não muda status nem cluster sozinha.
+ */
+export async function investigate(form: FormData) {
+  const { supabase, workspace, user } = await requireContext(COMMERCIAL);
+  const id = uuid(form.get("id"));
+  if (!id) return fail(back, "Sinal inválido.");
+  const signal = await supabase.from("signals").select("company_name,kind,description,occurs_on,city")
+    .eq("workspace_id", workspace.id).eq("id", id).maybeSingle();
+  if (signal.error || !signal.data) return fail(back, "Sinal não encontrado.");
+  const settings = await supabase.from("radar_settings").select("ai_monthly_token_limit").eq("workspace_id", workspace.id).maybeSingle();
+  let outcome;
+  try {
+    outcome = await confirmOccasion(searchDeps(workspace.id, { agent: "signal_confirmation", limit: settings.data?.ai_monthly_token_limit ?? null }),
+      { companyName: signal.data.company_name, kind: signal.data.kind, description: signal.data.description,
+        occursOn: signal.data.occurs_on, city: signal.data.city });
+  } catch (e) { console.error(e); return fail(back, "Não foi possível investigar agora."); }
+  if ("error" in outcome) return fail(back, outcome.error);
+  await previewConfirmation(supabase, workspace.id, id, user.id, outcome.summary);
+  revalidatePath(back);
+  done(back, "Investigação complementar registrada no histórico do sinal.");
 }
 
 export async function review(form: FormData) {

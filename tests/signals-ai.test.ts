@@ -62,6 +62,19 @@ describe("ler com IA", () => {
     expect(toCandidate({ ...item, kind: "ad_lead" }, source)).toBeNull();
     expect(toCandidate({ ...item, occursOn: "em breve" }, source)?.occursOn).toBeNull();
   });
+  it("repassa factLevel e score informados pela IA (ocasião comprovada é separado de intenção de compra)", () => {
+    const source = { name: "x", url: null };
+    expect(toCandidate({ ...item, factLevel: "confirmed", score: 85 }, source)).toMatchObject({ factLevel: "confirmed", score: 85 });
+    expect(toCandidate({ ...item, factLevel: "hypothesis", score: 30 }, source)).toMatchObject({ factLevel: "hypothesis", score: 30 });
+  });
+  it("sem factLevel ou score da IA, fica null (quem chama decide o padrão)", () => {
+    const source = { name: "x", url: null };
+    expect(toCandidate(item, source)).toMatchObject({ factLevel: null, score: null });
+  });
+  it("valor de factLevel fora do enum vira null, nunca quebra", () => {
+    const source = { name: "x", url: null };
+    expect(toCandidate({ ...item, factLevel: "lixo" }, source)).toMatchObject({ factLevel: null });
+  });
 });
 
 const found = (url: string) => ({ type: "web_search_tool_result", tool_use_id: "s", content: [{ type: "web_search_result", url }] });

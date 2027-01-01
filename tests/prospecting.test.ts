@@ -155,6 +155,21 @@ describe("runProspecting", () => {
     expect(report.totals.fromLinkedin).toBe(1);
   });
 
+  it("consulta com site:linkedin.com que não trouxe nenhum resultado desse domínio registra zero, não substitui por outra fonte", async () => {
+    // Pedido do dono (03/01/2027): nunca conflar "achou algo" com "achou do LinkedIn" quando o termo mirava o domínio.
+    mockedRunResearch.mockResolvedValue({
+      items: [{ sourceUrl: "https://exemplo.com.br/noticia-terceiro", kind: "other", companyName: "Y" }],
+      added: 1, duplicates: 0, runId: "r1",
+    });
+    const term = LIBRARY.find((t) => t.template.includes("site:linkedin.com"));
+    if (!term) throw new Error("fixture: esperava ao menos um termo site:linkedin.com na biblioteca");
+    const budget = LIBRARY.filter((t) => t.front === term.front).length;
+    const report = await runProspecting(deps(), { budget, front: term.front });
+    const outcome = report.terms.find((t) => t.term === resolveTerm(term, "2027-01-01"));
+    expect(outcome).toMatchObject({ linkedinTargeted: true, linkedinFound: 0, found: 1 });
+    expect(report.totals.linkedinZeroResults).toBeGreaterThanOrEqual(1);
+  });
+
   it("descarta sinais kind=fair/organizer: a feira existir não é uma empresa com necessidade real", async () => {
     const items = [
       { sourceUrl: "https://a.com.br/feira1", kind: "fair" as const, companyName: "Feira A", description: "d", occursOn: null, sourceName: "blog", evidence: null, score: null },

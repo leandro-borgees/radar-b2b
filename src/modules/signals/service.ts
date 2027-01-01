@@ -2,7 +2,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { today } from "@/lib/format";
 import { createOpportunity, upsertCompany } from "@/modules/crm/service";
-import { ambiguity, deadlines, expiresOn, priority, REVALIDATE_DAYS, type FactLevel, type Known, type Strategy } from "@/modules/intel/rules";
+import { ambiguity, deadlines, expiresOn, findSimilar, priority, REVALIDATE_DAYS, type FactLevel, type Known, type Strategy } from "@/modules/intel/rules";
 import { approachBy, daysBetween } from "@/modules/radar/deadline";
 import { loadCandidates } from "@/modules/radar/ingest";
 import { matchCompany } from "@/modules/radar/match";
@@ -13,7 +13,7 @@ const OPEN: Status[] = ["new", "needs_review"];
 /** Candidato com os dados extras do radar; o que não se sabe fica nulo. */
 export type NewSignal = Candidate & {
   companyDocument?: string | null; companyDomain?: string | null; publishedOn?: string | null;
-  region?: string | null; zone?: string | null; confidence?: number | null; factLevel?: FactLevel;
+  region?: string | null; zone?: string | null; confidence?: number | null;
   sourceId?: string | null; needsReview?: string | null;
 };
 type Entry = { at: string; by: string | null; action: string; note?: string };
@@ -33,15 +33,23 @@ export async function storeSignals(db: SupabaseClient, workspaceId: string, list
   const unique = [...new Map(list.map((c) => [dedupeKey(c), c] as const).reverse())].reverse();
   if (!unique.length) return { added: 0, review: 0 };
   const { day, rules, strategy } = await context(db, workspaceId);
-  const found = await db.from("signals").select("kind,company_name,company_document,occurs_on,dedupe_key")
+  const found = await db.from("signals").select("kind,company_name,company_document,occurs_on,dedupe_key,source_url,evidence")
     .eq("workspace_id", workspaceId).in("kind", [...new Set(unique.map(([, c]) => c.kind))])
     .order("collected_at", { ascending: false }).limit(1000);
   if (found.error) throw new Error(found.error.message);
-  const known = found.data as Known[];
+  const known: Known[] = (found.data as (Known & { source_url: string | null })[])
+    .map(({ source_url, ...k }) => ({ ...k, sourceUrl: source_url }));
 
   const rows = unique.map(([key, c]) => {
     const doubt = ambiguity(c, known) ?? c.needsReview ?? null;
-    known.push({ kind: c.kind, company_name: c.companyName, company_document: c.companyDocument ?? null, occurs_on: c.occursOn, dedupe_key: key });
+    // Mesma empresa/ocasião, fonte diferente: pode ser a mesma oportunidade contada por outra matéria
+    // — junta o link no próprio texto, sem apagar nem presumir que seja idêntica (pedido do dono, 03/01/2027).
+    const similar = doubt ? findSimilar(c, known) : null;
+    const evidence = similar && similar.sourceUrl && similar.sourceUrl !== c.sourceUrl
+      ? [c.evidence, `Possível mesma oportunidade também coberta em: ${similar.sourceUrl}`].filter(Boolean).join("\n").slice(0, 2000)
+      : c.evidence;
+    known.push({ kind: c.kind, company_name: c.companyName, company_document: c.companyDocument ?? null, occurs_on: c.occursOn,
+      dedupe_key: key, sourceUrl: c.sourceUrl, evidence: c.evidence });
     // Contratação em volume é sempre hipótese: não presume compra.
     const factLevel: FactLevel = c.kind === "hiring" ? "hypothesis" : c.factLevel
       ?? (c.kind === "ad_lead" || c.kind === "public_purchase" ? "confirmed" : c.kind === "seasonal" ? "forecast" : "hypothesis");
@@ -50,7 +58,7 @@ export async function storeSignals(db: SupabaseClient, workspaceId: string, list
     return {
       workspace_id: workspaceId, kind: c.kind, company_name: c.companyName, description: c.description,
       occurs_on: c.occursOn, city: c.city, source_name: c.sourceName, source_url: c.sourceUrl,
-      evidence: c.evidence, score: c.score, dedupe_key: key,
+      evidence, score: c.score, dedupe_key: key,
       company_document: c.companyDocument ?? null, company_domain: c.companyDomain ?? null,
       published_on: c.publishedOn ?? null, region: c.region ?? null, zone: c.zone ?? null,
       confidence, fact_level: factLevel, approach_from: d.approachFrom, deadline_on: d.deadlineOn,
@@ -176,6 +184,18 @@ export function lastPreviewedContacts(history: { action: string; note?: string }
   if (!last?.note) return [] as { channel: "site" | "email" | "phone"; value: string; verified: false }[];
   try { return JSON.parse(last.note) as { channel: "site" | "email" | "phone"; value: string; verified: false }[]; }
   catch { return []; }
+}
+
+/**
+ * Investigação complementar (pedido do dono, 03/01/2027): registra o texto de confirmação no
+ * histórico, como o enriquecimento de contato — nunca muda status/cluster sozinha.
+ */
+export const previewConfirmation = (db: SupabaseClient, workspaceId: string, id: string, userId: string | null, summary: string) =>
+  transition(db, workspaceId, id, STATUSES as unknown as Status[], {}, entry("confirmation", userId, summary));
+
+/** Último texto de confirmação (mais recente primeiro), para ler antes de aceitar o sinal. */
+export function lastConfirmation(history: { action: string; note?: string }[]) {
+  return [...history].reverse().find((h) => h.action === "confirmation")?.note ?? null;
 }
 
 /**

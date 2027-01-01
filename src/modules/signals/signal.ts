@@ -17,6 +17,10 @@ export const KIND_LABEL: Record<Kind, string> = {
   inbound: "Contato recebido", repurchase: "Recompra", referral: "Indicação", partnership: "Possível parceiro",
   seasonal: "Data sazonal",
 };
+export const FACT_LEVELS = ["confirmed", "hypothesis", "forecast"] as const;
+export type FactLevel = (typeof FACT_LEVELS)[number];
+export const FACT_LABEL: Record<FactLevel, string> = { confirmed: "Fato confirmado", hypothesis: "Hipótese", forecast: "Previsão" };
+
 export const STATUSES = ["new", "needs_review", "accepted", "dismissed", "expired"] as const;
 export type Status = (typeof STATUSES)[number];
 export const STATUS_LABEL: Record<Status, string> =
@@ -43,6 +47,7 @@ export const candidateSchema = z.object({
   sourceUrl: nullable(converted((v) => httpUrl(v), "Use um link começando com http ou https.")),
   evidence: nullable(z.string().trim().max(2000, "Evidência longa demais.")),
   score: nullable(z.coerce.number().int("Nota deve ser um número inteiro.").min(0, "Nota de 0 a 100.").max(100, "Nota de 0 a 100.")),
+  factLevel: nullable(z.enum(FACT_LEVELS)).optional(),
 });
 /** Candidato já normalizado, como um conector devolve. */
 export type Candidate = z.output<typeof candidateSchema>;

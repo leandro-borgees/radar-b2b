@@ -23,6 +23,31 @@ export function isoTimestamp(value: unknown): string | null {
   return /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:\d{2})$/.test(value) ? value : null;
 }
 
+const MONTHS = ["janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho", "agosto", "setembro", "outubro", "novembro", "dezembro"];
+const QUARTERS: Record<string, number> = { "1": 1, primeiro: 1, "2": 2, segundo: 2, "3": 3, terceiro: 3, "4": 4, quarto: 4 };
+
+export type Approx = { occursOn: string; precision: "month" | "quarter"; label: string };
+/**
+ * Mês ou trimestre + ano citados em texto livre (evidência/descrição), quando a IA não devolveu uma
+ * data exata: nunca inventa o dia — usa sempre o primeiro dia do período, marcado como aproximado,
+ * para quem lê saber que não é uma data exata (pedido do dono, 03/01/2027).
+ */
+export function approxOccasionDate(text: string): Approx | null {
+  const monthRe = new RegExp(`\\b(${MONTHS.join("|")})\\b(?:[^\\d]{0,20})?\\b(\\d{4})\\b`, "i");
+  const m = monthRe.exec(text);
+  if (m) {
+    const month = MONTHS.indexOf(m[1].toLowerCase()) + 1;
+    return { occursOn: `${m[2]}-${String(month).padStart(2, "0")}-01`, precision: "month", label: `${m[1]} de ${m[2]}` };
+  }
+  const quarterRe = /\b(1º|2º|3º|4º|primeiro|segundo|terceiro|quarto)\s+trimestre\b(?:[^\d]{0,20})?\b(\d{4})\b/i;
+  const q = quarterRe.exec(text);
+  if (q) {
+    const n = QUARTERS[q[1].toLowerCase().replace("º", "")];
+    return { occursOn: `${q[2]}-${String((n - 1) * 3 + 1).padStart(2, "0")}-01`, precision: "quarter", label: `${q[1]} trimestre de ${q[2]}` };
+  }
+  return null;
+}
+
 export function isoDate(value: unknown): string | null {
   if (typeof value !== "string") return null;
   const s = value.trim();

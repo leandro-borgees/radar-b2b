@@ -1,11 +1,9 @@
 /** Regras puras do radar de intenção (sem banco), cobertas por tests/intel.test.ts. */
 import { addDays, daysBetween, leadDays } from "@/modules/radar/deadline";
 import { fold, matchCompany, normalizeDocument, normalizeName } from "@/modules/radar/match";
-import { dedupeKey, type Candidate, type Kind } from "@/modules/signals/signal";
+import { dedupeKey, FACT_LABEL, FACT_LEVELS, type Candidate, type FactLevel, type Kind } from "@/modules/signals/signal";
 
-export const FACT_LEVELS = ["confirmed", "hypothesis", "forecast"] as const;
-export type FactLevel = (typeof FACT_LEVELS)[number];
-export const FACT_LABEL: Record<FactLevel, string> = { confirmed: "Fato confirmado", hypothesis: "Hipótese", forecast: "Previsão" };
+export { FACT_LABEL, FACT_LEVELS, type FactLevel };
 
 export const DISMISS_REASONS = ["Fora do perfil", "Fora da região", "Sem prazo viável", "Informação incorreta",
   "Duplicado", "Já é atendido", "Não indica necessidade", "Outro"] as const;
@@ -74,10 +72,17 @@ export type Scored = {
   kind: Kind; occursOn: string | null; factLevel: FactLevel; sourceUrl: string | null;
   score: number | null; confidence: number | null; city?: string | null; region?: string | null; zone?: string | null;
 };
-/** Fato confirmado (não hipótese/previsão) com link da fonte: sem isso, a pontuação não vira cluster A sozinha. */
+/**
+ * Fato confirmado (não hipótese/previsão) com link da fonte: sem isso, a pontuação não vira cluster A
+ * sozinha. factLevel "confirmed" é sobre a OCASIÃO em si (aconteceu/vai acontecer, fonte confirma),
+ * não sobre a empresa ter declarado intenção de comprar brindes — isso é "score" (compatibilidade com
+ * os produtos). Pedido do dono (03/01/2027): ocasião comprovada + boa compatibilidade de produto
+ * também chega a A, mesmo sem intenção de compra declarada; compatibilidade fraca (score baixo) não.
+ */
 export const CLUSTER_A_CUTOFF = 70;
-export function hasSufficientEvidence(s: Pick<Scored, "factLevel" | "sourceUrl">) {
-  return s.factLevel === "confirmed" && s.sourceUrl != null;
+const MIN_FIT_SCORE = 50;
+export function hasSufficientEvidence(s: Pick<Scored, "factLevel" | "sourceUrl" | "score">) {
+  return s.factLevel === "confirmed" && s.sourceUrl != null && (s.score == null || s.score >= MIN_FIT_SCORE);
 }
 
 /** 0 a 100: intenção (50), momento (25), evidência (15), nota/confiança (5) e região (5). */
@@ -99,8 +104,25 @@ export function priority(s: Scored, today: string, rules?: Record<string, unknow
 
 export type Known = {
   kind: string; company_name: string; company_document: string | null; occurs_on: string | null;
-  dedupe_key: string;
+  dedupe_key: string; sourceUrl?: string | null; evidence?: string | null;
 };
+
+/** Mesma checagem de similaridade de ambiguity(), mas devolve o registro batido (para juntar evidências). */
+export function findSimilar(c: Candidate & { companyDocument?: string | null }, known: Known[]): Known | null {
+  if (c.kind === "public_purchase") return null;
+  const document = normalizeDocument(c.companyDocument);
+  const name = normalizeName(c.companyName);
+  for (const k of known) {
+    if (k.kind !== c.kind || k.dedupe_key === dedupeKey(c)) continue;
+    const sameDocument = Boolean(document && k.company_document && normalizeDocument(k.company_document) === document);
+    const similar = sameDocument || (name !== "" && matchCompany({ company: c.companyName },
+      [{ id: "k", name: k.company_name, document: null, domain: null, aliases: [] }]).kind !== "new");
+    if (!similar) continue;
+    if (c.occursOn && k.occurs_on && Math.abs(daysBetween(c.occursOn, k.occurs_on)) > 7) continue;
+    return k;
+  }
+  return null;
+}
 /**
  * Mesma identidade e ocasião com chave diferente: não junta nem descarta, pede revisão.
  * Chave igual é o mesmo sinal (tratado pelo índice único).

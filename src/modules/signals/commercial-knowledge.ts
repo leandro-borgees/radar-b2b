@@ -66,6 +66,12 @@ export const FALSE_POSITIVE_RULES = [
   "Organizador sem nenhuma palavra de necessidade comercial no texto é só o calendário do evento.",
   "Notícia institucional (prêmio, balanço financeiro, nomeação de executivo) sem ligação a ocasião de compra não é sinal.",
   "Licitação pública com prazo de propostas já vencido não é oportunidade aberta.",
+  'Consulta de "demanda explícita" (procuro fornecedor, cotação de brindes) não significa que TODO resultado encontrado seja, de ' +
+    "fato, um pedido explícito de orçamento: só conta se a evidência for a própria empresa fazendo esse pedido literal; notícia " +
+    "genérica que apenas cita a palavra 'brindes' é descarte, mesmo vinda dessa consulta.",
+  "Consulta com operador site:<domínio> (ex. site:linkedin.com/posts) deve pesquisar só nesse domínio: sem resultado real dele, " +
+    "devolva items vazio — nunca troque em silêncio por outro site como se fosse o mesmo achado; resultado de outro domínio entra " +
+    "só se vier de uma busca complementar separada, nunca relatado como se fosse do domínio pedido.",
 ] as const;
 
 /** Critérios obrigatórios: pontuação alta sozinha não garante cluster A — rules.ts:hasSufficientEvidence aplica isso de fato. */

@@ -10,9 +10,9 @@ import { recommendations } from "@/modules/intel/competitors";
 import { extractCandidates, feedItems } from "@/modules/intel/extract";
 import { rowsToSignals } from "@/modules/intel/import";
 import { schedule } from "@/modules/intel/jobs";
-import { ambiguity, deadlines, priority } from "@/modules/intel/rules";
+import { ambiguity, deadlines, findSimilar, priority } from "@/modules/intel/rules";
 import { BlockedError } from "@/modules/radar/net";
-import { acceptBatch, acceptSignal, approveReview, dismissSignal, previewContacts, recentFeedback, recordFeedback, refreshSignals, saveSignals, storeSignals, type NewSignal } from "@/modules/signals/service";
+import { acceptBatch, acceptSignal, approveReview, dismissSignal, previewConfirmation, previewContacts, recentFeedback, recordFeedback, refreshSignals, saveSignals, storeSignals, type NewSignal } from "@/modules/signals/service";
 import { dedupeKey } from "@/modules/signals/signal";
 import { freshDb, seedWorkspace } from "./db-harness";
 import { pgClient } from "./pg-client";
@@ -48,6 +48,17 @@ describe("prazos e prioridade", () => {
     const withEvidence = priority({ ...strong, factLevel: "confirmed", sourceUrl: "https://exemplo.invalid/fonte" }, "2027-01-05", {}, strategy);
     expect(withEvidence).toBeGreaterThanOrEqual(70); // com evidência real, pode virar A
   });
+  it("ocasião comprovada (factLevel confirmed) chega a A mesmo sem intenção de compra declarada, se a compatibilidade de produto for forte", () => {
+    // Pedido do dono (03/01/2027): factLevel é sobre o FATO/ocasião, não sobre ter dito que vai comprar brindes.
+    const exhibiting = { kind: "exhibiting" as const, occursOn: "2027-02-20", factLevel: "confirmed" as const,
+      sourceUrl: "https://exemplo.invalid/feira", score: 85, confidence: null };
+    expect(priority(exhibiting, "2027-01-05")).toBeGreaterThanOrEqual(70);
+  });
+  it("ocasião comprovada mas com compatibilidade de produto fraca não vira A sozinha", () => {
+    const weakFit = { kind: "exhibiting" as const, occursOn: "2027-02-20", factLevel: "confirmed" as const,
+      sourceUrl: "https://exemplo.invalid/feira", score: 20, confidence: null };
+    expect(priority(weakFit, "2027-01-05")).toBeLessThan(70);
+  });
   it("marca como ambíguo o parecido na mesma ocasião, sem juntar", () => {
     const known = [{ kind: "inauguration", company_name: "Padaria Alfa", company_document: null, occurs_on: "2099-06-20", dedupe_key: dedupeKey(signal()) }];
     expect(ambiguity(signal(), known)).toBeNull(); // mesmo sinal: o índice único resolve
@@ -55,6 +66,12 @@ describe("prazos e prioridade", () => {
     expect(ambiguity(signal({ companyName: "Padaria Alfa Matriz" }), known)).not.toBeNull();
     expect(ambiguity(signal({ occursOn: "2099-09-01" }), known)).toBeNull();
     expect(ambiguity(signal({ kind: "launch" }), known)).toBeNull();
+  });
+  it("findSimilar devolve o registro batido (para juntar evidências de fontes diferentes), não só um aviso", () => {
+    const known = [{ kind: "inauguration", company_name: "Padaria Alfa", company_document: null, occurs_on: "2099-06-20", dedupe_key: dedupeKey(signal()) }];
+    expect(findSimilar(signal(), known)).toBeNull(); // mesma chave: é o mesmo sinal, não "similar"
+    expect(findSimilar(signal({ occursOn: "2099-06-22" }), known)).toEqual(known[0]);
+    expect(findSimilar(signal({ occursOn: "2099-09-01" }), known)).toBeNull();
   });
 });
 
@@ -157,6 +174,19 @@ describe("fonte -> sinal -> dedupe -> aceite (PGlite)", () => {
     expect((await q("select health,last_error from signal_sources where id=$1", [id]))[0]).toEqual({ health: "ok", last_error: null });
   });
 
+  it("parecido com fonte diferente junta o link da outra matéria na evidência do novo, sem apagar a antiga (pedido do dono, 03/01/2027)", async () => {
+    const db = pgClient(pg);
+    await saveSignals(db, ws, [signal({ companyName: "Havan", occursOn: "2099-08-10", sourceUrl: "https://a.com.br/havan1", evidence: "Matéria A" })]);
+    await storeSignals(db, ws, [signal({ companyName: "Havan", occursOn: "2099-08-12", sourceUrl: "https://b.com.br/havan2", evidence: "Matéria B" })]);
+    const [[old], [novo]] = await Promise.all([
+      q<{ evidence: string }>("select evidence from signals where source_url=$1", ["https://a.com.br/havan1"]),
+      q<{ evidence: string; status: string }>("select evidence,status from signals where source_url=$1", ["https://b.com.br/havan2"]),
+    ]);
+    expect(old.evidence).toBe("Matéria A"); // a antiga não é tocada
+    expect(novo.evidence).toContain("Matéria B");
+    expect(novo.evidence).toContain("https://a.com.br/havan1"); // o novo cita a outra fonte, sem perder o link
+    expect(novo.status).toBe("needs_review"); // continua indo para revisão, não junta sozinho
+  });
   it("parecido vai para revisão, descartado não volta, vencido expira e antigo é revalidado", async () => {
     const db = pgClient(pg);
     expect(await saveSignals(db, ws, [signal(), signal()])).toBe(1);
@@ -181,6 +211,13 @@ describe("fonte -> sinal -> dedupe -> aceite (PGlite)", () => {
     expect(withPreview.status).toBe("dismissed");
     expect(withPreview.company_id).toBeNull();
     expect(JSON.parse(withPreview.history.at(-1)!.note!)).toEqual([{ channel: "site", value: "https://www.exemplo.com.br", verified: false }]);
+
+    // Investigação complementar: também só registra no histórico, nunca muda status nem cluster sozinha.
+    expect(await previewConfirmation(db, ws, first.id, user, "Participação confirmada no site do evento.")).toBe(true);
+    const [withConfirmation] = await q<{ status: string; history: { action: string; note?: string }[] }>(
+      "select status,history from signals where id=$1", [first.id]);
+    expect(withConfirmation.status).toBe("dismissed");
+    expect(withConfirmation.history.at(-1)).toMatchObject({ action: "confirmation", note: "Participação confirmada no site do evento." });
 
     await saveSignals(db, ws, [signal({ companyName: "Vencida", occursOn: "2020-01-01" }),
       signal({ companyName: "Antiga", kind: "news", occursOn: null }), signal({ companyName: "Cliente", kind: "inbound", occursOn: "2020-01-01" })]);
