@@ -18,13 +18,54 @@ export const IDEAL_CUSTOMER_PROFILE = {
     "é fornecer brindes/kits/embalagens personalizadas (é concorrente, não cliente).",
 } as const;
 
+/**
+ * Referência do portfólio real da Ageu Brindes (ageubrindes.com.br, conferido em 03/01/2027: copos e
+ * canecas, squeezes, mochilas/bolsas térmicas/necessaires, canetas/cadernos, fones/caixas de som,
+ * brindes ecológicos, kit churrasco, chaveiros, camisetas/estamparia, entre outros). Usado só para
+ * SUGERIR produto na abordagem comercial (suggestProducts) — nunca como filtro de quem pode ser
+ * prospectado, nem como requisito ou componente da pontuação ABC (priority() em intel/rules.ts não lê
+ * isto). Pedido do dono (03/01/2027): não inventar preço, estoque, capacidade de produção ou prazo.
+ */
 export const PRODUCT_CATALOG = [
-  { product: "Brindes corporativos personalizados", fitsOccasions: ["inauguration", "anniversary", "fair", "exhibiting", "sponsor"] as Kind[] },
-  { product: "Kits de boas-vindas (onboarding)", fitsOccasions: ["hiring", "enrollment", "university"] as Kind[] },
-  { product: "Embalagens personalizadas", fitsOccasions: ["launch", "campaign", "seasonal"] as Kind[] },
-  { product: "Kits para convenções e eventos internos", fitsOccasions: ["convention", "endomarketing"] as Kind[] },
-  { product: "Kits de expansão/franquia (placas, uniformes, brindes de inauguração)", fitsOccasions: ["expansion", "franchise"] as Kind[] },
+  "Brindes promocionais e institucionais", "Kits corporativos e executivos",
+  "Copos, canecas, garrafas e squeezes", "Mochilas, bolsas térmicas e nécessaires",
+  "Canetas, cadernos e materiais de escritório", "Fones de ouvido, caixas de som e acessórios tecnológicos",
+  "Brindes ecológicos", "Ferramentas e acessórios automotivos", "Chaveiros e acessórios", "Guarda-chuvas",
+  "Kits de churrasco e utensílios", "Produtos de cuidados pessoais", "Camisetas, estamparia e personalização",
+  "Embalagens e kits personalizados",
 ] as const;
+
+/**
+ * Sugestão de produto por ocasião (inteligência de abordagem comercial, item 4 do pedido do dono de
+ * 03/01/2027): são possibilidades, não condição para aceitar o lead — suggestProducts nunca é chamada
+ * por priority()/hasSufficientEvidence. O produto definitivo é decidido na negociação comercial.
+ */
+const APPROACH_BY_KIND: Partial<Record<Kind, readonly string[]>> = {
+  convention: ["Kits executivos", "Mochilas", "Garrafas/squeezes", "Cadernos personalizados"],
+  fair: ["Materiais promocionais", "Sacolas personalizadas", "Canetas", "Brindes tecnológicos"],
+  exhibiting: ["Materiais promocionais", "Sacolas personalizadas", "Canetas", "Brindes tecnológicos"],
+  sponsor: ["Materiais de ativação de marca", "Brindes institucionais", "Kits para equipe no estande"],
+  organizer: ["Brindes institucionais", "Materiais de ativação de marca"],
+  inauguration: ["Brindes para visitantes", "Kits para funcionários", "Materiais institucionais"],
+  expansion: ["Brindes para visitantes", "Kits de uniforme", "Materiais institucionais"],
+  franchise: ["Kits de inauguração/franquia (placas, uniformes, brindes)", "Materiais institucionais"],
+  anniversary: ["Brindes institucionais", "Presentes para clientes VIP"],
+  endomarketing: ["Brindes institucionais", "Presentes para clientes VIP", "Camisetas/estamparia"],
+  campaign: ["Embalagens personalizadas", "Produtos ecológicos e reutilizáveis", "Sacolas personalizadas"],
+  seasonal: ["Embalagens personalizadas", "Brindes sazonais"],
+  launch: ["Embalagens personalizadas", "Kits de lançamento"],
+  hiring: ["Kits de boas-vindas (onboarding)", "Mochilas", "Cadernos personalizados"],
+  enrollment: ["Kits de boas-vindas", "Cadernos e materiais de escritório"],
+  university: ["Kits de boas-vindas", "Cadernos e materiais de escritório", "Mochilas"],
+  ad_lead: ["Conforme o produto pedido pelo prospect — ver evidência"],
+  inbound: ["Conforme o produto pedido pelo prospect — ver evidência"],
+  public_purchase: ["Conforme objeto do edital — ver evidência"],
+};
+/** Fallback para kinds sem mapeamento específico (ex. news/other/partnership/repurchase/referral). */
+const GENERIC_SUGGESTIONS = ["Brindes promocionais e institucionais", "Kits corporativos"] as const;
+export function suggestProducts(kind: Kind): readonly string[] {
+  return APPROACH_BY_KIND[kind] ?? GENERIC_SUGGESTIONS;
+}
 
 /**
  * Quem é quem nas duas frentes — a mesma palavra ("feira", "patrocínio") pode vir de lados opostos
@@ -81,10 +122,39 @@ export const MANDATORY_CLUSTER_A_CRITERIA = [
   "Ausência de contato (telefone/WhatsApp/e-mail) NÃO reduz a força — isso é apurado depois de aceitar o sinal.",
 ] as const;
 
-export type EvalDimension = "intentStrength" | "catalogFit" | "evidenceQuality" | "urgency" | "recurrencePotential";
+/**
+ * Distribuição pedida pelo dono (03/01/2027): força da intenção (40), evidência (30), urgência/prazo
+ * (20) e recorrência (10) — é a MESMA distribuição de priority() em intel/rules.ts. catalogFit foi
+ * removido de propósito: compatibilidade de produto não é critério de classificação.
+ */
+export type EvalDimension = "intentStrength" | "evidenceQuality" | "urgency" | "recurrencePotential";
 export const EVAL_WEIGHTS: Record<EvalDimension, number> = {
-  intentStrength: 35, catalogFit: 25, evidenceQuality: 20, urgency: 15, recurrencePotential: 5,
+  intentStrength: 40, evidenceQuality: 30, urgency: 20, recurrencePotential: 10,
 };
+
+/**
+ * Qualificação de contatos comerciais (item 5, pedido do dono 03/01/2027): diferencia o tipo de canal
+ * achado, nunca confundindo canal de vendas da empresa (para os CLIENTES dela) com seu departamento de
+ * compras (onde a Geobrindes venderia). Prioridade: quanto mais útil para a prospecção, mais alto.
+ */
+export const CONTACT_KINDS = [
+  { kind: "direct_buyer", label: "Contato direto do responsável pela compra", priority: 1 },
+  { kind: "department", label: "Departamento de marketing, RH, eventos ou compras", priority: 2 },
+  { kind: "supplier_channel", label: "Canal destinado a fornecedores", priority: 3 },
+  { kind: "business_whatsapp", label: "WhatsApp empresarial", priority: 4 },
+  { kind: "institutional", label: "Telefone ou e-mail institucional", priority: 5 },
+  { kind: "sales_channel", label: "Canal de vendas da empresa para os próprios clientes dela (não é quem compra brindes)", priority: 6 },
+  { kind: "stale", label: "Contato antigo ou não verificado", priority: 7 },
+  { kind: "none", label: "Contato não encontrado", priority: 8 },
+] as const;
+export type ContactKind = (typeof CONTACT_KINDS)[number]["kind"];
+export const CONTACT_KIND_LABEL: Record<ContactKind, string> =
+  Object.fromEntries(CONTACT_KINDS.map((c) => [c.kind, c.label])) as Record<ContactKind, string>;
+/** Ordena por utilidade para a prospecção (menor = mais prioritário), nunca pela ordem em que foi achado. */
+export function rankContacts<T extends { kind: ContactKind }>(contacts: T[]): T[] {
+  const order = new Map(CONTACT_KINDS.map((c) => [c.kind, c.priority]));
+  return [...contacts].sort((a, b) => (order.get(a.kind) ?? 99) - (order.get(b.kind) ?? 99));
+}
 
 export type ClassifiedExample = {
   id: string; kind: Kind; front: Front; cluster: "A" | "B" | "C" | "descarte"; ambiguous: boolean;

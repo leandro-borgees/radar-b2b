@@ -73,6 +73,13 @@ const EXPLICIT: [string, string][] = [
   ["cotacoes", '"chamada para fornecedores" "brindes"'],
   ["cotacoes", '"cotação aberta" "material promocional"'],
   ["cotacoes", '"estou buscando fornecedores" "embalagens"'],
+  // presentes_corporativos — ampliação pedida pelo dono (03/01/2027): presentes corporativos e materiais promocionais específicos.
+  ["presentes_corporativos", '"procuro fornecedor de presentes corporativos"'],
+  ["presentes_corporativos", '"preciso de presentes para clientes VIP"'],
+  ["presentes_corporativos", '"cotação de presentes corporativos"'],
+  ["presentes_corporativos", '"fornecedor de material promocional para campanha"'],
+  ["presentes_corporativos", '"preciso de kits para convenção de vendas"'],
+  ["presentes_corporativos", '"fornecedor de brindes para premiação"'],
 ];
 
 /** Seção 5 do Prompt Master V2 — sinal antecipado, seções A a J. */
@@ -211,6 +218,26 @@ const SIGNAL: [string, Priority, string][] = [
   ["experimental", "baixa", '"encontro de distribuidores"'],
   ["experimental", "baixa", '"campanha de reconhecimento"'],
   ["experimental", "baixa", '"programa de boas-vindas"'],
+  // K. Incentivo, fidelização e relacionamento — ampliação pedida pelo dono (03/01/2027).
+  ["incentivo_relacionamento", "baixa", '"campanha de incentivo" "{ano}"'],
+  ["incentivo_relacionamento", "baixa", '"programa de fidelização" "{ano}"'],
+  ["incentivo_relacionamento", "baixa", '"premiação dos melhores parceiros"'],
+  ["incentivo_relacionamento", "baixa", '"atingimento de metas" "premiação"'],
+  ["incentivo_relacionamento", "baixa", '"campanha de relacionamento" "clientes"'],
+  ["incentivo_relacionamento", "baixa", '"ação de sustentabilidade" "{ano}"'],
+  ["incentivo_relacionamento", "baixa", '"campanha sustentável" "{mes}"'],
+  ["incentivo_relacionamento", "baixa", '"evento para parceiros e distribuidores"'],
+  // L. Universidade e esporte corporativo — ampliação pedida pelo dono (03/01/2027).
+  ["universitario_esportivo", "baixa", '"evento universitário" "patrocínio" "{ano}"'],
+  ["universitario_esportivo", "baixa", '"corrida corporativa" "{ano}"'],
+  ["universitario_esportivo", "baixa", '"competição esportiva" "equipe da empresa"'],
+  ["universitario_esportivo", "baixa", '"nossa equipe vai correr" "{mes}"'],
+  ["universitario_esportivo", "baixa", '"visita técnica" "empresa" "{ano}"'],
+  // M. Inaugurações setoriais específicas — concessionárias, hospitais, academias, indústrias.
+  ["inauguracoes_setoriais", "media", '"inauguração da nova concessionária"'],
+  ["inauguracoes_setoriais", "media", '"inauguração do novo hospital"'],
+  ["inauguracoes_setoriais", "media", '"inauguração da nova academia"'],
+  ["inauguracoes_setoriais", "media", '"inauguração da nova unidade industrial"'],
 ];
 
 export const LIBRARY: LibraryTerm[] = [

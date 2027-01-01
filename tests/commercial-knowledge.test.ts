@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
-  buildGuidance, CLASSIFIED_EXAMPLES, classifySignal, ENTITY_ROLES, EVAL_WEIGHTS, FALSE_POSITIVE_RULES,
-  MANDATORY_CLUSTER_A_CRITERIA, type ClassifiedExample,
+  buildGuidance, CLASSIFIED_EXAMPLES, classifySignal, CONTACT_KINDS, ENTITY_ROLES, EVAL_WEIGHTS, FALSE_POSITIVE_RULES,
+  MANDATORY_CLUSTER_A_CRITERIA, PRODUCT_CATALOG, rankContacts, suggestProducts, type ClassifiedExample,
 } from "@/modules/signals/commercial-knowledge";
 import type { Kind } from "@/modules/signals/signal";
 
@@ -177,5 +177,45 @@ describe("base de conhecimento comercial", () => {
     // Pedido do dono: consulta de demanda explícita não significa que todo achado seja, de fato, um pedido de orçamento.
     const g = buildGuidance().toLowerCase();
     expect(g).toMatch(/pedido literal|pedido explícito|declaração da própria empresa/);
+  });
+});
+
+describe("catálogo de referência (Ageu Brindes) e inteligência de abordagem — item 1 e 4 (03/01/2027)", () => {
+  it("tem o catálogo amplo de categorias, como referência, nunca restritivo", () => {
+    expect(PRODUCT_CATALOG.length).toBeGreaterThanOrEqual(10);
+    expect(PRODUCT_CATALOG).toContain("Brindes ecológicos");
+    expect(PRODUCT_CATALOG).toContain("Copos, canecas, garrafas e squeezes");
+  });
+  it("sugere produto conforme a ocasião (possibilidade, não condição para aceitar o lead)", () => {
+    expect(suggestProducts("convention").join(" ")).toMatch(/kit|mochila|garrafa|caderno/i);
+    expect(suggestProducts("fair").join(" ")).toMatch(/promocional|sacola|caneta|tecnológico/i);
+    expect(suggestProducts("inauguration").join(" ")).toMatch(/visitante|funcionário|institucional/i);
+  });
+  it("todo kind tem alguma sugestão (fallback genérico), nunca lista vazia", () => {
+    for (const k of ["news", "other", "partnership", "repurchase", "referral"] as const) {
+      expect(suggestProducts(k).length).toBeGreaterThan(0);
+    }
+  });
+});
+
+describe("qualificação de contatos comerciais — item 5 (03/01/2027)", () => {
+  it("diferencia contato direto, departamento, WhatsApp empresarial e canal de vendas (nunca confundidos)", () => {
+    const kinds = CONTACT_KINDS.map((c) => c.kind);
+    expect(kinds).toContain("direct_buyer");
+    expect(kinds).toContain("department");
+    expect(kinds).toContain("business_whatsapp");
+    expect(kinds).toContain("sales_channel");
+    expect(kinds).toContain("none");
+    const salesChannel = CONTACT_KINDS.find((c) => c.kind === "sales_channel")!;
+    expect(salesChannel.label.toLowerCase()).toContain("não é quem compra");
+  });
+  it("rankContacts prioriza contato direto do comprador sobre canal de vendas e contato não encontrado", () => {
+    const ranked = rankContacts([
+      { kind: "none" as const, value: null },
+      { kind: "sales_channel" as const, value: "0800 vendas" },
+      { kind: "direct_buyer" as const, value: "compras@empresa.com" },
+    ]);
+    expect(ranked[0].kind).toBe("direct_buyer");
+    expect(ranked.at(-1)?.kind).toBe("none");
   });
 });

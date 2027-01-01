@@ -10,7 +10,7 @@ import { recommendations } from "@/modules/intel/competitors";
 import { extractCandidates, feedItems } from "@/modules/intel/extract";
 import { rowsToSignals } from "@/modules/intel/import";
 import { schedule } from "@/modules/intel/jobs";
-import { ambiguity, deadlines, findSimilar, priority } from "@/modules/intel/rules";
+import { ambiguity, deadlines, findSimilar, hasSufficientEvidence, priority } from "@/modules/intel/rules";
 import { BlockedError } from "@/modules/radar/net";
 import { acceptBatch, acceptSignal, approveReview, dismissSignal, previewConfirmation, previewContacts, reclassifyAfterConfirmation, recentFeedback, recordFeedback, refreshSignals, saveSignals, storeSignals, type NewSignal } from "@/modules/signals/service";
 import { dedupeKey } from "@/modules/signals/signal";
@@ -48,16 +48,35 @@ describe("prazos e prioridade", () => {
     const withEvidence = priority({ ...strong, factLevel: "confirmed", sourceUrl: "https://exemplo.invalid/fonte" }, "2027-01-05", {}, strategy);
     expect(withEvidence).toBeGreaterThanOrEqual(70); // com evidência real, pode virar A
   });
-  it("ocasião comprovada (factLevel confirmed) chega a A mesmo sem intenção de compra declarada, se a compatibilidade de produto for forte", () => {
+  it("ocasião comprovada (factLevel confirmed) chega a A mesmo sem intenção de compra declarada nem produto identificado", () => {
     // Pedido do dono (03/01/2027): factLevel é sobre o FATO/ocasião, não sobre ter dito que vai comprar brindes.
     const exhibiting = { kind: "exhibiting" as const, occursOn: "2027-02-20", factLevel: "confirmed" as const,
       sourceUrl: "https://exemplo.invalid/feira", score: 85, confidence: null };
     expect(priority(exhibiting, "2027-01-05")).toBeGreaterThanOrEqual(70);
   });
-  it("ocasião comprovada mas com compatibilidade de produto fraca não vira A sozinha", () => {
-    const weakFit = { kind: "exhibiting" as const, occursOn: "2027-02-20", factLevel: "confirmed" as const,
-      sourceUrl: "https://exemplo.invalid/feira", score: 20, confidence: null };
-    expect(priority(weakFit, "2027-01-05")).toBeLessThan(70);
+  it("compatibilidade de produto (score) nunca é requisito nem penalidade — mesma ocasião, nota igual com qualquer score", () => {
+    // Revisão completa da classificação ABC (pedido do dono, 03/01/2027): remove compatibilidade de
+    // produto como requisito obrigatório ou componente negativo. Antes, score baixo travava abaixo de A
+    // (ex. Fibrasa); agora o score não entra na conta de jeito nenhum, nem para cima nem para baixo.
+    const base = { kind: "exhibiting" as const, occursOn: "2027-02-20", factLevel: "confirmed" as const,
+      sourceUrl: "https://exemplo.invalid/feira", confidence: null };
+    const comScoreAlto = priority({ ...base, score: 85 }, "2027-01-05");
+    const comScoreBaixo = priority({ ...base, score: 20 }, "2027-01-05");
+    const semScore = priority({ ...base, score: null }, "2027-01-05");
+    expect(comScoreAlto).toBe(comScoreBaixo);
+    expect(comScoreAlto).toBe(semScore);
+    expect(comScoreBaixo).toBeGreaterThanOrEqual(70); // ocasião confirmada + fonte já basta para A
+  });
+  it("hasSufficientEvidence não depende de score: só fato confirmado + fonte", () => {
+    expect(hasSufficientEvidence({ factLevel: "confirmed", sourceUrl: "https://exemplo.invalid/x" })).toBe(true);
+    expect(hasSufficientEvidence({ factLevel: "hypothesis", sourceUrl: "https://exemplo.invalid/x" })).toBe(false);
+    expect(hasSufficientEvidence({ factLevel: "confirmed", sourceUrl: null })).toBe(false);
+  });
+  it("recorrência: ocasião que tende a se repetir (patrocínio, feira, franquia) pontua mais que evento de uma vez só", () => {
+    const base = { occursOn: "2027-02-20", factLevel: "confirmed" as const, sourceUrl: "https://exemplo.invalid/x", score: null, confidence: null };
+    const recorrente = priority({ ...base, kind: "sponsor" }, "2027-01-05");
+    const unico = priority({ ...base, kind: "anniversary" }, "2027-01-05");
+    expect(recorrente).toBeGreaterThan(unico);
   });
   it("marca como ambíguo o parecido na mesma ocasião, sem juntar", () => {
     const known = [{ kind: "inauguration", company_name: "Padaria Alfa", company_document: null, occurs_on: "2099-06-20", dedupe_key: dedupeKey(signal()) }];

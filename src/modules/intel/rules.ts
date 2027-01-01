@@ -54,12 +54,22 @@ export function expiresOn(kind: Kind, occursOn: string | null) {
   return NEVER_EXPIRES.includes(kind) ? null : occursOn;
 }
 
+/** Força da intenção/sinal de compra (0 a 40). Pedido do dono (03/01/2027): não depende de compatibilidade de produto. */
 const INTENT: Record<Kind, number> = {
-  ad_lead: 50, inbound: 50, repurchase: 40, referral: 40, public_purchase: 35, exhibiting: 35,
-  inauguration: 30, anniversary: 30, convention: 30, sponsor: 30, launch: 30,
-  campaign: 25, endomarketing: 25, fair: 25, organizer: 25, enrollment: 25, university: 25, franchise: 25,
-  expansion: 22, hiring: 15, seasonal: 15, partnership: 15, news: 10, other: 10,
+  ad_lead: 40, inbound: 40, repurchase: 32, referral: 32, public_purchase: 28, exhibiting: 28,
+  inauguration: 24, anniversary: 24, convention: 24, sponsor: 24, launch: 24,
+  campaign: 20, endomarketing: 20, fair: 20, organizer: 20, enrollment: 20, university: 20, franchise: 20,
+  expansion: 18, hiring: 12, seasonal: 12, partnership: 12, news: 8, other: 8,
 };
+
+/**
+ * Potencial de recorrência/geração de negócios (0 a 10). Ocasiões que tendem a se repetir (patrocínio
+ * anual, convenção, feira, franquia, campanha) valem mais que eventos de uma vez só (inauguração,
+ * lançamento, aniversário de fundação).
+ */
+const RECURRING_KINDS: Kind[] = ["sponsor", "convention", "fair", "exhibiting", "organizer", "franchise",
+  "seasonal", "campaign", "endomarketing", "repurchase", "referral", "ad_lead", "inbound", "public_purchase"];
+const recurrence = (kind: Kind) => (RECURRING_KINDS.includes(kind) ? 10 : 4);
 
 export type Strategy = { regions?: string[] | null; priority_zones?: string[] | null };
 export function inPriorityRegion(s: { city?: string | null; region?: string | null; zone?: string | null }, strategy?: Strategy | null) {
@@ -75,29 +85,33 @@ export type Scored = {
 /**
  * Fato confirmado (não hipótese/previsão) com link da fonte: sem isso, a pontuação não vira cluster A
  * sozinha. factLevel "confirmed" é sobre a OCASIÃO em si (aconteceu/vai acontecer, fonte confirma),
- * não sobre a empresa ter declarado intenção de comprar brindes — isso é "score" (compatibilidade com
- * os produtos). Pedido do dono (03/01/2027): ocasião comprovada + boa compatibilidade de produto
- * também chega a A, mesmo sem intenção de compra declarada; compatibilidade fraca (score baixo) não.
+ * não sobre a empresa ter declarado intenção de comprar brindes. Pedido do dono (03/01/2027): a
+ * oportunidade é avaliada independentemente de o agente já saber qual produto oferecer — identificar
+ * o produto específico é tarefa da negociação comercial, não critério de classificação. Por isso
+ * compatibilidade de produto (score) NUNCA entra aqui nem em priority(): só ocasião confirmada + fonte.
  */
 export const CLUSTER_A_CUTOFF = 70;
-const MIN_FIT_SCORE = 50;
-export function hasSufficientEvidence(s: Pick<Scored, "factLevel" | "sourceUrl" | "score">) {
-  return s.factLevel === "confirmed" && s.sourceUrl != null && (s.score == null || s.score >= MIN_FIT_SCORE);
+export function hasSufficientEvidence(s: Pick<Scored, "factLevel" | "sourceUrl">) {
+  return s.factLevel === "confirmed" && s.sourceUrl != null;
 }
 
-/** 0 a 100: intenção (50), momento (25), evidência (15), nota/confiança (5) e região (5). */
+/**
+ * 0 a 100: força da intenção/sinal de compra (40), evidência e confirmação (30), prazo/urgência
+ * comercial (20) e potencial de recorrência (10). Pedido do dono (03/01/2027). A compatibilidade com
+ * produto específico do catálogo (score) não entra na conta — nem como exigência, nem como bônus ou
+ * penalidade: é referência para a abordagem comercial, não para a classificação.
+ */
 export function priority(s: Scored, today: string, rules?: Record<string, unknown> | null, strategy?: Strategy | null) {
   const d = deadlines(s.kind, s.occursOn, rules);
-  let timing = 8;
+  let timing = 6;
   if (s.occursOn && s.occursOn < today) timing = 0;
-  else if (d.deadlineOn && today > d.deadlineOn) timing = 5;
+  else if (d.deadlineOn && today > d.deadlineOn) timing = 4;
   else if (d.approachFrom) {
     const wait = daysBetween(today, d.approachFrom);
-    timing = wait <= 0 ? 25 : wait <= 30 ? 18 : 10;
-  } else if (d.deadlineOn) timing = 25;
-  const evidence = { confirmed: 10, hypothesis: 4, forecast: 2 }[s.factLevel] + (s.sourceUrl ? 5 : 0);
-  const strength = Math.round((s.score ?? s.confidence ?? 0) / 20);
-  const raw = Math.min(100, INTENT[s.kind] + timing + evidence + strength + (inPriorityRegion(s, strategy) ? 5 : 0));
+    timing = wait <= 0 ? 20 : wait <= 30 ? 14 : 8;
+  } else if (d.deadlineOn) timing = 20;
+  const evidence = { confirmed: 20, hypothesis: 8, forecast: 4 }[s.factLevel] + (s.sourceUrl ? 10 : 0);
+  const raw = Math.min(100, INTENT[s.kind] + timing + evidence + recurrence(s.kind) + (inPriorityRegion(s, strategy) ? 5 : 0));
   // Pedido do dono: pontuação numérica alta sozinha não basta para cluster A sem evidência real.
   return raw >= CLUSTER_A_CUTOFF && !hasSufficientEvidence(s) ? CLUSTER_A_CUTOFF - 1 : raw;
 }
