@@ -12,8 +12,8 @@ import { decodeBody } from "@/modules/radar/net";
 import { isoDate } from "@/modules/radar/text";
 import { normalizeDocument, normalizeDomain } from "@/modules/radar/match";
 import { manualConnector } from "@/modules/signals/connectors";
-import { acceptBatch, acceptSignal, approveReview, BATCH_MAX, dismissSignal, flagForReview, saveSignals, storeSignals,
-  type Accepted, type Choice } from "@/modules/signals/service";
+import { acceptBatch, acceptSignal, approveReview, BATCH_MAX, dismissSignal, FEEDBACK_LABELS, flagForReview, recordFeedback,
+  saveSignals, storeSignals, type Accepted, type Choice } from "@/modules/signals/service";
 import { KINDS } from "@/modules/signals/signal";
 
 const back = "/sinais";
@@ -122,6 +122,21 @@ export async function dismiss(form: FormData) {
   if (!ok) return fail(back, "Não foi possível descartar o sinal.");
   revalidatePath(back);
   done(back, "Sinal descartado.");
+}
+
+export async function feedback(form: FormData) {
+  const { supabase, workspace, user } = await requireContext(COMMERCIAL);
+  const id = uuid(form.get("id"));
+  const label = z.enum(FEEDBACK_LABELS).safeParse(form.get("label")).data;
+  const note = String(form.get("note") ?? "").trim().slice(0, 200);
+  if (!id) return fail(back, "Sinal inválido.");
+  if (!label) return fail(back, "Escolha uma avaliação.");
+  let ok = false;
+  try { ok = await recordFeedback(supabase, workspace.id, id, user.id, label, note || undefined); }
+  catch (e) { console.error(e); }
+  if (!ok) return fail(back, "Não foi possível registrar a avaliação.");
+  revalidatePath(back);
+  done(back, "Avaliação registrada.");
 }
 
 export async function review(form: FormData) {

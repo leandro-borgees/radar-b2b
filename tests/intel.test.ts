@@ -12,7 +12,7 @@ import { rowsToSignals } from "@/modules/intel/import";
 import { schedule } from "@/modules/intel/jobs";
 import { ambiguity, deadlines, priority } from "@/modules/intel/rules";
 import { BlockedError } from "@/modules/radar/net";
-import { acceptBatch, acceptSignal, approveReview, dismissSignal, refreshSignals, saveSignals, storeSignals, type NewSignal } from "@/modules/signals/service";
+import { acceptBatch, acceptSignal, approveReview, dismissSignal, recordFeedback, refreshSignals, saveSignals, storeSignals, type NewSignal } from "@/modules/signals/service";
 import { dedupeKey } from "@/modules/signals/signal";
 import { freshDb, seedWorkspace } from "./db-harness";
 import { pgClient } from "./pg-client";
@@ -165,6 +165,12 @@ describe("fonte -> sinal -> dedupe -> aceite (PGlite)", () => {
     expect(await dismissSignal(db, ws, first.id, "Fora do perfil", user)).toBe(true);
     expect(await saveSignals(db, ws, [signal()])).toBe(0);
     expect((await q("select status,dismiss_reason from signals where id=$1", [first.id]))[0]).toEqual({ status: "dismissed", dismiss_reason: "Fora do perfil" });
+    // Feedback do dono: registra no histórico, nunca muda o status (aqui "dismissed" continua "dismissed").
+    expect(await recordFeedback(db, ws, first.id, user, "Classificação incorreta", "era concorrente")).toBe(true);
+    const [withFeedback] = await q<{ status: string; history: { action: string; note?: string }[] }>(
+      "select status,history from signals where id=$1", [first.id]);
+    expect(withFeedback.status).toBe("dismissed");
+    expect(withFeedback.history.at(-1)).toMatchObject({ action: "feedback", note: "Classificação incorreta: era concorrente" });
 
     await saveSignals(db, ws, [signal({ companyName: "Vencida", occursOn: "2020-01-01" }),
       signal({ companyName: "Antiga", kind: "news", occursOn: null }), signal({ companyName: "Cliente", kind: "inbound", occursOn: "2020-01-01" })]);

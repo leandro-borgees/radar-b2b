@@ -6,7 +6,7 @@ import { ambiguity, deadlines, expiresOn, priority, REVALIDATE_DAYS, type FactLe
 import { approachBy, daysBetween } from "@/modules/radar/deadline";
 import { loadCandidates } from "@/modules/radar/ingest";
 import { matchCompany } from "@/modules/radar/match";
-import { dedupeKey, occasionDate, quality, reason, toOpportunity, type Candidate, type Kind, type Status } from "./signal";
+import { dedupeKey, occasionDate, quality, reason, STATUSES, toOpportunity, type Candidate, type Kind, type Status } from "./signal";
 
 const OPEN: Status[] = ["new", "needs_review"];
 
@@ -153,6 +153,13 @@ export const flagForReview = (db: SupabaseClient, workspaceId: string, id: strin
 /** Revisão humana concluída: volta a "novo" e conta como validado agora. */
 export const approveReview = (db: SupabaseClient, workspaceId: string, id: string, userId: string | null) =>
   transition(db, workspaceId, id, ["needs_review"], { status: "new", validated_at: new Date().toISOString() }, entry("validated", userId));
+
+/** Avaliação do dono sobre o sinal achado pelo agente: nunca muda o status, só registra no histórico. */
+export const FEEDBACK_LABELS = ["Lead bom", "Lead excelente", "Lead irrelevante", "Classificação incorreta",
+  "Empresa concorrente", "Evento já realizado", "Compra já encerrada", "Gerou orçamento", "Gerou venda"] as const;
+export type FeedbackLabel = (typeof FEEDBACK_LABELS)[number];
+export const recordFeedback = (db: SupabaseClient, workspaceId: string, id: string, userId: string | null, label: FeedbackLabel, note?: string) =>
+  transition(db, workspaceId, id, STATUSES as unknown as Status[], {}, entry("feedback", userId, note ? `${label}: ${note}` : label));
 
 export const BATCH_MAX = 20;
 /** Aceite em lote: só sinais "novos". Empresa parecida ou conta protegida ficam para decisão individual. */

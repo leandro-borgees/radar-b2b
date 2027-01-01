@@ -6,7 +6,8 @@ import { COMMERCIAL } from "@/lib/roles";
 import { orIlike, PAGE_SIZE, pageNumber, searchTerm } from "@/modules/crm/util";
 import { deadlines, DISMISS_REASONS, FACT_LABEL, FACT_LEVELS, type FactLevel } from "@/modules/intel/rules";
 import { classifyFront, KIND_LABEL, KINDS, STATUS_LABEL, STATUSES, type Front, type Kind, type Status } from "@/modules/signals/signal";
-import { accept, acceptByCriteria, acceptSelected, dismiss, importSignals, review } from "./actions";
+import { FEEDBACK_LABELS } from "@/modules/signals/service";
+import { accept, acceptByCriteria, acceptSelected, dismiss, feedback, importSignals, review } from "./actions";
 import { NewSignal, SmartSearch } from "./ai-panels";
 
 // Vale para as server actions desta tela; a busca na web pode levar minutos.
@@ -23,7 +24,7 @@ type Row = {
 type Params = { status?: string; tipo?: string; fato?: string; regiao?: string; q?: string; p?: string; revisar?: string; empresa?: string; ok?: string; erro?: string; frente?: string; cluster?: string };
 
 const HISTORY: Record<string, string> = { accepted: "Aceito", dismissed: "Descartado", needs_review: "Enviado para revisão",
-  validated: "Revisado", expired: "Expirado", checked: "Fonte conferida" };
+  validated: "Revisado", expired: "Expirado", checked: "Fonte conferida", feedback: "Avaliação" };
 const NA = "não informado";
 const FRONT_LABEL: Record<Front, string> = { explicit: "Demanda explícita", signal: "Sinal antecipado", public_purchase: "Licitação pública" };
 const FRONTS: Front[] = ["explicit", "signal", "public_purchase"];
@@ -209,6 +210,18 @@ export default async function Page({ searchParams }: { searchParams: Promise<Par
                   )}
                   {s.opportunity_id && <Link className="text-sm underline" href={`/funil/${s.opportunity_id}`}>Ver oportunidade</Link>}
                 </div>
+                <details className="mt-2 text-sm">
+                  <summary className="cursor-pointer text-stone-600">Avaliar este sinal</summary>
+                  <form action={feedback} className="mt-2 flex flex-wrap items-center gap-2">
+                    <input type="hidden" name="id" value={s.id} />
+                    <select className={inputCls + " !w-auto"} name="label" required defaultValue="" aria-label="Avaliação do sinal">
+                      <option value="" disabled>Avaliação…</option>
+                      {FEEDBACK_LABELS.map((l) => <option key={l}>{l}</option>)}
+                    </select>
+                    <input className={inputCls + " !w-40"} name="note" maxLength={200} aria-label="Observação da avaliação" placeholder="Observação" />
+                    <button className={ghostCls}>Registrar avaliação</button>
+                  </form>
+                </details>
                 {s.history.length > 0 && (
                   <details className="mt-2 text-xs text-stone-600">
                     <summary className="cursor-pointer">Histórico</summary>
