@@ -5,9 +5,10 @@
  */
 import type { FoundItem } from "@/modules/signals/ai-search";
 import { dedupeKey } from "@/modules/signals/signal";
+import { recentFeedback } from "@/modules/signals/service";
 import type { ResearchDeps, ResearchResult } from "@/modules/intel/research";
 import { runResearch } from "@/modules/intel/research";
-import { buildGuidance } from "./commercial-knowledge";
+import { buildGuidance, hasCommercialEvidence, isCompetitorSite } from "./commercial-knowledge";
 import { LIBRARY, pickTerms, resolveTerm, type Front } from "./prospecting-library";
 
 export type ProspectingOptions = { front?: Front | "all"; budget?: number };
@@ -35,29 +36,7 @@ const RECENT_DAYS = 7;
  * dono pediu para não descartar organizador incondicionalmente. sponsor fica sempre fora da
  * checagem: esse kind já nomeia a marca patrocinadora, uma empresa real.
  */
-const COMMERCIAL_NEED_WORDS = [
-  "patrocin", "brinde", "material promocional", "parceiro comercial", "ativação de marca",
-  "chamada para fornecedor", "apoio institucional", "cota de patrocínio", "permuta",
-];
-const hasCommercialEvidence = (item: FoundItem) =>
-  COMMERCIAL_NEED_WORDS.some((w) => `${item.description} ${item.evidence ?? ""}`.toLowerCase().includes(w));
-
-/**
- * Sites de concorrentes (outras empresas de brindes) aparecendo como se fossem o comprador, só nas
- * consultas de demanda explícita (ex. "procuro fornecedor de brindes" também acha quem OFERECE).
- * Lista curta e explícita, vista na homologação real — nunca um domínio genérico.
- */
-const COMPETITOR_DOMAINS = new Set([
-  "luminatibrindes.com.br", "cotebrindes.com.br", "iniciativabrindes.com.br",
-  "overbrindes.com.br", "brindice.com.br", "brindessp.com.br", "giftcampaign.pt",
-]);
-const isCompetitorSite = (url: string | null) => {
-  try {
-    return url != null && COMPETITOR_DOMAINS.has(new URL(url).hostname.replace(/^www\./, ""));
-  } catch {
-    return false;
-  }
-};
+const itemHasCommercialEvidence = (item: FoundItem) => hasCommercialEvidence(`${item.description} ${item.evidence ?? ""}`);
 /**
  * Erros que não são do termo pesquisado, e sim do orçamento/pausa da operação inteira: se um
  * termo bateu nisso, o próximo vai bater igual. Parar a execução, não gastar tentando os outros.
@@ -85,7 +64,7 @@ const linkedinHost = (url: string | null) => {
 
 /** Uma feira é sempre só o evento; um organizador, só quando não há evidência de necessidade comercial. */
 export function detectDirectoryNoise(items: FoundItem[]): FoundItem[] {
-  return items.filter((item) => item.kind === "fair" || (item.kind === "organizer" && !hasCommercialEvidence(item)));
+  return items.filter((item) => item.kind === "fair" || (item.kind === "organizer" && !itemHasCommercialEvidence(item)));
 }
 
 /** Concorrente oferecendo (não comprador procurando) só é ruído nas consultas de demanda explícita. */
@@ -150,10 +129,16 @@ export async function runProspecting(deps: ResearchDeps, opts: ProspectingOption
   let fromLinkedin = 0;
   let dismissedNoise = 0;
 
+  // Contexto, não regra: últimas avaliações do dono sobre sinais anteriores, só para leitura da IA.
+  const feedback = await recentFeedback(deps.db, deps.workspaceId, 10);
+  const guidance = buildGuidance() + (feedback.length
+    ? `\n\nÚltimas avaliações do dono sobre sinais anteriores (contexto, não muda os critérios acima):\n${feedback.map((f) => `- ${f.note}`).join("\n")}`
+    : "");
+
   for (const term of queue) {
     const query = resolveTerm(term, deps.today);
     // autoSave: true — o dono autorizou a execução inteira de antemão; não há aprovação por item aqui.
-    const result: ResearchResult = await runResearch({ ...deps, autoSave: true, extraGuidance: buildGuidance() }, query);
+    const result: ResearchResult = await runResearch({ ...deps, autoSave: true, extraGuidance: guidance }, query);
     if ("error" in result) {
       if (isQuotaError(result.error)) {
         stoppedReason = "quota";

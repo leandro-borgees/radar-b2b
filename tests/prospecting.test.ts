@@ -78,6 +78,15 @@ describe("runProspecting", () => {
     expect(call.extraGuidance).toContain("concorrente");
   });
 
+  it("inclui as últimas avaliações do dono (feedback) no guidance, como contexto", async () => {
+    mockedRunResearch.mockResolvedValue({ items: [], added: 0, duplicates: 0, runId: null });
+    const signalRows = [{ id: "1", dedupe_key: "k1", priority: null, kind: "organizer", occurs_on: null, status: "dismissed",
+      history: [{ at: "2027-01-01T00:00:00.000Z", by: null, action: "feedback", note: "Classificação incorreta: era concorrente" }] }] as unknown as SignalRow[];
+    await runProspecting(deps(fakeDb([], signalRows)), { budget: 1, front: "explicit" });
+    const call = mockedRunResearch.mock.calls[0][0] as { extraGuidance?: string };
+    expect(call.extraGuidance).toContain("Classificação incorreta: era concorrente");
+  });
+
   it.each([
     "Cota diária de pesquisas atingida. Tente amanhã.",
     "Cota mensal de pesquisas atingida.",
