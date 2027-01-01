@@ -3,6 +3,8 @@
  * sobre a biblioteca das duas frentes, sem aprovação por consulta. Para por orçamento, por cota
  * diária/mensal esgotada, ou por falta de termo elegível. Erro de uma fonte não trava os demais.
  */
+import type { FoundItem } from "@/modules/signals/ai-search";
+import { dedupeKey } from "@/modules/signals/signal";
 import type { ResearchDeps, ResearchResult } from "@/modules/intel/research";
 import { runResearch } from "@/modules/intel/research";
 import { LIBRARY, pickTerms, resolveTerm, type Front } from "./prospecting-library";
@@ -11,13 +13,21 @@ export type ProspectingOptions = { front?: Front | "all"; budget?: number };
 export type TermOutcome = { term: string; status: "done" | "error"; found: number; added: number; duplicates: number; error?: string };
 export type ProspectingReport = {
   terms: TermOutcome[];
-  totals: { queries: number; found: number; added: number; duplicates: number; errors: number };
-  priorityBuckets: { A: number; B: number; C: number };
+  totals: { queries: number; found: number; added: number; duplicates: number; errors: number; fromLinkedin: number };
+  /** A/B/C só da prospecção comercial privada — licitações públicas têm contagem própria (ver publicPurchase). */
+  commercial: { A: number; B: number; C: number };
+  /** Licitações não entram no A/B/C comercial: aqui é "quantas" e "quantas com prazo ainda aberto hoje". */
+  publicPurchase: { total: number; open: number };
+  /** Sinais descartados automaticamente por parecer calendário/diretório de feiras, não uma empresa real. */
+  dismissedNoise: number;
   stoppedReason: "budget" | "quota" | "library_exhausted";
 };
 
 const DEFAULT_BUDGET = 20;
 const RECENT_DAYS = 7;
+/** Kinds onde "a mesma URL lista N dessas" é characteristic de diretório/calendário, não de empresa com necessidade real. */
+const DIRECTORY_KINDS = new Set(["fair", "organizer", "sponsor"]);
+const DIRECTORY_MIN_GROUP = 3;
 /**
  * Erros que não são do termo pesquisado, e sim do orçamento/pausa da operação inteira: se um
  * termo bateu nisso, o próximo vai bater igual. Parar a execução, não gastar tentando os outros.
@@ -27,6 +37,49 @@ const RECENT_DAYS = 7;
 const isQuotaError = (message: string) =>
   message.includes("Cota") || message.includes("Limite de IA") || message.includes("pausa de emergência");
 
+/** --budget N: nenhum argumento usa o máximo; 0 significa "nenhuma consulta", nunca o padrão. */
+export function parseBudget(raw: string | undefined, max: number): number {
+  if (raw === undefined) return max;
+  const n = Number(raw);
+  if (!Number.isInteger(n) || n < 0) throw new Error(`--budget inválido: "${raw}". Use um inteiro >= 0.`);
+  return Math.min(n, max);
+}
+
+const linkedinHost = (url: string | null) => {
+  try {
+    return url != null && new URL(url).hostname.includes("linkedin.com");
+  } catch {
+    return false;
+  }
+};
+
+/** Mesma URL produzindo 3+ "empresas" de feira/organizador/patrocinador é diretório de eventos, não lead. */
+export function detectDirectoryNoise(items: FoundItem[]): FoundItem[] {
+  const bySource = new Map<string, FoundItem[]>();
+  for (const item of items) {
+    if (!item.sourceUrl || !DIRECTORY_KINDS.has(item.kind)) continue;
+    const list = bySource.get(item.sourceUrl) ?? [];
+    list.push(item);
+    bySource.set(item.sourceUrl, list);
+  }
+  return [...bySource.values()].filter((group) => group.length >= DIRECTORY_MIN_GROUP).flat();
+}
+
+async function dismissNoise(deps: ResearchDeps, items: FoundItem[]): Promise<number> {
+  if (!items.length) return 0;
+  const keys = items.map((i) => dedupeKey(i));
+  const { data, error } = await deps.db.from("signals").select("id,status").eq("workspace_id", deps.workspaceId).in("dedupe_key", keys);
+  if (error) throw new Error(error.message);
+  const ids = ((data ?? []) as { id: string; status: string }[]).filter((r) => r.status === "new").map((r) => r.id);
+  for (const id of ids) {
+    const { error: updErr } = await deps.db.from("signals")
+      .update({ status: "dismissed", dismiss_reason: "Calendário/diretório de feiras: várias empresas na mesma URL, sem evidência de necessidade real." })
+      .eq("workspace_id", deps.workspaceId).eq("id", id);
+    if (updErr) throw new Error(updErr.message);
+  }
+  return ids.length;
+}
+
 async function recentRequests(deps: ResearchDeps): Promise<Set<string>> {
   const since = new Date(new Date(`${deps.today}T00:00:00Z`).getTime() - RECENT_DAYS * 86_400_000).toISOString();
   const { data, error } = await deps.db.from("research_runs").select("request").eq("workspace_id", deps.workspaceId).gte("created_at", since);
@@ -34,17 +87,23 @@ async function recentRequests(deps: ResearchDeps): Promise<Set<string>> {
   return new Set((data ?? []).map((r: { request: string }) => r.request));
 }
 
-async function priorityBuckets(deps: ResearchDeps, startedAt: string): Promise<ProspectingReport["priorityBuckets"]> {
-  const { data, error } = await deps.db.from("signals").select("priority").eq("workspace_id", deps.workspaceId).gte("collected_at", startedAt);
+async function buckets(deps: ResearchDeps, startedAt: string): Promise<Pick<ProspectingReport, "commercial" | "publicPurchase">> {
+  const { data, error } = await deps.db.from("signals").select("priority,kind,occurs_on").eq("workspace_id", deps.workspaceId).gte("collected_at", startedAt);
   if (error) throw new Error(error.message);
-  const buckets = { A: 0, B: 0, C: 0 };
-  for (const row of (data ?? []) as { priority: number | null }[]) {
+  const commercial = { A: 0, B: 0, C: 0 };
+  const publicPurchase = { total: 0, open: 0 };
+  for (const row of (data ?? []) as { priority: number | null; kind: string; occurs_on: string | null }[]) {
+    if (row.kind === "public_purchase") {
+      publicPurchase.total++;
+      if (row.occurs_on != null && row.occurs_on >= deps.today) publicPurchase.open++;
+      continue;
+    }
     const p = row.priority ?? 0;
-    if (p >= 70) buckets.A++;
-    else if (p >= 40) buckets.B++;
-    else buckets.C++;
+    if (p >= 70) commercial.A++;
+    else if (p >= 40) commercial.B++;
+    else commercial.C++;
   }
-  return buckets;
+  return { commercial, publicPurchase };
 }
 
 export async function runProspecting(deps: ResearchDeps, opts: ProspectingOptions = {}): Promise<ProspectingReport> {
@@ -59,6 +118,8 @@ export async function runProspecting(deps: ResearchDeps, opts: ProspectingOption
   const queue = pickTerms({ front: opts.front ?? "all", budget, exclude });
   const terms: TermOutcome[] = [];
   let stoppedReason: ProspectingReport["stoppedReason"] = queue.length < budget ? "library_exhausted" : "budget";
+  let fromLinkedin = 0;
+  let dismissedNoise = 0;
 
   for (const term of queue) {
     const query = resolveTerm(term, deps.today);
@@ -73,12 +134,14 @@ export async function runProspecting(deps: ResearchDeps, opts: ProspectingOption
       continue;
     }
     terms.push({ term: query, status: "done", found: result.items.length, added: result.added, duplicates: result.duplicates });
+    fromLinkedin += result.items.filter((i) => linkedinHost(i.sourceUrl)).length;
+    dismissedNoise += await dismissNoise(deps, detectDirectoryNoise(result.items));
   }
 
   const totals = terms.reduce((a, t) => ({
     queries: a.queries + 1, found: a.found + t.found, added: a.added + t.added,
-    duplicates: a.duplicates + t.duplicates, errors: a.errors + (t.status === "error" ? 1 : 0),
-  }), { queries: 0, found: 0, added: 0, duplicates: 0, errors: 0 });
+    duplicates: a.duplicates + t.duplicates, errors: a.errors + (t.status === "error" ? 1 : 0), fromLinkedin,
+  }), { queries: 0, found: 0, added: 0, duplicates: 0, errors: 0, fromLinkedin });
 
-  return { terms, totals, priorityBuckets: await priorityBuckets(deps, startedAt), stoppedReason };
+  return { terms, totals, ...(await buckets(deps, startedAt)), dismissedNoise, stoppedReason };
 }

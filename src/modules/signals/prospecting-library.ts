@@ -152,6 +152,11 @@ const SIGNAL: [string, Priority, string][] = [
   ["patrocinios", "alta", '"somos patrocinadores oficiais" "{ano}"'],
   ["patrocinios", "alta", '"preparando nossa ativação"'],
   ["patrocinios", "alta", '"nossa marca vai marcar presença"'],
+  ["patrocinios", "alta", 'site:linkedin.com/posts "somos patrocinadores" "{ano}"'],
+  // Marketing/RH/vendas e expansão no LinkedIn indexado, fora das seções específicas de feira/convenção.
+  ["expansao_linkedin", "alta", 'site:linkedin.com/posts "novo cargo" "gerente de expansão"'],
+  ["expansao_linkedin", "alta", 'site:linkedin.com/posts "diretor de marketing" "nova unidade"'],
+  ["expansao_linkedin", "media", 'site:linkedin.com/posts "head de RH" "onboarding" "{ano}"'],
   // G. Franquias e expansão — ALTA
   ["franquias", "alta", '"novas unidades previstas" "{ano}"'],
   ["franquias", "alta", '"vamos abrir novas unidades"'],
@@ -162,6 +167,7 @@ const SIGNAL: [string, Priority, string][] = [
   ["franquias", "alta", '"primeira unidade" "inauguração"'],
   ["franquias", "alta", '"rede em expansão" "novas lojas"'],
   ["franquias", "alta", '"unidades em fase de implantação"'],
+  ["franquias", "alta", 'site:linkedin.com/posts "nova unidade" "expansão" "{ano}"'],
   // H. Fábricas, sedes e CDs — ALTA
   ["fabricas_sedes", "alta", '"inauguração da nossa nova fábrica"'],
   ["fabricas_sedes", "alta", '"novo centro de distribuição" "{ano}"'],
@@ -181,6 +187,8 @@ const SIGNAL: [string, Priority, string][] = [
   ["contratacoes", "alta", '"seleção para nova unidade"'],
   ["contratacoes", "alta", '"treinamento da equipe" "inauguração"'],
   ["contratacoes", "alta", '"contratações para nova operação"'],
+  ["contratacoes", "alta", 'site:linkedin.com/posts "estamos contratando" "nova unidade"'],
+  ["contratacoes", "alta", 'site:linkedin.com/posts "vagas abertas" "expansão" "{ano}"'],
   // J. Experimental
   ["experimental", "baixa", '"início do programa de trainees"'],
   ["experimental", "baixa", '"turma de trainees" "{ano}"'],

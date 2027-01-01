@@ -7,7 +7,7 @@ import { appUrl } from "@/lib/env";
 import { adminClient } from "@/lib/supabase/admin";
 import { DAILY_LIMIT } from "@/modules/intel/quota";
 import { searchDeps } from "@/modules/intel/research-deps";
-import { runProspecting } from "@/modules/signals/prospecting";
+import { parseBudget, runProspecting } from "@/modules/signals/prospecting";
 import type { Front } from "@/modules/signals/prospecting-library";
 
 const FRENTE: Record<string, Front | "all"> = { todas: "all", explicita: "explicit", sinais: "signal" };
@@ -26,11 +26,15 @@ async function main() {
   }
   const ws = must<{ id: string; timezone: string }>(await db.from("workspaces").select("id,timezone").eq("slug", "geobrindes").maybeSingle());
 
-  const budgetArg = Number(arg("budget"));
-  const budget = Number.isInteger(budgetArg) && budgetArg > 0 ? Math.min(budgetArg, DAILY_LIMIT) : DAILY_LIMIT;
+  const budget = parseBudget(arg("budget"), DAILY_LIMIT);
   const frenteArg = arg("frente") ?? "todas";
   const front = FRENTE[frenteArg];
   if (!front) throw new Error(`Frente inválida: ${frenteArg}. Use todas, explicita ou sinais.`);
+
+  if (budget === 0) {
+    console.log("Orçamento 0: nenhuma consulta será feita.");
+    return;
+  }
 
   const report = await runProspecting({
     db, workspaceId: ws.id, userId: null, today: today(ws.timezone),
@@ -38,8 +42,10 @@ async function main() {
   }, { budget, front });
 
   console.log(`Execução concluída (parou por: ${report.stoppedReason}).`);
-  console.log(`Consultas: ${report.totals.queries} · achados: ${report.totals.found} · salvos: ${report.totals.added} · duplicados: ${report.totals.duplicates} · erros: ${report.totals.errors}`);
-  console.log(`Classes: A ${report.priorityBuckets.A} · B ${report.priorityBuckets.B} · C ${report.priorityBuckets.C}`);
+  console.log(`Consultas: ${report.totals.queries} · achados: ${report.totals.found} · salvos: ${report.totals.added} · duplicados: ${report.totals.duplicates} · erros: ${report.totals.errors} · via LinkedIn indexado: ${report.totals.fromLinkedin}`);
+  console.log(`Comercial (A/B/C): A ${report.commercial.A} · B ${report.commercial.B} · C ${report.commercial.C}`);
+  console.log(`Licitações públicas: ${report.publicPurchase.total} (${report.publicPurchase.open} com prazo ainda aberto)`);
+  if (report.dismissedNoise > 0) console.log(`Descartados automaticamente por ruído de calendário/diretório de feiras: ${report.dismissedNoise}`);
   for (const t of report.terms) {
     console.log(`  - [${t.status}] ${t.term}${t.status === "error" ? ` (${t.error})` : ` — ${t.added} salvo(s), ${t.duplicates} duplicado(s)`}`);
   }
