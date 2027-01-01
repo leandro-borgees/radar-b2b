@@ -217,6 +217,46 @@ conhecido): a taxa de achado por consulta foi parecida (~14% vs. ~10%), mas a am
 para concluir qual estratégia é melhor — a auditoria mostrou que o ganho real desta rodada foi
 estrutural (Grupo Fertipar deixando de se perder) mais do que um salto de produtividade comercial.
 
+## Segunda rodada real da mesma evolução (continuação, 03/01/2027)
+
+Mais 8 consultas reais, ~19 publicações avaliadas (várias por consulta), testando hipóteses ainda
+pouco exploradas (calendário de marketing, ações sazonais, premiação, fábrica, franquia, lançamento de
+marca, expansão com contratação):
+
+- `"calendário de marketing 2027"` — 5 posts, todos de consultorias/agências de marketing divulgando
+  material gratuito (muitos internacionais: Colômbia, Espanha, México) — nenhum comprador, zero leads.
+  Termo atrai quem VENDE consultoria de marketing, não quem precisa de brinde.
+- `"ações corporativas" "dia das mulheres"` — zero resultado (data ainda distante, março).
+- `"premiação equipe vendas"` — 1 post, vaga de gerente comercial com comissão em dinheiro — categoria
+  errada ("premiação" aqui é bônus financeiro, não troféu/brinde).
+- `"inauguração da nossa nova fábrica"` — 1 post (Glaçaí, Alhandra/PB), mas a fábrica já foi
+  inaugurada e citada dentro de uma confraternização de fim de ano — concluída, zero lead.
+- `"novas franquias" "em breve"` — zero resultado.
+- `"lançamento da nova marca"` — 5 posts, todos retrospectivos (aniversário de rebranding, evento já
+  realizado, inclusive um post sobre a nova marca da Caixa Econômica Federal) — zero leads. Termo
+  atrai celebração de marca já lançada, não anúncio de lançamento futuro.
+- `"vamos inaugurar"` (só, sem mais contexto) — 4 posts, nenhum relevante (conteúdo em espanhol sobre
+  terapia/produtividade pessoal; um post de um profissional de marketing usando IA que, por
+  coincidência, descrevia exatamente o problema que `linkedin-time.ts` resolve: cuidado para não tratar
+  notícia antiga como oportunidade futura).
+- `"contratando para nova unidade"` — 3 posts: 1 duplicado (mesmo post repostado por página de vagas),
+  1 sem nome de empresa identificável (só "#RamodaExtrusãoPlanaeBalão", insuficiente para prospectar),
+  1 caso limítrofe (Beach Class Meireles, nova unidade em Fortaleza/CE, contratando equipe de cozinha)
+  — evidência fraca (repostado por grupo agregador de vagas, não pela própria empresa; sem data exata
+  de abertura; canal de contato é WhatsApp para candidatos, não canal comercial) — decisão correta foi
+  NÃO importar, não um falso negativo.
+
+**Resultado desta segunda rodada**: 0 oportunidades novas importadas, mas aprendizado real sobre por
+que cada estratégia testada performou mal nesta amostra — principal causa recorrente é o termo atrair
+conteúdo RETROSPECTIVO ou de TERCEIROS (consultoria/agência/recrutamento) em vez da própria empresa
+compradora anunciando uma necessidade futura. Estratégia que funcionou nas duas rodadas até aqui:
+linguagem de expansão em primeira pessoa e tempo presente contínuo ("estamos chegando em", "em breve
+nossa nova loja") — sempre a empresa falando de si mesma, nunca um terceiro descrevendo o mercado.
+
+**Total combinado das duas rodadas desta evolução**: 15 consultas, 31 publicações avaliadas, 1
+oportunidade nova importada (Espaço Smart), nenhuma consulta repetida mecanicamente. Produtividade
+real foi baixa nesta amostra — registrado sem forçar nenhuma meta, como pedido.
+
 ## Pendências explícitas (não concluídas nesta rodada, por serem projetos à parte)
 
 - Referência de avaliação comercial com 30–50 publicações humanamente classificadas: a amostra real
