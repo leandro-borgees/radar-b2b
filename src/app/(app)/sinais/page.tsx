@@ -4,10 +4,11 @@ import { requireContext } from "@/lib/auth";
 import { date, today } from "@/lib/format";
 import { COMMERCIAL } from "@/lib/roles";
 import { orIlike, PAGE_SIZE, pageNumber, searchTerm } from "@/modules/crm/util";
+import { isoTimestamp } from "@/modules/radar/text";
 import { deadlines, DISMISS_REASONS, FACT_LABEL, FACT_LEVELS, type FactLevel } from "@/modules/intel/rules";
 import { classifyFront, KIND_LABEL, KINDS, STATUS_LABEL, STATUSES, type Front, type Kind, type Status } from "@/modules/signals/signal";
-import { FEEDBACK_LABELS } from "@/modules/signals/service";
-import { accept, acceptByCriteria, acceptSelected, dismiss, feedback, importSignals, review } from "./actions";
+import { FEEDBACK_LABELS, lastPreviewedContacts } from "@/modules/signals/service";
+import { accept, acceptByCriteria, acceptSelected, dismiss, enrichContact, feedback, importSignals, review } from "./actions";
 import { NewSignal, SmartSearch } from "./ai-panels";
 
 // Vale para as server actions desta tela; a busca na web pode levar minutos.
@@ -21,10 +22,11 @@ type Row = {
   expires_on: string | null; dismiss_reason: string | null; opportunity_id: string | null;
   history: { at: string; action: string; note?: string }[];
 };
-type Params = { status?: string; tipo?: string; fato?: string; regiao?: string; q?: string; p?: string; revisar?: string; empresa?: string; ok?: string; erro?: string; frente?: string; cluster?: string };
+type Params = { status?: string; tipo?: string; fato?: string; regiao?: string; q?: string; p?: string; revisar?: string; empresa?: string; ok?: string; erro?: string; frente?: string; cluster?: string; desde?: string; ate?: string };
 
 const HISTORY: Record<string, string> = { accepted: "Aceito", dismissed: "Descartado", needs_review: "Enviado para revisão",
-  validated: "Revisado", expired: "Expirado", checked: "Fonte conferida", feedback: "Avaliação" };
+  validated: "Revisado", expired: "Expirado", checked: "Fonte conferida", feedback: "Avaliação", enrichment: "Canal de contato proposto" };
+const CHANNEL_LABEL = { site: "Site", email: "E-mail", phone: "Telefone" };
 const NA = "não informado";
 const FRONT_LABEL: Record<Front, string> = { explicit: "Demanda explícita", signal: "Sinal antecipado", public_purchase: "Licitação pública" };
 const FRONTS: Front[] = ["explicit", "signal", "public_purchase"];
@@ -42,6 +44,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<Par
   const frente = FRONTS.find((f) => f === params.frente);
   const cluster = CLUSTERS.find((c) => c === params.cluster);
   const term = searchTerm(params.q), region = searchTerm(params.regiao);
+  const desde = isoTimestamp(params.desde), ate = isoTimestamp(params.ate);
   const page = pageNumber(params.p);
   const tz = workspace.timezone, day = today(tz);
 
@@ -56,6 +59,9 @@ export default async function Page({ searchParams }: { searchParams: Promise<Par
   else if (cluster === "C") query = query.or("priority.lt.40,priority.is.null");
   if (term) query = query.or(orIlike(["company_name", "description"], term));
   if (region) query = query.or(orIlike(["city", "region", "zone"], region));
+  // Ver o que uma execução específica do agente trouxe (link a partir de /sinais/pesquisas).
+  if (desde) query = query.gte("collected_at", desde);
+  if (ate) query = query.lt("collected_at", ate);
   // Intenção (prioridade), depois o que vence antes, depois a nota.
   const { data, error } = await query
     .order("priority", { ascending: false, nullsFirst: false })
@@ -68,7 +74,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<Par
     ? (await supabase.from("companies").select("id,name").eq("workspace_id", workspace.id).eq("id", params.empresa).maybeSingle()).data
     : null;
 
-  const filters = new URLSearchParams(Object.entries({ tipo: kind, fato: fact, frente, cluster, q: params.q, regiao: params.regiao })
+  const filters = new URLSearchParams(Object.entries({ tipo: kind, fato: fact, frente, cluster, q: params.q, regiao: params.regiao, desde, ate })
     .filter((e): e is [string, string] => Boolean(e[1])));
   const link = (s: Status) => `/sinais?${new URLSearchParams([["status", s], ...filters])}`;
 
@@ -97,6 +103,12 @@ export default async function Page({ searchParams }: { searchParams: Promise<Par
           </Card>
         </div>
       )}
+      {desde && (
+        <p className="mb-3 rounded-md bg-stone-100 p-3 text-sm">
+          Mostrando só os sinais de uma execução específica do agente ({date(desde, tz)}).{" "}
+          <Link className="underline" href={`/sinais?status=${status}`}>Ver todos</Link>
+        </p>
+      )}
       <nav aria-label="Situação dos sinais" className="mb-3 flex flex-wrap gap-2">
         {STATUSES.map((s) => (
           <Link key={s} href={link(s)} aria-current={s === status ? "page" : undefined}
@@ -105,6 +117,8 @@ export default async function Page({ searchParams }: { searchParams: Promise<Par
       </nav>
       <form className="mb-4 grid gap-2 sm:grid-cols-7">
         <input type="hidden" name="status" value={status} />
+        {desde && <input type="hidden" name="desde" value={desde} />}
+        {ate && <input type="hidden" name="ate" value={ate} />}
         <input className={inputCls} name="q" defaultValue={params.q} aria-label="Buscar empresa ou descrição" placeholder="Empresa ou descrição" />
         <select className={inputCls} name="tipo" defaultValue={kind ?? ""} aria-label="Tipo">
           <option value="">Todos os tipos</option>
@@ -209,7 +223,22 @@ export default async function Page({ searchParams }: { searchParams: Promise<Par
                     </form>
                   )}
                   {s.opportunity_id && <Link className="text-sm underline" href={`/funil/${s.opportunity_id}`}>Ver oportunidade</Link>}
+                  {!s.opportunity_id && (
+                    <form action={enrichContact}>
+                      <input type="hidden" name="id" value={s.id} />
+                      <button className={ghostCls}>Buscar canal de contato</button>
+                    </form>
+                  )}
                 </div>
+                {(() => {
+                  const candidates = lastPreviewedContacts(s.history);
+                  return candidates.length > 0 && (
+                    <p className="mt-2 text-sm text-stone-600">
+                      Canal(is) possível(is), não verificado(s): {candidates.map((c, i) =>
+                        <span key={i}>{i > 0 && "; "}{CHANNEL_LABEL[c.channel]}: {c.value}</span>)}
+                    </p>
+                  );
+                })()}
                 <details className="mt-2 text-sm">
                   <summary className="cursor-pointer text-stone-600">Avaliar este sinal</summary>
                   <form action={feedback} className="mt-2 flex flex-wrap items-center gap-2">

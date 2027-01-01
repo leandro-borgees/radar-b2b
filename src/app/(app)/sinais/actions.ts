@@ -12,7 +12,9 @@ import { decodeBody } from "@/modules/radar/net";
 import { isoDate } from "@/modules/radar/text";
 import { normalizeDocument, normalizeDomain } from "@/modules/radar/match";
 import { manualConnector } from "@/modules/signals/connectors";
-import { acceptBatch, acceptSignal, approveReview, BATCH_MAX, dismissSignal, FEEDBACK_LABELS, flagForReview, recordFeedback,
+import { findContactChannels } from "@/modules/signals/enrichment";
+import { searchDeps } from "@/modules/intel/research-deps";
+import { acceptBatch, acceptSignal, approveReview, BATCH_MAX, dismissSignal, FEEDBACK_LABELS, flagForReview, previewContacts, recordFeedback,
   saveSignals, storeSignals, type Accepted, type Choice } from "@/modules/signals/service";
 import { KINDS } from "@/modules/signals/signal";
 
@@ -137,6 +139,31 @@ export async function feedback(form: FormData) {
   if (!ok) return fail(back, "Não foi possível registrar a avaliação.");
   revalidatePath(back);
   done(back, "Avaliação registrada.");
+}
+
+/**
+ * Propõe canal(is) de contato público antes de aceitar o sinal — não cria empresa nem contato no
+ * CRM (só na aceitação, via acceptSignal). Usa o mesmo orçamento/reserva de IA das outras buscas.
+ */
+export async function enrichContact(form: FormData) {
+  const { supabase, workspace, user } = await requireContext(COMMERCIAL);
+  const id = uuid(form.get("id"));
+  if (!id) return fail(back, "Sinal inválido.");
+  const signal = await supabase.from("signals").select("company_name,company_domain,city")
+    .eq("workspace_id", workspace.id).eq("id", id).maybeSingle();
+  if (signal.error || !signal.data) return fail(back, "Sinal não encontrado.");
+  const settings = await supabase.from("radar_settings").select("ai_monthly_token_limit").eq("workspace_id", workspace.id).maybeSingle();
+  let outcome;
+  try {
+    outcome = await findContactChannels(searchDeps(workspace.id, { agent: "signal_contact", limit: settings.data?.ai_monthly_token_limit ?? null }),
+      { name: signal.data.company_name, domain: signal.data.company_domain, city: signal.data.city });
+  } catch (e) { console.error(e); return fail(back, "Não foi possível buscar contato agora."); }
+  if ("error" in outcome) return fail(back, outcome.error);
+  await previewContacts(supabase, workspace.id, id, user.id, outcome.candidates);
+  revalidatePath(back);
+  done(back, outcome.candidates.length
+    ? `${outcome.candidates.length} canal(is) possível(is) encontrado(s) (não verificado).`
+    : "Nenhum canal de contato confiável encontrado para esta empresa.");
 }
 
 export async function review(form: FormData) {
