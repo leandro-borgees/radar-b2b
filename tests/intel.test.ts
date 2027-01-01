@@ -67,10 +67,19 @@ describe("prazos e prioridade", () => {
     expect(comScoreAlto).toBe(semScore);
     expect(comScoreBaixo).toBeGreaterThanOrEqual(70); // ocasião confirmada + fonte já basta para A
   });
-  it("hasSufficientEvidence não depende de score: só fato confirmado + fonte", () => {
-    expect(hasSufficientEvidence({ factLevel: "confirmed", sourceUrl: "https://exemplo.invalid/x" })).toBe(true);
-    expect(hasSufficientEvidence({ factLevel: "hypothesis", sourceUrl: "https://exemplo.invalid/x" })).toBe(false);
-    expect(hasSufficientEvidence({ factLevel: "confirmed", sourceUrl: null })).toBe(false);
+  it("hasSufficientEvidence não depende de score: só fato confirmado + fonte (licitação também exige prazo)", () => {
+    expect(hasSufficientEvidence({ kind: "sponsor", occursOn: null, factLevel: "confirmed", sourceUrl: "https://exemplo.invalid/x" })).toBe(true);
+    expect(hasSufficientEvidence({ kind: "sponsor", occursOn: null, factLevel: "hypothesis", sourceUrl: "https://exemplo.invalid/x" })).toBe(false);
+    expect(hasSufficientEvidence({ kind: "sponsor", occursOn: null, factLevel: "confirmed", sourceUrl: null })).toBe(false);
+  });
+  it("licitação (public_purchase) sem prazo de propostas confirmado não é oportunidade pronta, mesmo com fato+fonte", () => {
+    // Pedido do dono (03/01/2027): licitação sem occursOn (fim das propostas) não pode virar A.
+    const semPrazo = { kind: "public_purchase" as const, occursOn: null, factLevel: "confirmed" as const, sourceUrl: "https://exemplo.invalid/edital", score: null, confidence: null };
+    expect(hasSufficientEvidence(semPrazo)).toBe(false);
+    expect(priority(semPrazo, "2027-01-05")).toBeLessThan(70);
+    const comPrazo = { ...semPrazo, occursOn: "2027-03-01" };
+    expect(hasSufficientEvidence(comPrazo)).toBe(true);
+    expect(priority(comPrazo, "2027-01-05")).toBeGreaterThanOrEqual(70);
   });
   it("recorrência: ocasião que tende a se repetir (patrocínio, feira, franquia) pontua mais que evento de uma vez só", () => {
     const base = { occursOn: "2027-02-20", factLevel: "confirmed" as const, sourceUrl: "https://exemplo.invalid/x", score: null, confidence: null };

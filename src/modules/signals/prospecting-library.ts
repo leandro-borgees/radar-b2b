@@ -249,16 +249,23 @@ const RANK: Record<Priority, number> = { alta: 0, media: 1, baixa: 2 };
 const byPriority = (a: LibraryTerm, b: LibraryTerm) => RANK[a.priority] - RANK[b.priority];
 
 /** Desempenho histórico de um termo (de term-performance.ts), só o que pickTerms precisa. */
-export type TermScore = { queries: number; yield: number };
+/**
+ * score é o composto comercial de term-performance.ts (leads A, demanda explícita, contato útil,
+ * diversidade, custo por qualificado, feedback, orçamento/venda, penalizado por falso-positivo e
+ * duplicidade) — opcional só para não quebrar quem ainda monta o literal com queries/yield direto
+ * (ex. testes antigos); quando ausente, o ranking usa yield como antes.
+ */
+export type TermScore = { queries: number; yield: number; score?: number };
+const rankOf = (s: TermScore) => s.score ?? s.yield;
 /** Fração do orçamento reservada a termos nunca pesquisados (pedido do dono, 03/01/2027): nunca concentrar tudo nos mesmos termos. */
 const EXPLORE_RATIO = 0.3;
-/** 2+ consultas sem nenhum achado salvo: candidato a reduzir frequência (aprendizado contínuo). */
+/** 2+ consultas sem nenhum resultado comercial (score/yield zero): candidato a reduzir frequência (aprendizado contínuo). */
 const isUnproductive = (t: LibraryTerm, performance: Map<string, TermScore>) => {
   const s = performance.get(t.id);
-  return Boolean(s && s.queries >= 2 && s.yield === 0);
+  return Boolean(s && s.queries >= 2 && rankOf(s) === 0);
 };
 const byYieldThenPriority = (performance: Map<string, TermScore>) => (a: LibraryTerm, b: LibraryTerm) =>
-  (performance.get(b.id)!.yield - performance.get(a.id)!.yield) || byPriority(a, b);
+  (rankOf(performance.get(b.id)!) - rankOf(performance.get(a.id)!)) || byPriority(a, b);
 
 /** Ordena pelo rendimento real, reservando parte do orçamento para termos sem histórico (exploração) e deixando os improdutivos por último. */
 function rankByPerformance(available: LibraryTerm[], performance: Map<string, TermScore>, budget: number): LibraryTerm[] {

@@ -196,7 +196,7 @@ export async function runProspecting(deps: ResearchDeps, opts: ProspectingOption
   // Aprendizado contínuo (pedido do dono, 03/01/2027): pesa a seleção pelo rendimento real, reservando espaço para explorar termos novos.
   const since = new Date(new Date(`${deps.today}T00:00:00Z`).getTime() - PERFORMANCE_WINDOW_DAYS * 86_400_000).toISOString();
   const stats = await termPerformance(deps.db, deps.workspaceId, since);
-  const performance = new Map(stats.map((s) => [s.id, { queries: s.queries, yield: s.yield }] as const));
+  const performance = new Map(stats.map((s) => [s.id, { queries: s.queries, yield: s.yield, score: s.score }] as const));
   const queue = pickTerms({ front: opts.front ?? "all", budget, exclude, performance });
   const terms: TermOutcome[] = [];
   let stoppedReason: ProspectingReport["stoppedReason"] = queue.length < budget ? "library_exhausted" : "budget";

@@ -91,7 +91,13 @@ export type Scored = {
  * compatibilidade de produto (score) NUNCA entra aqui nem em priority(): só ocasião confirmada + fonte.
  */
 export const CLUSTER_A_CUTOFF = 70;
-export function hasSufficientEvidence(s: Pick<Scored, "factLevel" | "sourceUrl">) {
+/**
+ * Licitação (public_purchase) é sempre frente pública, separada do comercial privado (pedido do dono,
+ * 03/01/2027): sem prazo de propostas confirmado (occursOn, que aqui é o fim das propostas — ver
+ * deadlines()), não é oportunidade pronta para abordagem, mesmo com fato confirmado e fonte.
+ */
+export function hasSufficientEvidence(s: Pick<Scored, "kind" | "occursOn" | "factLevel" | "sourceUrl">) {
+  if (s.kind === "public_purchase" && s.occursOn == null) return false;
   return s.factLevel === "confirmed" && s.sourceUrl != null;
 }
 
