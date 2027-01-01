@@ -60,4 +60,24 @@ describe("cota de pesquisa paga", () => {
     expect(await search(deps(stream, { quota: async () => { throw new Error("banco"); } }))).toHaveProperty("error");
     expect(stream).not.toHaveBeenCalled();
   });
+
+  it("dailyOverride amplia a cota só deste workspace, sem afetar outro nem o limite mensal (pedido do dono, 01/01/2027)", async () => {
+    const ws = await workspace();
+    const outro = await workspace();
+    const override = () => Promise.resolve(3);
+    const many = () => Promise.all(Array.from({ length: 5 }, () =>
+      searchQuota(db, ws, () => day, { daily: 1, monthly: 9 }, override)()));
+    expect((await many()).filter((r) => "release" in r)).toHaveLength(3);
+    // outro workspace continua no limite original (1), mesmo dia — o override não vaza para ele.
+    const semOverride = await searchQuota(db, outro, () => day, { daily: 1, monthly: 9 })();
+    expect(semOverride).toHaveProperty("release");
+    expect(await searchQuota(db, outro, () => day, { daily: 1, monthly: 9 })()).toHaveProperty("error", expect.stringContaining("Cota diária"));
+  });
+
+  it("dailyOverride ausente/indefinido não altera o limite padrão informado", async () => {
+    const ws = await workspace();
+    const semOverride = () => Promise.resolve(undefined);
+    const quota = () => searchQuota(db, ws, () => day, { daily: 2, monthly: 9 }, semOverride);
+    expect((await Promise.all(Array.from({ length: 4 }, () => quota()()))).filter((r) => "release" in r)).toHaveLength(2);
+  });
 });
