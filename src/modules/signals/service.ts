@@ -183,6 +183,35 @@ export const dismissSignal = (db: SupabaseClient, workspaceId: string, id: strin
 export const flagForReview = (db: SupabaseClient, workspaceId: string, id: string, userId: string | null, note?: string) =>
   transition(db, workspaceId, id, ["new", "dismissed", "expired"], { status: "needs_review", dismiss_reason: null }, entry("needs_review", userId, note));
 
+/**
+ * "Evidência pendente" (pedido do dono, 03/01/2027): achado real observado no fluxo assistido (ex.:
+ * LinkedIn) cuja URL original não pôde ser capturada ainda (casos reais: Pontosat Internet, Tinbol
+ * Tintas, TATÁ Sushi) — preserva o achado em vez de simplesmente perdê-lo, mas nunca como lead pronto:
+ * fica fora de OPEN, então acceptSignal nunca aceita automaticamente, e storeSignals/dedupeKey já
+ * suportam sourceUrl nulo (cai no fallback por descrição). `note` registra o necessário para alguém
+ * complementar depois: termo pesquisado, data de descoberta, motivo da pendência, autor/vínculo.
+ */
+export const flagEvidencePending = (db: SupabaseClient, workspaceId: string, id: string, userId: string | null, note: string) =>
+  transition(db, workspaceId, id, ["new", "needs_review"], { status: "evidence_pending" }, entry("evidence_pending", userId, note));
+
+/**
+ * Complementa a evidência que faltava (URL real, obtida depois) e devolve o sinal ao fluxo normal de
+ * revisão — nunca aceita automaticamente, nunca pula a revisão humana. Acrescenta a URL à evidência
+ * existente (preserva o texto já registrado, nunca sobrescreve).
+ */
+export async function completeEvidence(db: SupabaseClient, workspaceId: string, id: string, userId: string | null, sourceUrl: string, extraNote?: string) {
+  const current = await db.from("signals").select("history,evidence").eq("workspace_id", workspaceId).eq("id", id).eq("status", "evidence_pending").maybeSingle();
+  if (current.error) throw new Error(current.error.message);
+  if (!current.data) return false;
+  const evidence = [current.data.evidence, extraNote].filter(Boolean).join("\n").slice(0, 2000);
+  const log = entry("evidence_completed", userId, sourceUrl);
+  const { data, error } = await db.from("signals")
+    .update({ status: "needs_review", source_url: sourceUrl, evidence, history: [...(current.data.history as Entry[]), log].slice(-50) })
+    .eq("workspace_id", workspaceId).eq("id", id).eq("status", "evidence_pending").select("id");
+  if (error) throw new Error(error.message);
+  return data.length > 0;
+}
+
 /** Revisão humana concluída: volta a "novo" e conta como validado agora. */
 export const approveReview = (db: SupabaseClient, workspaceId: string, id: string, userId: string | null) =>
   transition(db, workspaceId, id, ["needs_review"], { status: "new", validated_at: new Date().toISOString() }, entry("validated", userId));

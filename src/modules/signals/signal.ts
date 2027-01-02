@@ -21,10 +21,16 @@ export const FACT_LEVELS = ["confirmed", "hypothesis", "forecast"] as const;
 export type FactLevel = (typeof FACT_LEVELS)[number];
 export const FACT_LABEL: Record<FactLevel, string> = { confirmed: "Fato confirmado", hypothesis: "Hipótese", forecast: "Previsão" };
 
-export const STATUSES = ["new", "needs_review", "accepted", "dismissed", "expired"] as const;
+/**
+ * "evidence_pending" (pedido do dono, 03/01/2027): achado observado no fluxo assistido (ex.: LinkedIn)
+ * cuja URL original não pôde ser capturada ainda — preserva empresa/evidência/ocasião para revisão
+ * manual, nunca como lead pronto. Fica fora de OPEN (service.ts), então acceptSignal nunca o aceita
+ * automaticamente; só volta ao fluxo normal (needs_review) depois que alguém completa a evidência.
+ */
+export const STATUSES = ["new", "needs_review", "evidence_pending", "accepted", "dismissed", "expired"] as const;
 export type Status = (typeof STATUSES)[number];
-export const STATUS_LABEL: Record<Status, string> =
-  { new: "Novos", needs_review: "Revisar", accepted: "Aceitos", dismissed: "Descartados", expired: "Expirados" };
+export const STATUS_LABEL: Record<Status, string> = { new: "Novos", needs_review: "Revisar",
+  evidence_pending: "Evidência pendente", accepted: "Aceitos", dismissed: "Descartados", expired: "Expirados" };
 
 const blank = (v: unknown) => (v == null || (typeof v === "string" && !v.trim()) ? null : v);
 const nullable = <T extends z.ZodType>(s: T) => z.preprocess(blank, s.nullable());

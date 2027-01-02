@@ -14,8 +14,8 @@ import { normalizeDocument, normalizeDomain } from "@/modules/radar/match";
 import { manualConnector } from "@/modules/signals/connectors";
 import { confirmOccasion, discoverContacts } from "@/modules/signals/enrichment";
 import { searchDeps } from "@/modules/intel/research-deps";
-import { acceptBatch, acceptSignal, approveReview, BATCH_MAX, dismissSignal, FEEDBACK_LABELS, flagForReview, previewConfirmation, previewContacts, recordFeedback,
-  saveSignals, storeSignals, type Accepted, type Choice } from "@/modules/signals/service";
+import { acceptBatch, acceptSignal, approveReview, BATCH_MAX, completeEvidence as completeEvidenceService, dismissSignal, FEEDBACK_LABELS, flagForReview,
+  previewConfirmation, previewContacts, recordFeedback, saveSignals, storeSignals, type Accepted, type Choice } from "@/modules/signals/service";
 import { KINDS } from "@/modules/signals/signal";
 
 const back = "/sinais";
@@ -194,6 +194,24 @@ export async function investigate(form: FormData) {
   await previewConfirmation(supabase, workspace.id, id, user.id, outcome.summary);
   revalidatePath(back);
   done(back, "Investigação complementar registrada no histórico do sinal.");
+}
+
+/**
+ * Complementa a URL de um achado registrado como "evidência pendente" (pedido do dono, 03/01/2027) —
+ * devolve o sinal à revisão normal (needs_review), nunca aceita automaticamente.
+ */
+export async function completeEvidence(form: FormData) {
+  const { supabase, workspace, user } = await requireContext(COMMERCIAL);
+  const id = uuid(form.get("id"));
+  const url = z.url({ error: "Use um link começando com http ou https." }).safeParse(form.get("url")).data;
+  if (!id) return fail(back, "Sinal inválido.");
+  if (!url) return fail(back, "Informe uma URL válida.");
+  let ok = false;
+  try { ok = await completeEvidenceService(supabase, workspace.id, id, user.id, url); }
+  catch (e) { console.error(e); }
+  if (!ok) return fail(back, "Não foi possível complementar a evidência (sinal não está com evidência pendente).");
+  revalidatePath(back);
+  done(back, "Evidência complementada: sinal enviado para revisão.");
 }
 
 export async function review(form: FormData) {

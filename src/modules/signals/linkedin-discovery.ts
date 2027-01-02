@@ -17,8 +17,8 @@ import { OFFSET_UNITS, resolveOccasionTemporal, type OccasionStatus, type Relati
 import { hasConfirmedPurchaseEvidence } from "./opportunity-nature";
 import type { SearchDeps } from "@/modules/intel/web-search";
 import { LIBRARY, pickTerms, resolveTerm, type LibraryTerm, type TermScore } from "./prospecting-library";
-import { dismissSignal, flagForReview, previewContacts, reclassifyAfterConfirmation, storeSignals } from "./service";
-import { classifyFront, dedupeKey, type Candidate } from "./signal";
+import { dismissSignal, flagEvidencePending, flagForReview, previewContacts, reclassifyAfterConfirmation, storeSignals } from "./service";
+import { classifyFront, dedupeKey, type Candidate, type FactLevel, type Kind } from "./signal";
 
 /** Só os termos já escritos para mirar o LinkedIn (site:linkedin.com/posts ...) — a biblioteca é a mesma, nunca duplicada. */
 const isLinkedInTerm = (t: LibraryTerm) => t.template.includes("site:linkedin.com");
@@ -293,3 +293,35 @@ export async function ingestLinkedInPost(
 }
 
 export const linkedInSchema = z.object({ url: z.string(), author: z.string().nullable().optional(), text: z.string() });
+
+export type PendingEvidenceInput = {
+  kind: Kind; companyName: string; description: string; occursOn?: string | null; city?: string | null;
+  evidence?: string | null; score?: number | null; factLevel?: FactLevel | null;
+  searchTerm: string; discoveredOn: string; reason: string; authorHint?: string | null;
+};
+
+/**
+ * Registra um achado real observado no fluxo assistido (ex.: LinkedIn) cuja URL original não pôde
+ * ser capturada ainda (pedido do dono, 03/01/2027, casos reais: Pontosat Internet, Tinbol Tintas,
+ * TATÁ Sushi) — preserva o achado como "evidência pendente" em vez de simplesmente perdê-lo, sem
+ * tratá-lo como lead pronto (nunca aceito automaticamente: fica fora de OPEN em service.ts).
+ * sourceUrl fica nulo (suportado por storeSignals/dedupeKey); `completeEvidence` (service.ts) é como
+ * alguém complementa a URL depois e devolve o sinal à revisão normal.
+ */
+export async function recordPendingEvidence(
+  ctx: { db: SupabaseClient; workspaceId: string; userId: string | null },
+  input: PendingEvidenceInput,
+): Promise<{ flagged: boolean; added: number; id?: string }> {
+  const candidate: Candidate = { kind: input.kind, companyName: input.companyName, description: input.description,
+    occursOn: input.occursOn ?? null, city: input.city ?? null, sourceName: "LinkedIn (evidência pendente)", sourceUrl: null,
+    evidence: input.evidence ?? null, score: input.score ?? null, factLevel: input.factLevel ?? null };
+  const stored = await storeSignals(ctx.db, ctx.workspaceId, [candidate]);
+  if (!stored.added) return { flagged: false, added: stored.added };
+  const row = await ctx.db.from("signals").select("id").eq("workspace_id", ctx.workspaceId)
+    .eq("dedupe_key", dedupeKey(candidate)).order("collected_at", { ascending: false }).limit(1).maybeSingle();
+  if (row.error || !row.data) return { flagged: false, added: stored.added };
+  const note = `Termo pesquisado: ${input.searchTerm} · Descoberto em: ${input.discoveredOn} · Motivo da pendência: ${input.reason}`
+    + (input.authorHint ? ` · Autor/vínculo: ${input.authorHint}` : "");
+  const flagged = await flagEvidencePending(ctx.db, ctx.workspaceId, row.data.id, ctx.userId, note);
+  return { flagged, added: stored.added, id: row.data.id };
+}

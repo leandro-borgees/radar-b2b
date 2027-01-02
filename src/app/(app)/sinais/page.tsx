@@ -11,7 +11,7 @@ import { FEEDBACK_LABELS, lastConfirmation, lastPreviewedContacts } from "@/modu
 import { computeReadiness, READINESS_LABEL } from "@/modules/signals/readiness";
 import { CONTACT_KIND_LABEL } from "@/modules/signals/commercial-knowledge";
 import { classifySignalNature, NATURE_LABEL } from "@/modules/signals/opportunity-nature";
-import { accept, acceptByCriteria, acceptSelected, dismiss, enrichContact, feedback, importSignals, investigate, review } from "./actions";
+import { accept, acceptByCriteria, acceptSelected, completeEvidence, dismiss, enrichContact, feedback, importSignals, investigate, review } from "./actions";
 import { NewSignal, SmartSearch } from "./ai-panels";
 
 // Vale para as server actions desta tela; a busca na web pode levar minutos.
@@ -201,6 +201,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<Par
                 <p className="mt-1 text-sm">{s.description}</p>
                 {doubt && <p className="mt-1 text-sm text-amber-900">Revisar: {doubt}</p>}
                 {s.status === "dismissed" && <p className="mt-1 text-sm text-stone-600">Motivo do descarte: {s.dismiss_reason ?? NA}</p>}
+                {s.status === "evidence_pending" && <p className="mt-1 text-sm text-amber-900">Evidência pendente: achado observado, mas a URL original ainda não foi capturada — complete abaixo para mandar para revisão.</p>}
                 <div className="mt-2 grid gap-x-4 gap-y-1 text-sm text-stone-600 sm:grid-cols-2">
                   <div>Fonte: {s.source_url ? <a className="underline" href={s.source_url} target="_blank" rel="noreferrer">{s.source_name}</a> : `${s.source_name} (sem link)`}</div>
                   <div>Confiança: {s.confidence === null ? NA : `${s.confidence}/100`}{s.score !== null && ` · nota ${s.score}`}</div>
@@ -236,6 +237,13 @@ export default async function Page({ searchParams }: { searchParams: Promise<Par
                       </select>
                       <input className={inputCls + " !w-40"} name="note" maxLength={200} aria-label="Observação do descarte" placeholder="Observação" />
                       <button className={ghostCls}>Descartar</button>
+                    </form>
+                  )}
+                  {s.status === "evidence_pending" && (
+                    <form action={completeEvidence} className="flex flex-wrap items-center gap-2">
+                      <input type="hidden" name="id" value={s.id} />
+                      <input className={inputCls + " !w-64"} name="url" type="url" required placeholder="URL da publicação encontrada" aria-label="URL da publicação" />
+                      <button className={ghostCls}>Complementar evidência</button>
                     </form>
                   )}
                   {s.opportunity_id && <Link className="text-sm underline" href={`/funil/${s.opportunity_id}`}>Ver oportunidade</Link>}

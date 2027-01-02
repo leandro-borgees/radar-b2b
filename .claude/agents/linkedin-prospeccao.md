@@ -466,6 +466,42 @@ base nesta única consulta por categoria — amostra pequena demais para isso.
 - Comparação Haiku x Sonnet: fica para quando houver orçamento de IA disponível dedicado a isso,
   como o próprio dono autorizou adiar.
 
+## Sétima evolução: reformulação de consultas e evidência pendente (03/01/2027, pedido do dono)
+
+Antes de concluir as 25 consultas restantes da sexta evolução, o dono pediu para corrigir dois
+gargalos identificados nela (21 de 23 consultas vazias; achados reais perdidos por falha de
+captura de link — Pontosat Internet, Tinbol Tintas, TATÁ Sushi).
+
+**Camada de reformulação** (`src/modules/signals/query-reformulation.ts`, determinística, sem IA):
+para qualquer termo da biblioteca, gera variações — original, sem aspas, reduzida (tira fraseado de
+abertura como "planejamento da"/"preparativos para"), palavras-chave (últimas palavras de conteúdo
+sem stopword) — todas vinculadas ao id do termo canônico de origem, nunca contadas como entrada nova
+da biblioteca dos 1.460. Também sugere filtro temporal alternativo (semana x mês) conforme a frente
+(`alternativeDateFilter`). 16 testes novos (`tests/query-reformulation.test.ts`).
+
+**Estado "Evidência pendente"** (pedido do dono, seção 2): novo valor do enum `Status`
+(`signal.ts`), migração `supabase/migrations/0065_evidence_pending_status.sql` (aditiva, amplia o
+check constraint `signals_status_check`) — **ainda não aplicada na produção real**, só testada no
+PGlite local (CLAUDE.md: migração exige pedido explícito do dono). Fica fora de `OPEN` em
+`service.ts`, então `acceptSignal` nunca aceita automaticamente um sinal nesse estado — verificado em
+teste (`tests/evidence-pending.test.ts`, "não pode ser aceito no CRM..."). Funções novas:
+`recordPendingEvidence` (`linkedin-discovery.ts`) registra o achado sem URL (companyName, descrição,
+evidência observada, termo pesquisado, data de descoberta, motivo da pendência, autor/vínculo) via o
+pipeline normal (`storeSignals`) e o marca como `evidence_pending`; `completeEvidence` (`service.ts`)
+permite complementar a URL depois e devolve o sinal a `needs_review` (revisão normal, nunca aceitação
+automática). Tela `/sinais`: filtro "Evidência pendente" já aparece sozinho (itera `STATUSES`), aviso
+explicativo no card, e formulário "Complementar evidência" (URL) quando o status é esse.
+
+**TATÁ Sushi**: tentativa de registrar o achado real (usando `recordPendingEvidence`) esbarrou em
+bloqueio esperado — a migração 0065 existe só localmente (branch `radar-4.0`), não foi aplicada no
+Supabase de produção real (`signals_status_check` ainda não inclui `evidence_pending` lá). Registrar
+o achado de verdade requer a aplicação da migração 0065 em produção, que exige pedido explícito do
+dono (CLAUDE.md). Até lá, o achado fica documentado aqui, não no banco: "Hoje foi dia de preparar os
+kits de boas-vindas para os novos colaboradores do TATÁ Sushi. Uma carta de boas-vindas, uma caneta e
+um chocolate." — Jéssica Souza, Analista de Recursos Humanos Sênior (2º grau), achada via
+"kits de boas-vindas para novos colaboradores" (ONB-007), 03/01/2027; link de origem não capturado
+(falha do toast "Ver publicação" do LinkedIn, mesma falha já documentada com Pontosat/Tinbol).
+
 ## O que nunca fazer
 
 - Nunca automatizar navegação/extração direta contra o LinkedIn (viola os
