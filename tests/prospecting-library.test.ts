@@ -65,3 +65,65 @@ describe("biblioteca de termos", () => {
     expect(picked.map((t) => t.id)).toContain(unseen.id);
   });
 });
+
+describe("biblioteca canônica de 1.460 termos (ANEXO A, pedido do dono, 03/01/2027 — já escritos, não gerados por IA)", () => {
+  const CANONICAL_CATEGORIES = ["demand_brindes", "corporate_kits", "packaging", "fairs", "conventions", "expansion",
+    "franchises", "hr_endomarketing", "onboarding", "seasonal", "marketing_activation", "launches", "sponsorship",
+    "recurring_buyers", "agencies_events", "recognition"];
+  const canonical = LIBRARY.filter((t) => t.id.startsWith("canonical:"));
+
+  it("tem exatamente 1.460 entradas canônicas", () => {
+    expect(canonical).toHaveLength(1460);
+  });
+
+  it("cobre exatamente as 16 categorias do ANEXO A", () => {
+    expect(new Set(canonical.map((t) => t.category))).toEqual(new Set(CANONICAL_CATEGORIES));
+  });
+
+  it("respeita a quantidade por categoria do ANEXO A (100/80/80/120/80/120/80/120/60/100/100/80/60/120/80/80)", () => {
+    const expected: Record<string, number> = { demand_brindes: 100, corporate_kits: 80, packaging: 80, fairs: 120,
+      conventions: 80, expansion: 120, franchises: 80, hr_endomarketing: 120, onboarding: 60, seasonal: 100,
+      marketing_activation: 100, launches: 80, sponsorship: 60, recurring_buyers: 120, agencies_events: 80, recognition: 80 };
+    for (const cat of CANONICAL_CATEGORIES) {
+      expect(canonical.filter((t) => t.category === cat)).toHaveLength(expected[cat]);
+    }
+  });
+
+  it("todos os IDs canônicos são únicos", () => {
+    const ids = canonical.map((t) => t.id);
+    expect(new Set(ids).size).toBe(ids.length);
+  });
+
+  it("nenhum texto de consulta canônica se repete", () => {
+    const texts = canonical.map((t) => t.template.toLowerCase());
+    expect(new Set(texts).size).toBe(texts.length);
+  });
+
+  it("a frente 'recurring_buyers' (REC) vira front recorrente com prefixo site:linkedin.com/posts", () => {
+    const rec = canonical.filter((t) => t.category === "recurring_buyers");
+    expect(rec.every((t) => t.front === "recurring")).toBe(true);
+    expect(rec.every((t) => t.template.includes("site:linkedin.com/posts"))).toBe(true);
+  });
+
+  it("demanda explícita (DEM/KIT/EMB) vira front explicit, sem site:linkedin.com", () => {
+    const explicitCanon = canonical.filter((t) => ["demand_brindes", "corporate_kits", "packaging"].includes(t.category));
+    expect(explicitCanon.every((t) => t.front === "explicit")).toBe(true);
+    expect(explicitCanon.every((t) => !t.template.includes("site:linkedin.com"))).toBe(true);
+  });
+
+  it("IDs do ANEXO A (DEM-001 etc.) ficam preservados, namespaced, dentro do id interno", () => {
+    expect(canonical.some((t) => t.id === "canonical:DEM-001")).toBe(true);
+    expect(canonical.some((t) => t.id === "canonical:REC-120")).toBe(true);
+  });
+
+  it("pickTerms aceita front 'all' incluindo a biblioteca canônica sem quebrar o orçamento", () => {
+    const picked = pickTerms({ front: "all", budget: 32, exclude: new Set() });
+    expect(picked).toHaveLength(32);
+    expect(new Set(picked.map((t) => t.front)).size).toBeGreaterThan(1);
+  });
+
+  it("pickTerms com desempenho (caminho real de linkedin:suggest/prospect) também cobre a biblioteca canônica, depois que os termos de prioridade alta sem histórico já foram explorados", () => {
+    const picked = pickTerms({ front: "all", budget: LIBRARY.length, performance: new Map() });
+    expect(picked.some((t) => t.id.startsWith("canonical:"))).toBe(true);
+  });
+});

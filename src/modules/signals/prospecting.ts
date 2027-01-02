@@ -249,9 +249,16 @@ export async function runProspecting(deps: ResearchDeps & { economySearch?: Sear
   const discoveryBudget = Math.max(0, budget - investigationReserve - enrichmentReserve);
 
   const recent = await recentRequests(deps);
-  const byResolved = new Map(LIBRARY.map((t) => [resolveTerm(t, deps.today), t.id] as const));
+  // Vários ids podem resolver para o mesmo texto de busca (ANEXO A, 03/01/2027: alguns dos 1.460 termos
+  // coincidem com termos legados já existentes) — agrupa por texto para excluir TODOS os ids daquele
+  // texto quando ele já foi pesquisado recentemente, nunca só o primeiro encontrado.
+  const idsByResolved = new Map<string, string[]>();
+  for (const t of LIBRARY) {
+    const resolved = resolveTerm(t, deps.today);
+    idsByResolved.set(resolved, [...(idsByResolved.get(resolved) ?? []), t.id]);
+  }
   const exclude = new Set<string>();
-  for (const [resolved, id] of byResolved) if (recent.has(resolved)) exclude.add(id);
+  for (const [resolved, ids] of idsByResolved) if (recent.has(resolved)) for (const id of ids) exclude.add(id);
 
   // Aprendizado contínuo (pedido do dono, 03/01/2027): pesa a seleção pelo rendimento real, reservando espaço para explorar termos novos.
   const since = new Date(new Date(`${deps.today}T00:00:00Z`).getTime() - PERFORMANCE_WINDOW_DAYS * 86_400_000).toISOString();
