@@ -10,6 +10,7 @@ import { classifyFront, KIND_LABEL, KINDS, STATUS_LABEL, STATUSES, type Front, t
 import { FEEDBACK_LABELS, lastConfirmation, lastPreviewedContacts } from "@/modules/signals/service";
 import { computeReadiness, READINESS_LABEL } from "@/modules/signals/readiness";
 import { CONTACT_KIND_LABEL } from "@/modules/signals/commercial-knowledge";
+import { classifySignalNature, NATURE_LABEL } from "@/modules/signals/opportunity-nature";
 import { accept, acceptByCriteria, acceptSelected, dismiss, enrichContact, feedback, importSignals, investigate, review } from "./actions";
 import { NewSignal, SmartSearch } from "./ai-panels";
 
@@ -189,6 +190,12 @@ export default async function Page({ searchParams }: { searchParams: Promise<Par
                     const tone = readiness === "approached" || readiness === "ready_to_approach" ? "good"
                       : readiness === "needs_investigation" ? "warn" : "neutral";
                     return <Badge tone={tone}>{READINESS_LABEL[readiness]}</Badge>;
+                  })()}
+                  {s.kind !== "public_purchase" && (() => {
+                    const nature = classifySignalNature({ kind: s.kind, status: s.status, factLevel: s.fact_level,
+                      occursOn: s.occurs_on, dismissReason: s.dismiss_reason, evidence: s.evidence, description: s.description });
+                    const tone = nature === "imediata" ? "good" : nature === "antecipada" ? "neutral" : "warn";
+                    return <Badge tone={tone}>{NATURE_LABEL[nature]}</Badge>;
                   })()}
                 </div>
                 <p className="mt-1 text-sm">{s.description}</p>

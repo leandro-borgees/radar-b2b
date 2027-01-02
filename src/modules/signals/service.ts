@@ -174,9 +174,14 @@ async function transition(db: SupabaseClient, workspaceId: string, id: string, f
 export const dismissSignal = (db: SupabaseClient, workspaceId: string, id: string, why: string, userId: string | null) =>
   transition(db, workspaceId, id, OPEN, { status: "dismissed", dismiss_reason: why.slice(0, 300) }, entry("dismissed", userId, why));
 
-/** Marca para revisão (também reabre descartado ou expirado). */
-export const flagForReview = (db: SupabaseClient, workspaceId: string, id: string, userId: string | null) =>
-  transition(db, workspaceId, id, ["new", "dismissed", "expired"], { status: "needs_review", dismiss_reason: null }, entry("needs_review", userId));
+/**
+ * Marca para revisão (também reabre descartado ou expirado). `note` (pedido do dono, 03/01/2027):
+ * usado para preservar, no histórico, o fato de que a ocasião já está concluída mesmo quando o sinal
+ * volta para revisão como comprador histórico/recorrente — o status de revisão comercial não descarta
+ * mais automaticamente um comprador com evidência válida, só a demanda imediata daquela ocasião.
+ */
+export const flagForReview = (db: SupabaseClient, workspaceId: string, id: string, userId: string | null, note?: string) =>
+  transition(db, workspaceId, id, ["new", "dismissed", "expired"], { status: "needs_review", dismiss_reason: null }, entry("needs_review", userId, note));
 
 /** Revisão humana concluída: volta a "novo" e conta como validado agora. */
 export const approveReview = (db: SupabaseClient, workspaceId: string, id: string, userId: string | null) =>

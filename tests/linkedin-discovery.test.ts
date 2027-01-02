@@ -223,25 +223,25 @@ describe("ingestLinkedInPost (pedido do dono, 01/01/2027) — reaproveita todo o
     expect(outcome.pending).toBe("ambiguous_buyer");
     expect(outcome.flagged).toBe(true);
     expect(mockedStore).toHaveBeenCalledTimes(1);
-    expect(mockedFlag).toHaveBeenCalledWith(db, "w1", "s-pending-1", null);
+    expect(mockedFlag).toHaveBeenCalledWith(db, "w1", "s-pending-1", null, undefined);
     expect(mockedDismiss).not.toHaveBeenCalled();
     expect(mockedConfirm).not.toHaveBeenCalled();
     expect(mockedDiscover).not.toHaveBeenCalled();
   });
 
-  it("sinaliza ocasião já concluída como dismissed com o motivo registrado em /sinais, sem presumir demanda em aberto (auditoria 03/01/2027)", async () => {
+  it("sinaliza ocasião já concluída como needs_review (nunca dismissed), para não desaparecer da carteira como comprador histórico (correção 03/01/2027, pedido do dono)", async () => {
     const json = JSON.stringify({ kind: "inauguration", companyName: "Empresa Y", eventName: null,
       description: "Inauguração já em andamento", occursOn: null, city: null, evidence: "e", factLevel: "confirmed", score: 50,
       buyerAmbiguous: false, explicitlyConcluded: true });
     mockedStore.mockReset().mockResolvedValue({ added: 1, review: 0, consolidated: 0 });
-    mockedFlag.mockReset(); mockedDismiss.mockReset().mockResolvedValue(true);
+    mockedFlag.mockReset().mockResolvedValue(true); mockedDismiss.mockReset();
     const db = fakeDbRow({ id: "s-pending-2" });
     const outcome = await ingestLinkedInPost({ ...deps, db, ai: fakeAiDeps(json) }, post, "2027-01-01");
     if (!("pending" in outcome)) throw new Error("esperava pending");
     expect(outcome.pending).toBe("occasion_concluded");
     expect(outcome.flagged).toBe(true);
-    expect(mockedDismiss).toHaveBeenCalledWith(db, "w1", "s-pending-2", outcome.details, null);
-    expect(mockedFlag).not.toHaveBeenCalled();
+    expect(mockedFlag).toHaveBeenCalledWith(db, "w1", "s-pending-2", null, expect.stringContaining(outcome.details));
+    expect(mockedDismiss).not.toHaveBeenCalled();
   });
 
   it("descarta automaticamente site de concorrente (mesma regra da prospecção autônoma), sem salvar nem gastar enriquecimento", async () => {

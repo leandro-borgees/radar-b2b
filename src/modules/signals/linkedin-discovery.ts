@@ -16,7 +16,7 @@ import { confirmOccasion, discoverContacts, type TypedContactCandidate } from ".
 import { OFFSET_UNITS, resolveOccasionTemporal, type OccasionStatus, type RelativeOffset } from "./linkedin-time";
 import type { SearchDeps } from "@/modules/intel/web-search";
 import { LIBRARY, pickTerms, resolveTerm, type LibraryTerm, type TermScore } from "./prospecting-library";
-import { dismissSignal, flagForReview, previewContacts, reclassifyAfterConfirmation, storeSignals } from "./service";
+import { flagForReview, previewContacts, reclassifyAfterConfirmation, storeSignals } from "./service";
 import { classifyFront, dedupeKey, type Candidate } from "./signal";
 
 /** Só os termos já escritos para mirar o LinkedIn (site:linkedin.com/posts ...) — a biblioteca é a mesma, nunca duplicada. */
@@ -190,10 +190,16 @@ type PendingKind = "ambiguous_buyer" | "occasion_concluded";
 
 /**
  * Salva a pendência em /sinais em vez de só console (achado na auditoria de 03/01/2027): comprador
- * ambíguo vira needs_review (decisão humana pendente); ocasião concluída vira dismissed com o motivo
- * registrado (auditável e, se houver recorrência, reaberto manualmente depois) — nunca status "new",
- * nunca presume a associação/demanda sozinha. Se storeSignals não adicionar nada novo (duplicidade já
- * existente), não há o que marcar: o registro já existente manda.
+ * ambíguo vira needs_review (decisão humana pendente). Ocasião concluída (correção de 03/01/2027,
+ * seção 1 do pedido do dono: "a empresa não deve desaparecer da carteira quando existir evidência
+ * válida de compra anterior") TAMBÉM vira needs_review, nunca "dismissed" — a ocasião em si
+ * permanece concluída (preservada no texto/evidência/fact_level do próprio sinal e na nota do
+ * histórico), mas o comprador fica disponível para revisão comercial como histórico/recorrente.
+ * status de revisão comercial e natureza da oportunidade (opportunity-nature.ts) são campos
+ * independentes: um sinal "needs_review" pode ter natureza "monitoramento" ou "recorrente_provável",
+ * nunca "imediata", porque a ocasião já terminou. Nunca status "new", nunca presume a associação
+ * sozinha. Se storeSignals não adicionar nada novo (duplicidade já existente), não há o que marcar:
+ * o registro já existente manda.
  */
 async function persistPending(
   ctx: { db: SupabaseClient; workspaceId: string; userId: string | null },
@@ -205,9 +211,8 @@ async function persistPending(
     const row = await ctx.db.from("signals").select("id").eq("workspace_id", ctx.workspaceId)
       .eq("dedupe_key", dedupeKey(candidate)).order("collected_at", { ascending: false }).limit(1).maybeSingle();
     if (!row.error && row.data) {
-      flagged = kind === "ambiguous_buyer"
-        ? await flagForReview(ctx.db, ctx.workspaceId, row.data.id, ctx.userId)
-        : await dismissSignal(ctx.db, ctx.workspaceId, row.data.id, details, ctx.userId);
+      flagged = await flagForReview(ctx.db, ctx.workspaceId, row.data.id, ctx.userId,
+        kind === "ambiguous_buyer" ? undefined : `Ocasião concluída (permanece comprador histórico/recorrente para revisão): ${details}`);
     }
   }
   return { pending: kind, candidate, details, flagged };

@@ -305,11 +305,65 @@ genuinamente produtiva nesta amostra pequena — 3 empresas reais em 1 consulta,
 consultas de expansão/marca testadas na rodada anterior. Vale ampliar esse tipo de termo nas
 próximas rodadas.
 
-**Explicitamente não feito nesta evolução** (orçamento/tempo, pedido para priorizar a engine sobre a
-tela): wiring de `opportunity-nature` na tela `/sinais` — o módulo está pronto e testado, mas exibir
-a natureza como coluna/filtro na UI existente fica para quando houver uma rodada dedicada a isso, sem
-reconstruir o frontend sem necessidade comprovada (o dono pediu "ajustes mínimos", e a tela já mostra
-status/motivo de descarte, que já deixa o comprador recorrente visível em "Descartados" hoje).
+## Quarta evolução: correção do fluxo comercial e frontend (03/01/2027, pedido do dono)
+
+**Correção do fluxo (seção 1)**: o Grupo Lins Ferrão estava classificado como `recorrente_provável`
+mas com `status = dismissed`, o que o tirava da carteira ativa. Corrigido: `persistPending` (em
+`linkedin-discovery.ts`) agora SEMPRE usa `flagForReview` (status `needs_review`) para ocasião
+concluída, nunca `dismissSignal` — o fato temporal (ocasião já aconteceu) fica preservado no texto do
+sinal e na nota do histórico, não no status. Status de revisão comercial, natureza da oportunidade e
+cluster ABC agora são three campos realmente independentes, como pedido. `flagForReview` ganhou um
+5º parâmetro opcional `note` para guardar esse texto. Testes atualizados (`tests/linkedin-discovery.test.ts`),
+e o sinal real do Grupo Lins Ferrão já salvo no banco foi corrigido retroativamente (de `dismissed`
+para `needs_review`) para refletir o novo modelo.
+
+**Frontend (seção 2)**: `/sinais` agora mostra um badge com a natureza da oportunidade
+(`classifySignalNature`) ao lado do cluster ABC, reaproveitando o componente `Badge` já existente —
+nenhum componente novo, nenhuma migração. Filtro por natureza **não foi implementado** nesta rodada:
+natureza não é uma coluna do banco (é computada em tempo de leitura), e filtrar por ela depois da
+paginação já feita em SQL bagunçaria a contagem de páginas — fazer isso direito pediria uma coluna
+materializada ou view, que é mais que o "ajuste mínimo" pedido. Registrado como pendência explícita,
+não haverá pretensão de filtro funcionando até ser construído de verdade.
+
+**Investigação das empresas priorizadas (seção 3)**:
+- **Grupo Lins Ferrão**: o texto da própria publicação já evidencia recorrência ("tradição desde
+  2020"), mas também que o presente é produzido via parceria com o Instituto Lins Ferrão (ONG
+  própria), não comprado de um fornecedor externo de brindes — reduz a chance real de venda, mesmo
+  sendo um comprador recorrente comprovado por texto. Não investiguei mais a fundo (busca adicional)
+  por orçamento de tempo desta rodada.
+- **Pontosat Internet** e **Tinbol Tintas**: re-tentei recuperar os links originais nesta rodada (novo
+  acesso ao menu "Copiar link da publicação" de cada post) — não consegui capturar nenhum dos dois de
+  forma confiável desta vez (o link copiado não abriu a publicação ao clicar no toast, diferente do
+  que funcionou para o Grupo Lins Ferrão). **Não foram cadastrados** — seguem como candidatos vistos,
+  não evidência rastreável, exatamente como pedido ("não cadastre sem evidências rastreáveis").
+- **Espaço Smart**: já importado em rodada anterior, sem necessidade de nova ação.
+
+**Nova rodada de homologação, distribuição experimental 50/25/15/10 (seção 4/5)** — parcial por
+orçamento de tempo desta sessão, 3 consultas novas nesta frente:
+- `"entregamos kits de boas-vindas"` (último mês) — zero resultado.
+- `"distribuímos brindes"` (último mês) — 3 posts avaliados: Panini/CCXP26 (ativação real, comprador
+  ambíguo entre a Panini e a agência organizadora — candidato fraco, fornecedor citando parceiros,
+  não comprador direto claro); CHZN Complexo Hospitalar Zona Norte (campanha interna "Novembro Azul"
+  com brindes temáticos — instituição real, comprador genuíno, possível recorrente se repetir
+  anualmente — não importado ainda, sem link capturado); post pessoal irrelevante (TCC de 2008).
+- `"próximas inaugurações"` (último mês) — 3 posts, todos de **grandes redes em expansão contínua**:
+  Assaí Atacadista (nova loja com primeira "Assaí Farma" integrada, rede com histórico de centenas de
+  inaugurações), Firehouse Subs (22ª inauguração no Brasil), e um terceiro post de RH sobre 3 lojas
+  novas de uma rede não identificada no texto visível. Esses são candidatos fortes a
+  **recorrente_comprovado** (redes com expansão contínua e comprovada, não uma empresa isolada) — não
+  importados nesta rodada (não capturei os links), mas registrados como pista de alto valor para a
+  próxima: redes de varejo/franquia em expansão ativa parecem ser a categoria mais produtiva de
+  "comprador recorrente" encontrada até agora, mais até que posts isolados de presente de fim de ano.
+
+**Conclusão**: por orçamento de tempo, não completei as 20 consultas pedidas nem a distribuição exata
+50/25/15/10 — fiz uma amostra de continuidade (3 consultas) que reforça o aprendizado já em curso:
+redes grandes com expansão contínua são o alvo mais promissor para "comprador recorrente
+comprovado", mais do que posts isolados de PMEs. Fica como recomendação explícita para a próxima
+rodada: pesquisar por nome de rede + "nova unidade"/"inauguração" combinado com `site:linkedin.com`,
+e dedicar mais tempo a capturar os links (o padrão de clique no toast "Ver publicação" parou de
+funcionar de forma confiável nesta sessão, depois de funcionar uma vez — pode precisar de uma
+abordagem diferente, como ler a URL final após abrir a publicação por clique direto no título/texto
+do post em vez do menu de compartilhamento).
 
 ## Pendências explícitas (não concluídas nesta rodada, por serem projetos à parte)
 
