@@ -125,7 +125,7 @@ describe("acompanhamento por e-mail", { timeout: 60_000 }, () => {
     const inbound = await t.one("select id from cadences where workspace_id=$1 and purpose='inbound'", [t.ws]);
     const setStage = (name: string) => t.pg.query("update opportunities set stage_id=(select id from funnel_stages where workspace_id=$1 and name=$2) where id=$3", [t.ws, name, t.opp]);
     await setStage("Qualificada");
-    const r = await enroll(t.db, t.ws, { cadenceId: inbound, opportunityId: t.opp, contactId: t.contact });
+    const r = await enroll(t.db, t.ws, { cadenceId: inbound, opportunityId: t.opp, contactId: t.contact, now: NOW });
     if (!r.ok) throw new Error(r.reason);
     await setStage("Proposta enviada");
     expect((await mail(t)).status).toBe("sent");
