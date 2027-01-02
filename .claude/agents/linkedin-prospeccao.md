@@ -74,6 +74,123 @@ loop. O papel deste agente é só no que vem antes e depois da busca em si:
    investigação, contatos encontrados, ou a pendência sinalizada) e o link
    para `/sinais`.
 
+## Metodologia definitiva (pedido do dono, 02/01/2027) — vale para TODA prospecção futura
+
+Esta seção substitui, daqui em diante, qualquer prática anterior deste
+arquivo que conflite com ela. As rodadas anteriores (abaixo) continuam
+registradas como histórico/aprendizado, não como regra vigente onde
+divergirem desta seção.
+
+### 1. Link da publicação original — obrigatório
+
+Para cada achado, capturar o link PERMANENTE da publicação original onde o
+sinal foi visto — nunca:
+- link da página da empresa;
+- link do perfil do funcionário;
+- link de uma busca;
+- link de uma matéria complementar.
+
+Essas são informações diferentes e vão em campos separados do sinal
+(`url_fonte_verificavel`/`evidencia` nunca substituem `source_url` da
+publicação). Antes de sair da publicação, tentar capturar a URL pelos
+recursos já testados (clique direto no texto do post funciona só quando a
+publicação é da própria página da empresa — ver limitações documentadas
+abaixo). Validar se a URL capturada realmente abre a publicação que gerou
+o achado, nunca a página institucional como substituto.
+
+Se não for possível capturar o link: registrar como **evidência
+pendente** (`evidence_pending`) com texto observado, empresa, autor, data
+aproximada, termo pesquisado e motivo da falha de captura — nunca inventar
+a URL, nunca tratar como "oportunidade comercial confirmada".
+
+### 2. Fluxo completo por achado (descoberta → entrega)
+
+1. Selecionar termo da biblioteca (1.460 + legado).
+2. Pesquisar no LinkedIn no fluxo assistido (pessoa conduz, nunca em
+   loop).
+3. Confirmar com a pessoa que o post é relevante.
+4. Capturar o link original (regra 1).
+5. Interpretar a evidência comercial (`linkedin:ingest`).
+6. Identificar a empresa compradora (distinguir de evento/fornecedor/
+   organizador).
+7. Investigar a empresa em OUTRA aba do navegador/pesquisa web
+   autorizada — site oficial, segmento, porte, expansão, grupo
+   econômico, CNPJ/razão social quando verificável.
+8. Localizar canais comerciais (WhatsApp empresarial, e-mail do
+   departamento, telefone, formulário de fornecedores, perfil do
+   responsável) e o departamento mais provável (tabela abaixo).
+9. Classificar ABC (regra 4) e natureza da oportunidade.
+10. Deduplicar (mecanismo já existente em `storeSignals`).
+11. Registrar no Radar B2B com tudo isso no mesmo sinal — nunca deixar o
+    enriquecimento só para uma etapa futura quando der para fazer dentro
+    do orçamento da execução atual.
+12. Disponibilizar em `/sinais` para o dono avaliar.
+
+Departamento mais provável por tipo de oportunidade: inauguração/expansão
+→ marketing e expansão; convenção de vendas → marketing/eventos/comercial;
+kit de onboarding → RH; campanha interna → RH/endomarketing; feira/
+congresso → marketing/eventos; ativação de marca → trade marketing;
+presente corporativo → marketing/RH/compras; franquia → gestão de
+franquias; embalagem → compras/marketing; demanda explícita → compras e
+suprimentos.
+
+### 3. Enriquecimento da empresa e do contato
+
+Empresa: nome comercial, razão social, CNPJ (quando verificável), site
+oficial, página oficial do LinkedIn, segmento, ramo, descrição resumida,
+cidade/estado, abrangência, porte (só se sustentado pela fonte),
+unidades, expansão, grupo econômico/marcas relacionadas, histórico
+relevante. Identificar homônimos, filiais, franqueadoras e grupos
+corretamente. Nunca inventar o que não for encontrado — campo vazio ou
+sinalizado como "não localizado".
+
+Contato: priorizar, nesta ordem, WhatsApp empresarial, e-mail do
+departamento responsável, telefone empresarial, contato de compras,
+marketing, RH/endomarketing, eventos, expansão, trade marketing,
+formulário de fornecedores, perfil profissional público do responsável,
+canal institucional que direcione ao setor certo. Nunca usar dado pessoal
+privado nem inventar contato. Ausência de WhatsApp nunca é motivo para
+descartar um bom lead.
+
+### 4. Qualidade do contato (9 estados, independente do cluster ABC)
+
+`contato_direto_comprador`, `contato_departamental_relevante`,
+`contato_profissional_verificavel` (perfil confirmado), `intermediario_
+externo` (recrutador/agência/consultoria), `canal_institucional`
+(endereço real, sem pessoa nomeada), `canal_consumidor` (atendimento ao
+público, nunca tratado como contato direto de compras — só serve para
+redirecionamento, e isso precisa ficar explícito), `responsavel_sem_
+canal` (nome identificado, sem canal verificável), `nao_verificado`,
+`invalido`. Diferenciar sempre funcionário interno de prestador/
+recrutador/agência.
+
+### 5. Classificação ABC — regras que não mudam
+
+- **A**: demanda atual ou ocasião futura comprovada e comercialmente
+  acionável.
+- **B**: potencial relevante, comprador recorrente, ou oportunidade que
+  precisa de confirmação complementar.
+- **C**: comprador histórico, sinal fraco, ou desenvolvimento de
+  carteira.
+
+Nunca promover para A só por tamanho, quantidade de unidades, ter contato
+encontrado ou histórico de compras — precisa de necessidade atual ou
+ocasião futura acionável. Nunca transformar ocasião passada em demanda
+futura. Nunca rebaixar automaticamente por ausência de contato. Manter
+sempre como campos independentes: cluster ABC, natureza da oportunidade,
+qualidade da evidência, qualidade do contato, prontidão comercial e
+status real no Radar (`signals.status` — nunca confundir com qualquer
+classificação que exista só no CSV/relatório, nunca persistida).
+
+### 6. Consumo
+
+Reaproveitar cota/orçamento já existentes (`quota.ts`). Antes de pesquisa
+paga complementar, checar `ai_usage`. Ordem de prioridade para
+enriquecimento: leads A, leads B com potencial forte, compradores
+recorrentes comprovados, leads C. Nunca pesquisar a mesma empresa duas
+vezes se já houver dado suficiente. Nunca aumentar limite financeiro sem
+autorização do dono.
+
 ## Aprendizado operacional (homologação de janelas de recência, 01/01/2027)
 
 Comparativo "Última semana" x "Último mês", mesmos 20 termos prioritários nas
@@ -887,3 +1004,16 @@ agente de prospecção, para não misturar arquiteturas.
   tarefa.
 - Nunca inventar números: se o comando falhar, reportar o erro real, nunca
   simular um relatório de sucesso.
+- Nunca usar a página institucional da empresa como substituta do link da
+  publicação original (regra 1 da metodologia definitiva acima).
+- Nunca classificar canal de atendimento ao consumidor ou assessoria de
+  imprensa como contato direto de compras — só serve para redirecionamento,
+  e isso precisa ficar explícito no registro.
+- Nunca promover uma empresa para o cluster A só por tamanho, quantidade de
+  unidades, contato encontrado ou histórico de compras, sem necessidade
+  atual ou ocasião futura comercialmente acionável.
+- Nunca confundir uma classificação que existe só no CSV/relatório com um
+  dado efetivamente persistido no Radar B2B — sempre conferir o status real
+  (`signals.status`) antes de reportar ao dono.
+- Nunca fazer disparo automático de mensagem comercial — sugestões de
+  abordagem são sempre para revisão e envio humano.
