@@ -339,26 +339,52 @@ seguem sem link do post em si). CNPJ não confirmado com segurança em
 6 das 8 — risco real de homonímia/múltiplas razões sociais por unidade
 (franquias), por isso não foi inventado nenhum número definitivo.
 
-### Cluster B (6/27 enriquecidas nesta rodada)
+### Cluster B (27/27 enriquecidas — CONCLUÍDO)
 
-| Empresa | Razão social/grupo | CNPJ | Site | Segmento |
-|---|---|---|---|---|
-| Lojas Renner S.A. | Lojas Renner S.A. (capital aberto, LREN3) | 92.754.738/0001-62 | lojasrenner.com.br | Varejo de moda |
-| Tinbol Tintas | Tinbol Tintas Ltda | 27.067.909/0001-13 | não localizado | Comércio de tintas |
-| Farmácia Artesanal | Grupo Farmácia Artesanal (GO) | não confirmado | não localizado | Varejo farmacêutico (franquia) |
-| TATÁ Sushi | não confirmado | não confirmado | não localizado | Restaurante japonês |
-| Mahá (Grupo Ás - MT) | não localizado | não localizado | não localizado | marca pouco indexada |
-| Oxigenar Terapia Respiratória | não localizado | não localizado | não localizado | marca pouco indexada |
+| Empresa | Razão social/grupo | CNPJ | Site |
+|---|---|---|---|
+| Lojas Renner S.A. | Lojas Renner S.A. (LREN3) | 92.754.738/0001-62 | lojasrenner.com.br |
+| Tinbol Tintas | Tinbol Tintas Ltda | 27.067.909/0001-13 | — |
+| Farmácia Artesanal | Grupo Farmácia Artesanal (GO) | não confirmado | — |
+| TATÁ Sushi | não confirmado | não confirmado | — |
+| Mahá (Grupo Ás - MT) | não localizado | — | — |
+| Oxigenar Terapia Respiratória | não localizado | — | — |
+| Assaí | Sendas Distribuidora S/A | 06.057.223/0001-71 | assai.com.br |
+| Grupo Petz Cobasi | União Pet Participações S.A. | 53.153.938/0001-08 | ri.cobasi.com.br |
+| Eletromidia | Eletromidia S.A. | 09.347.516/0001-81 | ri.eletromidia.com.br |
+| Solenis | não confirmado (candidato Diversey Brasil) | candidato não confirmado | — |
+| ConectCar Empresas | Conectcar Instituição de Pagamento... S.A. | 16.577.631/0002-99 | conectcar.com (não confirmado) |
+| Panini | Editora Panini Brasil Ltda | não localizado | panini.com.br |
+| Grupo 3D Lab | não localizado | — | — |
+| Femath Auto Peças | Femath Auto Peças e Distribuidora Ltda (provável) | não confirmado | — |
+| SESI Ceará | SESI-CE (FIEC) | não localizado | sesi-ce.org.br (provável) |
+| Versoni Consultoria | não localizado | — | — |
+| Engertal Construtora | não localizado | — | — |
+| Golapu Malharia | candidato R.Ofir Textil Industrial Ltda | 08.533.719/0001-08 (candidato) | golapu.com.br |
+| Grupo Tonhão Maxi | Supermercado Tonhão Ltda | candidato não confirmado | — |
+| Lojas Avenida | Lojas Avenida S.A. | não confirmado (só filiais) | — |
+| Skystone Brasil | Skystone do Brasil Ltda | 22.134.215/0001-38 | — |
+| Pontosat Internet | não confirmado | — | pontosat.com.br (provável) |
+| Rede Farmácias Associadas | não localizado | — | — |
+| Âncora Consórcios | Âncora Administradora de Consórcios S/A | 60.375.243/0001-36 | ancoraconsorcios.com.br |
+| Nextop | não localizado | — | — |
+| YIA | não confirmado (candidato de segmento não relacionado descartado) | — | — |
+| Vivisol Brasil | Vivisol Brasil Equipamentos Médicos Hospitalares Ltda | 20.513.627/0001-53 | — |
 
-**Restam 21/27 do cluster B não investigadas nesta rodada**: Grupo 3D Lab,
-Assaí, Grupo Petz Cobasi, Grupo Tonhão Maxi, Lojas Avenida, Eletromidia,
-Skystone Brasil, Pontosat Internet, Nextop, Femath Auto Peças, SESI Ceará,
-Panini, Versoni Consultoria, Engertal Construtora, Solenis, Golapu
-Malharia, Rede Farmácias Associadas, ConectCar Empresas, YIA, Âncora
-Consórcios, Vivisol Brasil.
+**Taxa de confirmação do cluster B**: CNPJ confirmado com boa segurança em
+9/27; site oficial confirmado/provável em 8/27; 6/27 marcas não localizadas
+em nenhuma fonte de busca (provavelmente regionais/pouco indexadas: Mahá,
+Oxigenar, Grupo 3D Lab, Versoni, Engertal, Rede Farmácias Associadas,
+Nextop, YIA — 8 no total). Nenhum dado inventado em nenhum caso.
 
 ### Cluster C (18) — ainda não investigado nesta rodada
-### Pendências restantes (7) — ainda não retentadas nesta rodada
+### Pendências restantes — reconciliação
+
+As "pendências" citadas em rodadas anteriores (Nextop, YIA, Wolven,
+Bradesco, Rede D'Or, Santander Financiamentos, Hershey's) **já estão
+contidas** nos clusters B (Nextop, YIA) e C (Wolven, Bradesco, Rede D'Or,
+Santander, Hershey's) — não formam uma quarta categoria separada. Total
+real da carteira: 8 (A) + 27 (B) + 18 (C) = 53, sem dupla contagem.
 
 ## Como retomar (para uma FUTURA rodada, não esta)
 
