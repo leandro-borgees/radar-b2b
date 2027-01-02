@@ -409,6 +409,43 @@ Nenhum dado inventado em nenhum caso.
 ## CARTEIRA COMPLETA: 53/53 empresas com passagem de enriquecimento
 ## empresarial concluída (8 cluster A + 27 cluster B + 18 cluster C).
 
+## Enriquecimento de contato comercial (pedido do dono, 02/01/2027)
+
+Rodada adicional de pesquisa web para WhatsApp, telefone comercial,
+e-mail, portal de fornecedores, departamento e responsável, por cima do
+enriquecimento empresarial já feito. 52/53 empresas passaram por essa
+busca (Mercedes-Benz/Divena já estava `dismissed` com evidência válida,
+não precisava). Nenhum e-mail foi inventado por padrão de domínio;
+nenhum telefone foi presumido como WhatsApp sem confirmação.
+
+Resultado agregado:
+- **WhatsApp empresarial confirmado/candidato**: 5/53 (Pratique Fitness,
+  Sal e Brasa, Eletromidia [chatbot, sem número], Âncora Consórcios,
+  Santander Financiamentos [único oficial confirmado sem ressalva]).
+- **Telefone comercial/candidato**: 18/53.
+- **E-mail comercial/departamental**: 10/53 — **3 com boa confiança**
+  (Lojas Renner: cadastro.revenda@/sourcing@lojasrenner.com.br; Bradesco:
+  comprasgf@bradesco.com.br; Santander Financiamentos: parcerias/franquias/
+  compras — todos de página oficial); os demais são candidatos não
+  confirmados (financeiro/faturamento, não comercial, ou fonte de
+  terceiros).
+- **Portal de fornecedores confirmado**: 3/53 (Lojas Renner, Bradesco;
+  Hospital Alemão Oswaldo Cruz teve a URL testada e retornou 404).
+- **Empresas com pelo menos um canal ou responsável já conhecido**:
+  38/53 (conta tanto os novos achados quanto os responsáveis já
+  identificados no LinkedIn em rodadas anteriores).
+- **Empresas sem nenhum contato localizado em nenhuma rodada**: 15/53 -
+  majoritariamente marcas pequenas/regionais não indexadas (Grupo 3D Lab,
+  Versoni Consultoria, Engertal Construtora, Quartmo/Simmons, Smart
+  Laundry, Mahá, Oxigenar, Rede Farmácias Associadas, Nextop, YIA,
+  Psyqué, Soundy Brasil, Baff's Caffè [site sem contato direto], Grupo
+  Vila Porto [vínculo não confirmado], Cooper SC).
+
+Detalhe completo, com URL da fonte, ressalva e data de verificação, está
+em `signals.evidence` de cada empresa (tag `[contato comercial
+02/01/2027]`) e nas 4 colunas novas do CSV (`whatsapp_empresarial`,
+`telefone_comercial`, `email_comercial`, `portal_fornecedores`).
+
 ### Pendências restantes — reconciliação
 
 As "pendências" citadas em rodadas anteriores (Nextop, YIA, Wolven,
