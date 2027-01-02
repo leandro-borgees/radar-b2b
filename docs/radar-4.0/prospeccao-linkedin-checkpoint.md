@@ -574,4 +574,58 @@ descartado por este agente; todos aguardam decisão do dono.
   automação).
 - Nenhuma migração, deploy, push para `main` ou ampliação de biblioteca.
 - Nenhuma mensagem comercial enviada.
+
+## Décima quinta evolução: Modo Radar LinkedIn (busca assistida via Claude in Chrome) — bloqueio real de crédito de IA (02/01/2027)
+
+Pedido do dono: distinguir **Modo Radar Web** (`npm run prospect`, busca
+indexada) de **Modo Radar LinkedIn** (biblioteca de termos → busca
+assistida no LinkedIn pelo Claude in Chrome, com participação do dono
+quando exigida → captura obrigatória do link original → pipeline
+comercial existente). O Claude in Chrome estava conectado nesta sessão.
+
+### Execução real
+
+Termo usado (frente `recorrente_brindes_evento` da biblioteca):
+`"kits para os participantes"`, pesquisado diretamente no LinkedIn
+(busca interna, ordenado por data), manualmente, uma consulta por vez.
+2 posts reais com sinal comercial genuíno identificados entre os
+resultados, e o **link permanente de cada um capturado de verdade**
+(nunca substituído por página institucional):
+
+1. **AMMAC - Indústria e Comércio de Alimentos Ltda.** (Manaus/AM) —
+   distribuiu "kits especiais" aos participantes da ativação de marca
+   "Natal Zona Geek" (shopping, 16–20/dez). Link:
+   `https://www.linkedin.com/posts/ammac-natalzonageek-ediaexaetodestino-ugcPost-7541223505204330497-ffIV/`
+2. **Uniodonto Sul Goiano** — distribuiu "kits e brindes" aos
+   colaboradores na SIPAT da Usina Bom Sucesso (ação B2B de saúde
+   corporativa). Link: `https://lnkd.in/p/da9bf6cA`
+
+### Bloqueio real encontrado (não contornado)
+
+Ao rodar `npm run linkedin:ingest` (script existente, reaproveitando
+`ingestLinkedInPost` — interpretação, classificação ABC, dedupe,
+investigação complementar e enriquecimento, tudo já existente, nada
+reconstruído) para o primeiro post, a chamada à API Anthropic retornou
+erro real **400 invalid_request_error: "Your credit balance is too low
+to access the Anthropic API."** — o saldo de crédito da conta Anthropic
+usada pela operação (console, não a cota diária do Radar) está
+esgotado. Isso é um limite financeiro explícito do projeto ("respeite os
+limites financeiros") — o agente parou, não simulou um resultado de
+sucesso e não tentou nenhum contorno (trocar de modelo, usar outra
+chave, etc.).
+
+**Os 2 links capturados não foram perdidos** — ficam registrados aqui
+para reprocessar assim que o saldo for reposto, sem precisar nova busca
+assistida no LinkedIn.
+
+### Dependência humana para continuar
+
+Só o dono pode repor o saldo de crédito da API Anthropic (console.anthropic.com
+→ Plans & Billing). Depois disso, rodar:
+
+```bash
+npm run linkedin:ingest -- --url "https://www.linkedin.com/posts/ammac-natalzonageek-ediaexaetodestino-ugcPost-7541223505204330497-ffIV/" --text "Teve K-pop, cosplay, Just Dance, feirinha geek — e claro, AMMAC fazendo parte dessa festa! Assim foi o nosso rolê no Natal Zona Geek — Edição: O Destino, com entrega de kits especiais para os participantes." --author "AMMAC- INDÚSTRIA E COMÉRCIO DE ALIMENTOS LTDA." --busca "kits para os participantes"
+
+npm run linkedin:ingest -- --url "https://lnkd.in/p/da9bf6cA" --text "Mais uma ação levando saúde e prevenção aos colaboradores! A Uniodonto Sul Goiano esteve na SIPAT da Usina Bom Sucesso – segunda unidade, reforçando a importância dos cuidados com a saúde bucal. A ação também contou com a distribuição de kits e brindes para os participantes." --author "Uniodonto Sul Goiano" --busca "kits para os participantes"
+```
 - Nenhum aumento de orçamento/cota além do `--budget 3` escolhido.
