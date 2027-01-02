@@ -817,6 +817,66 @@ importação, urgência, termo usado, data, observação) em
 - `radar-4.0` segue sem rebase/reconciliação com `main` (decisão do dono,
   fora do escopo desta rodada).
 
+## Décima segunda evolução: qualificação comercial da carteira (02/01/2027, pedido do dono)
+
+Depois de concluir as 40 consultas (décima primeira evolução), o dono pediu
+uma etapa diferente: não mais acumular achados novos, e sim **qualificar**
+os 10 melhores achados já registrados — recuperar evidência original,
+confirmar datas, achar o comprador real, reavaliar o cluster ABC e
+identificar contatos, sem tratar "evidência observada" e "oportunidade
+comercial confirmada" como a mesma coisa.
+
+### Empresas qualificadas nesta rodada
+
+1. **Pratique Fitness** — texto original da página oficial recuperado e
+   confirmado. Sem URL capturável.
+2. **Cooper (SC)** — URL verificável de fonte terceira obtida. Achado
+   ampliado: aquisição do Grupo Top em negociação (24→54 lojas).
+3. **Grupo 3D Lab** — corrigido: a loja de BH já tinha sido inaugurada
+   (24/11/2026); a oportunidade real e aberta é a loja de SP. Contato
+   identificado: Ana Paula Miguel (Gerente de Marketing).
+4. **Hershey's (Brasil)** — CONTESTADO: evidência direta mostra que a marca
+   já participou da APAS SHOW em 2026 (collab com Italac), contradizendo a
+   alegação de "primeira participação" em 2027. Rebaixado para hipótese.
+5. **Solenis** — ampliado: dois programas recorrentes confirmados (kit
+   admissional + "Baby Welcome Kit"), por duas fontes independentes.
+6. **ConectCar Empresas** — confirmado pedido real e recente (19/dez/2026),
+   mas via FORNECEDOR CONCORRENTE (Magma Design) — é oportunidade de
+   deslocamento de fornecedor, não greenfield.
+7. **Rede Farmácias Associadas** — ampliado com 2ª fonte (RH) + contato
+   (Gerência de Marketing, Porto Alegre/RS).
+8. **Golapu Malharia** — confirmado pela própria página oficial (8ª edição
+   da "Iniciativa GLP").
+9. **Umoe Bioenergy** — ampliado: 3 programas recorrentes confirmados ao
+   longo do ano. Contato identificado: Bruno Albertini (Comunicação
+   Corporativa e Marketing), que organiza pessoalmente essas ações.
+10. **Santander Financiamentos** — qualificação não encontrou evidência
+    nova de brinde físico; rebaixado de B para C até haver prova concreta.
+
+### Princípio aplicado (evidência ≠ oportunidade confirmada)
+
+Cada sinal qualificado ficou marcado com um destes quatro estados, nunca
+tratados como equivalentes:
+- **evidência observada**: o agente viu o post, mas não extraiu nem
+  confirmou o texto original (a maioria dos achados da rodada de 40
+  consultas, antes desta qualificação).
+- **texto original recuperado**: o texto da publicação foi lido e
+  confirmado diretamente na fonte (ex.: Pratique Fitness, Golapu Malharia).
+- **URL verificável**: existe um link (geralmente de fonte terceira citada
+  no post, não o link permanente do próprio post do LinkedIn) que qualquer
+  pessoa pode abrir para conferir (ex.: Cooper, Grupo 3D Lab).
+- **oportunidade comercial confirmada**: nenhum achado desta rodada chegou
+  a esse patamar — isso só acontece quando o dono decide prosseguir
+  comercialmente em `/sinais`.
+
+### Contatos identificados (não armazenados em tabela separada)
+
+Identificar contatos ficou registrado apenas como texto no campo
+`evidence`/`description` de cada sinal, nunca em `contacts`/
+`lead_qualifications` — essas tabelas pertencem a um subsistema diferente
+(qualificação de leads inbound via WhatsApp) e não devem ser usadas pelo
+agente de prospecção, para não misturar arquiteturas.
+
 ## O que nunca fazer
 
 - Nunca automatizar navegação/extração direta contra o LinkedIn (viola os
