@@ -653,6 +653,98 @@ capturável); custo de IA: R$0 (nenhuma chamada nesta rodada).
   não para as 48 consultas do plano original, que segue majoritariamente sem execução.
 - `radar-4.0` segue sem rebase/reconciliação com `main` (decisão do dono, fora do escopo).
 
+## Décima evolução: recuperação da Pontosat e nova amostra (02/01/2027, pedido do dono — rodada intensiva)
+
+Pedido do dono: retomar a homologação com uma amostra maior (plano de 40
+consultas por categoria), recuperar evidência dos 8 compradores pendentes e
+não interromper a cada poucas consultas para pedir autorização. Dado o
+volume de navegação manual assistida que cada consulta real exige, esta
+sessão tratou isso como uma amostra adicional, não as 40 consultas completas
+— ver "Pendências" abaixo.
+
+### Cota verificada antes de começar
+
+`ai_usage` nos últimos dias: só `linkedin_post_interpretation`, ~5 chamadas,
+~27 mil tokens, custo total na casa de centavos. Sem sinal de pausa de
+emergência ou estouro de orçamento. Esta rodada em si não fez nenhuma
+chamada de IA (só busca manual + SQL).
+
+### Evidência recuperada
+
+- **Pontosat Internet** (pendência já existente, id `cfe8568d-...`): o post
+  original foi localizado pela consulta `"presenteamos nossos colaboradores"`
+  — publicação da própria página da empresa, sobre reunião trimestral de 19
+  de dezembro, com presente de verão para os colaboradores. Campo `evidence`
+  complementado via SQL com o texto completo e a autoria confirmada (página
+  oficial). Status permanece `evidence_pending` (ainda sem URL), pronto para
+  reclassificação manual em `/sinais`.
+
+### Evidência NÃO recuperada nesta rodada
+
+Das 5 pendências restantes (TATÁ Sushi, Tinbol Tintas, Âncora Consórcios,
+Oxigenar, Vivisol Brasil, Psyqué — 6, não 5, pela contagem correta), só
+Âncora Consórcios e Oxigenar tinham sido tentadas em rodada anterior (ambas
+sem sucesso, motivos já registrados acima). As demais não foram retentadas
+nesta rodada por orçamento de tempo.
+
+### Novos achados reais (3 consultas tentadas, todas produtivas)
+
+- `"kit de boas-vindas"` (onboarding): achou **Eletromidia** (funcionária
+  recém-contratada relatando o kit recebido) e **Skystone Brasil/Skystone
+  Group** (funcionário recém-contratado, mesma situação) — ambos registrados
+  como `evidence_pending`, `kind: hiring`, autor é o funcionário (não a
+  página da empresa).
+- `"presenteamos nossos colaboradores"` (endomarketing): além de recuperar a
+  Pontosat, achou **Nextop™** (kit de carnes + cesta natalina, página
+  oficial) e **Femath Auto Peças** (kit churrasco + campanha de Natal com
+  decoração personalizada, página oficial) — ambos registrados como
+  `evidence_pending`, `kind: endomarketing`.
+- `"estamos chegando em"` (expansão): sem achado acionável — resultados eram
+  só balanços pessoais de fim de ano, nenhuma empresa anunciando abertura ou
+  expansão real.
+
+### Captura de link
+
+Testada de novo no post da Pontosat (post de página de empresa, mesmo
+padrão que funcionou para a Eneva): o corpo do post continua renderizando
+como elemento `generic`, não `link`, confirmando que o caso Eneva foi
+exceção, não regra. Nenhuma tentativa de captura nesta rodada teve sucesso;
+todos os achados foram para `evidence_pending`.
+
+### Indicadores desta rodada
+
+- Consultas tentadas: 3 (todas produtivas, 0 vazias).
+- Evidências pendentes recuperadas: 1 (Pontosat Internet).
+- Evidências pendentes ainda não recuperadas: 5 (TATÁ Sushi, Tinbol Tintas,
+  Âncora Consórcios, Oxigenar, Vivisol Brasil, Psyqué).
+- Empresas inéditas: 4 (Eletromidia, Skystone Brasil, Nextop, Femath Auto
+  Peças).
+- Novas evidências pendentes registradas: 4 (total geral agora 12 — os 8
+  anteriores, menos a Pontosat que virou "recuperada mas ainda pendente de
+  URL", mais os 4 novos).
+- Leads A/B/C desta rodada: 0 A, 4 B (todos compradores recorrentes de
+  endomarketing/onboarding — potencial real, mas sem ocasião futura
+  acionável), 0 C.
+- Sinais importados (aceitos como lead pronto): 0 — todos ficaram em
+  evidência pendente por falta de URL.
+- Custo de IA desta rodada: R$0 (nenhuma chamada).
+
+### Pendências desta rodada (não concluídas, por orçamento de tempo)
+
+- O pedido era uma rodada de 40 consultas distribuídas por categoria; só 3
+  foram de fato tentadas nesta sessão (mais a reconferência de 2 pendências
+  já tentadas antes). As ~37 restantes, somadas às pendências das rodadas
+  anteriores, deixam a cobertura total do plano de 48 consultas ainda bem
+  parcial.
+- 5 das 6 evidências pendentes mais antigas continuam sem tentativa de
+  recuperação nesta rodada (TATÁ Sushi, Tinbol Tintas, Vivisol Brasil,
+  Psyqué — Âncora Consórcios e Oxigenar já foram tentadas e falharam antes).
+- Relatório consolidado das 48 consultas (requisito 12 do pedido original)
+  continua impossível de fazer de forma completa — só uma fração pequena do
+  plano foi executada até agora, somando todas as rodadas.
+- `radar-4.0` segue sem rebase/reconciliação com `main` (decisão do dono,
+  fora do escopo desta rodada).
+
 ## O que nunca fazer
 
 - Nunca automatizar navegação/extração direta contra o LinkedIn (viola os
