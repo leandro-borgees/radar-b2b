@@ -505,3 +505,73 @@ LinkedIn:
    não resolvidas (TATÁ Sushi, Tinbol Tintas, Âncora Consórcios, Oxigenar,
    Vivisol Brasil, Psyqué), e revisão/importação pelo dono dos 49 achados
    desta rodada em `/sinais`.
+
+## Décima quarta evolução: execução real do pipeline autônomo via `npm run prospect` (02/01/2027)
+
+Pedido do dono: rodar o agente de prospecção comercial agora, usando a
+metodologia permanente registrada em `.claude/agents/linkedin-prospeccao.md`.
+Execução real do comando `npm run prospect -- --budget 3 --frente todas`
+(decisão consciente: orçamento conservador de homologação, 3, dentro do
+limite diário de `quota.ts`, sem aumento de cota).
+
+### Resultado real do script (saída literal)
+
+```
+Execução concluída (parou por: budget).
+Consultas: 3 · achados: 5 · salvos: 5 · duplicados: 1 · erros: 0 · via LinkedIn indexado: 0
+Comercial (A/B/C): A 0 · B 3 · C 2
+Licitações públicas: 0 (0 com prazo ainda aberto)
+  - [done] "busco fornecedor" "kits de boas-vindas" — 0 salvo(s), 0 duplicado(s)
+  - [done] "cotação" "kits corporativos" — 0 salvo(s), 0 duplicado(s)
+  - [done] "precisamos de kits para colaboradores" — 5 salvo(s), 1 duplicado(s)
+```
+
+Nenhum achado veio de termo indexado do LinkedIn (`via LinkedIn indexado: 0`)
+nesta rodada — as 3 consultas sorteadas pelo motor foram de demanda
+explícita (frente "explicita"), não de sinal indexado do LinkedIn; isso é
+esperado, o agente não controla qual termo o orçamento de 3 vai sortear.
+
+### Conferência direta no banco (Supabase, projeto `yodayfgscugxkakkmvcp`, tabela `signals`)
+
+5 sinais novos confirmados por `created_at` nos últimos minutos da execução,
+todos `status: needs_review`, todos com `source_url` real de notícia (não
+LinkedIn, já que nenhum achado veio de lá nesta rodada — logo nenhuma
+evidência pendente por falta de link nesta execução específica):
+
+| Empresa | kind | fact_level | score | source |
+|---|---|---|---|---|
+| Arauco | expansion | forecast | 85 | ndmais.com.br |
+| LG | hiring | hypothesis | 80 | ndmais.com.br |
+| Yanmar | expansion | forecast | 70 | nsctotal.com.br |
+| Grupo Sada | expansion | forecast | 65 | setelagoas.com.br |
+| EDC Group | expansion | forecast | 55 | setelagoas.com.br |
+
+Cluster ABC reportado pelo script: A 0, B 3, C 2 (conferir atribuição
+final por empresa em `/sinais`, filtro "Enviado para revisão" — a
+classificação aqui é a do motor automático, não uma reclassificação manual
+desta rodada). Nenhum é comprador recorrente comprovado nem oportunidade
+imediata com prazo fechado — todos são `forecast`/`hypothesis` de expansão
+industrial/contratação, com potencial de kit de onboarding/endomarketing,
+não demanda confirmada de brinde. 1 duplicado (já existia sinal equivalente
+no banco, descartado automaticamente pela deduplicação).
+
+### Consumo real de IA (tabela `ai_usage`, não estimado)
+
+3 chamadas `signal_search` (`agent: prospecting`, `model: claude-sonnet-5-6`):
+30.711 + 40.604 + 40.651 = **111.966 tokens**; custo real
+103.278 + 104.736 + 103.022 = **311.036 microdólares (~US$ 0,311)**.
+Sem aumento de limite financeiro; dentro da cota diária normal.
+
+### Onde o dono deve revisar
+
+`/sinais`, filtro "Enviado para revisão" (`needs_review`) — os 5 sinais
+novos (Arauco, LG, Yanmar, Grupo Sada, EDC Group). Nenhum foi aceito nem
+descartado por este agente; todos aguardam decisão do dono.
+
+### O que NÃO foi feito nesta rodada (por desenho, não por falha)
+
+- Nenhuma navegação autenticada no LinkedIn (fora do escopo permitido para
+  automação).
+- Nenhuma migração, deploy, push para `main` ou ampliação de biblioteca.
+- Nenhuma mensagem comercial enviada.
+- Nenhum aumento de orçamento/cota além do `--budget 3` escolhido.
