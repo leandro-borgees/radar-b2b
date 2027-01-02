@@ -14,20 +14,20 @@ como pendência.
 ### Inaugurações e expansão (7)
 
 1. `"estamos chegando em"` — **feito** (02/01/2027) — sem achado acionável (só balanços pessoais de fim de ano).
-2. `"próximas inaugurações"` — pendente
-3. `"nova loja em breve"` — pendente
-4. `"novas unidades previstas"` — pendente
+2. `"próximas inaugurações"` — **feito** (02/01/2027) — achou Lojas Renner S.A. (12 inaugurações em dezembro, oportunidade imediata), Grupo Petz Cobasi, Firehouse Subs, Grupo Tonhão Maxi.
+3. `"nova loja em breve"` — **feito** (02/01/2027) — achou Grupo 3D Lab (nova loja em SP, iminente).
+4. `"novas unidades previstas"` — **feito** (02/01/2027) — achou Pratique Fitness (23 unidades até abril), Assaí, Cooper (Pomerode, fevereiro), IPR Blefaroplastia.
 5. `"plano de expansão"` — **feito** (02/01/2027) — achou Grupo Vila Porto (expansão real, galpão em Vila Velha, planos para MG/PE).
-6. `"inauguração da nova unidade"` — pendente
-7. `"em breve nova loja"` — pendente
+6. `"inauguração da nova unidade"` — **feito** (02/01/2027) — achou Grupo Divena (concessionária Mercedes-Benz) e Lojas Avenida.
+7. `"em breve nova loja"` — **feito** (02/01/2027) — achou Novo Atacarejo e Quartmo/Simmons Exclusiva.
 
 ### Compradores históricos e recorrentes (6)
 
 8. `"presenteamos nossos colaboradores"` — **feito** (02/01/2027) — recuperou evidência da Pontosat Internet + achou Nextop e Femath Auto Peças.
 9. `"distribuímos brindes"` — **feito** (02/01/2027) — achou Panini (ativação CCXP) e CHZN (campanha Novembro Azul).
-10. `"presentes para nossos clientes"` — pendente
+10. `"presentes para nossos clientes"` — **feito** (02/01/2027) — achou Versoni Consultoria (kits de fim de ano para clientes, comprovado).
 11. `"kits para colaboradores"` — **feito** (02/01/2027) — sem achado acionável (só fornecedores LATAM se anunciando e uma vaga de emprego).
-12. `"entregamos kits personalizados"` — pendente
+12. `"entregamos kits personalizados"` — **feito** (02/01/2027) — achou Engertal Construtora (kits de programa de liderança).
 13. `"brindamos nossos parceiros"` — pendente
 
 ### Onboarding (4)
@@ -46,7 +46,7 @@ como pendência.
 
 ### Franquias (3)
 
-22. `"nova franquia"` — pendente
+22. `"nova franquia"` — **feito** (02/01/2027) — achou Cultura Inglesa (pipeline ativo de franqueados).
 23. `"unidade franqueada"` — pendente
 24. `"expansão por franquia"` — pendente
 
@@ -58,13 +58,13 @@ como pendência.
 
 ### Kits corporativos (2)
 
-28. `"kit corporativo"` — pendente
+28. `"kit corporativo"` — **feito** (02/01/2027) — sem achado acionável (só fornecedores/concorrentes se anunciando, inclusive LATAM).
 29. `"kits personalizados para empresas"` — pendente
 
 ### RH e endomarketing (2)
 
-30. `"ação de endomarketing"` — pendente
-31. `"campanha de reconhecimento"` — pendente
+30. `"ação de endomarketing"` — **feito** (02/01/2027) — achou YIA (surpresa de Natal) e Umoe Bioenergy (kit de nascimento).
+31. `"campanha de reconhecimento"` — **feito** (02/01/2027) — sem achado acionável (CAIXA Assistência tem campanha de reconhecimento mas sem brinde físico mencionado).
 
 ### Agências de eventos (2)
 
@@ -96,21 +96,33 @@ como pendência.
 ## Resumo numérico (atualizar a cada lote)
 
 - Planejadas: 40
-- Realizadas: 12 (itens 1, 5, 8, 9, 11, 14, 15, 16, 18, 19, 25, 36)
-- Restantes: 28
-- Empresas identificadas nesta fase (12): Brazzo, Eletromidia, Skystone
-  Brasil, Nextop, Femath Auto Peças, Hospital Alemão Oswaldo Cruz, SESI
-  Ceará, Panini, Complexo Hospitalar Zona Norte (CHZN), Grupo Vila Porto,
-  ONIX Tecnologia do Brasil, Soundy Brasil Radiocomunicação (+ recuperação
-  da Pontosat Internet, já conhecida)
-- Evidências pendentes (total acumulado, todas as rodadas): 19
-  (TATÁ Sushi, Tinbol Tintas, Âncora Consórcios, Oxigenar, Vivisol Brasil,
-  Psyqué, Pontosat Internet [evidência recuperada, falta URL], Brazzo,
-  Eletromidia, Skystone Brasil, Nextop, Femath Auto Peças, Hospital Alemão
-  Oswaldo Cruz, SESI Ceará, Panini, CHZN, Grupo Vila Porto, ONIX Tecnologia
-  do Brasil, Soundy Brasil Radiocomunicação)
+- Realizadas: 23 (itens 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 14, 15, 16,
+  18, 19, 22, 25, 28, 30, 31, 36)
+- Restantes: 17 (itens 13, 17, 20, 21, 23, 24, 26, 27, 29, 32, 33, 34, 35,
+  37, 38, 39, 40 — ver lista de categorias acima para a relação exata
+  item a item, que é a fonte de verdade)
+- Empresas identificadas nesta fase (30, todas as rodadas de 02/01/2027):
+  Brazzo, Eletromidia, Skystone Brasil, Nextop, Femath Auto Peças, Hospital
+  Alemão Oswaldo Cruz, SESI Ceará, Panini, Complexo Hospitalar Zona Norte
+  (CHZN), Grupo Vila Porto, ONIX Tecnologia do Brasil, Soundy Brasil
+  Radiocomunicação, Lojas Renner S.A., Grupo Petz Cobasi, Firehouse Subs,
+  Grupo Tonhão Maxi, Grupo 3D Lab, Pratique Fitness, Assaí, Cooper, IPR
+  Blefaroplastia, Grupo Divena, Lojas Avenida, Novo Atacarejo, Quartmo/
+  Simmons Exclusiva, Versoni Consultoria, Engertal Construtora, Cultura
+  Inglesa, YIA, Umoe Bioenergy (+ recuperação da Pontosat Internet, já
+  conhecida de rodada anterior)
+- Evidências pendentes (total acumulado, todas as rodadas): 31
 - Evidências verificadas/recuperadas (texto original confirmado): 1 (Pontosat Internet)
 - Leads importados (aceitos como sinal pronto, com URL): 0
+- Classificação ABC provisória desta leva (não definitiva — dono decide em
+  `/sinais`): cluster A (oportunidade imediata com empresa identificada e
+  data concreta) — Lojas Renner (12 inaugurações em dezembro), Pratique
+  Fitness (23 unidades até abril), Cooper (Pomerode, fevereiro); cluster B
+  (potencial relevante/comprador recorrente/expansão, precisa confirmação)
+  — a maioria dos demais 27 achados; cluster C (comprador histórico,
+  monitoramento de carteira) — nenhum isolado nesta leva (participação em
+  feira não foi tratada como compra recorrente comprovada, por instrução
+  explícita do dono).
 - Custo de IA acumulado nesta fase: R$0 (nenhuma chamada de IA — só busca manual + SQL)
 
 ## Como retomar
