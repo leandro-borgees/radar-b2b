@@ -3,9 +3,6 @@ import type { PGlite } from "@electric-sql/pglite";
 import { createHash } from "node:crypto";
 import { DEFAULT_STAGES } from "../../src/modules/crm/types";
 import { buildMaterial } from "../../src/modules/materials/templates";
-import { PROCESS_CATALOG } from "../../src/modules/processes/catalog";
-import { specSchema as processSchema } from "../../src/modules/processes/contract";
-import { CATALOG as SKILLS } from "../../src/modules/skills/catalog";
 import { USER } from "./fake-supabase";
 
 export const TOKENS = { proposal: "token-ficticio-proposta-00000000", art: "token-ficticio-arte-000000000000", invite: "token-ficticio-convite-000000000000" };
@@ -67,7 +64,6 @@ export async function seed(pg: PGlite) {
   const product = await add("products", { category_id: category.id, slug: "caneca", code: "F-001", name: `${F} Caneca`, description: "produto fictício", material: "cerâmica", variants: ["branca"], engraving_types: ["silk"], min_quantity: 50, published: true, available: true, photos: [`${w}/produtos/caneca.png`] });
   await add("product_commercials", { product_id: product.id, cost_cents: 800, price_tiers: [{ min_quantity: 50, unit_price_cents: 1800 }], min_margin_bps: 2000 });
   await add("kits", { name: `${F} Kit feira`, occasion: "feira", tier: "economy", items: [{ product_id: product.id, quantity: 1 }] });
-  await add("landing_pages", { slug: "feira", title: `${F} Página de campanha`, body: "Texto fictício.", category_id: category.id, published: true });
   const request = await add("quote_requests", { protocol: "F-0001", public_ref: "ref-ficticia", idempotency_key: "qr-1", name: `${F} Visitante`, phone: "5511900000002", opportunity_id: opp.id, product_id: product.id, quantity: 100, origin: { utm_source: "teste" } });
   await add("attachments", { quote_request_id: request.id, storage_path: `${w}/pedidos/logo.png`, file_name: "logo.png", mime_type: "image/png", size_bytes: 100 });
 
@@ -89,8 +85,6 @@ export async function seed(pg: PGlite) {
   await add("campaign_changes", { campaign_id: campaign.id, change: { action: "create" }, actor_id: USER.id });
   await add("ad_authorizations", { connection_id: connection.id, campaign_id: campaign.id, actions: ["pause"], max_daily_budget_cents: 5000, expires_at: at(10) });
   await add("ad_metrics", { channel: "instagram", campaign_external_id: "1", day: day(-1), source: "demo", cost_cents: 1000, impressions: 100, clicks: 5 });
-  await add("ad_search_terms", { campaign_external_id: "1", term: "brinde", day: day(-1), source: "demo", cost_cents: 100, clicks: 1, conversions: 0 });
-  await add("ad_recommendations", { campaign_id: campaign.id, kind: "pause", title: `${F} recomendação`, evidence: "dados de demonstração", window_days: 7, sample_size: 10, dedupe_key: "rec-1", risk: "low", confidence: "low" });
   await add("conversion_events", { opportunity_id: opp.id, provider: "meta", kind: "sale_won", event_id: "ev-1", occurred_at: at(), status: "skipped", detail: "fictício" });
   await add("channel_configs", { channel: "instagram", status: "manual", monthly_cost_cents: 1000, link_url: "https://exemplo.invalid/campanha-com-endereco-muito-comprido-para-testar-quebra-de-linha" });
 
@@ -108,30 +102,22 @@ export async function seed(pg: PGlite) {
   await add("assistant_messages", { user_id: USER.id, role: "user", body: `${F} pergunta` });
   await add("assistant_messages", { user_id: USER.id, role: "assistant", body: `${F} resposta`, sources: [] });
 
-  const task = await add("agent_tasks", { agent: "attendance", kind: "qualify", title: `${F} tarefa`, status: "waiting_approval", summary: "resumo fictício", created_by: USER.id });
-  const run = await add("agent_runs", { task_id: task.id, agent: "attendance", config_version: 1, status: "ok", source: "rules", summary: "fictício", started_at: at(), finished_at: at(), evidence: [], actions: [] });
+  const task = await add("agent_tasks", { agent: "prospecting", kind: "qualify", title: `${F} tarefa`, status: "waiting_approval", summary: "resumo fictício", created_by: USER.id });
+  const run = await add("agent_runs", { task_id: task.id, agent: "prospecting", config_version: 1, status: "ok", source: "rules", summary: "fictício", started_at: at(), finished_at: at(), evidence: [], actions: [] });
   await add("tool_calls", { run_id: run.id, tool: "ler", ok: true, detail: "fictício" });
   await add("approvals", { action_kind: "message.send", subject: "msg-1", title: `${F} aprovação`, content: { texto: "fictício" }, content_hash: "abc", expires_at: at(5), task_id: task.id });
 
   await add("signal_sources", { kind: "rss", name: `${F} RSS`, url: "https://fonte-ficticia.invalid/rss", health: "ok", collection_allowed: true, enabled: true });
   await add("signals", { kind: "exhibiting", company_name: longName, company_id: company.id, description: `${F} vai expor`, source_name: "teste", source_url: "https://fonte-ficticia.invalid/noticia", dedupe_key: "sg-1", city: "São Paulo", zone: "leste", occurs_on: day(30), confidence: 70, score: 60, evidence: "trecho fictício" });
   await add("calendar_events", { name: `${F} Dia do cliente`, year: 2027, month: 9, starts_on: "2027-09-15", category: "seasonal", source_name: "teste", date_status: "confirmed", lead_days: 45 });
-  const competitor = await add("competitors", { name: `${F} Concorrente`, site_url: "https://concorrente-ficticio.invalid" });
-  await add("competitor_observations", { competitor_id: competitor.id, kind: "price", title: `${F} preço`, source_url: "https://concorrente-ficticio.invalid/p", price_cents: 1500, observed_at: at() });
   const brief = await add("creative_briefs", { name: `${F} Briefing`, objective: "divulgar", audience: "expositores", channel: "instagram", product_id: product.id, campaign_id: campaign.id });
   const asset = await add("creative_assets", { brief_id: brief.id, kind: "post", source: "rules", format: "1:1", body: `${F} texto do criativo`, version: 1 });
   const mockup = await add("creative_assets", { quote_id: quote.id, kind: "mockup", source: "upload", storage_path: `${w}/mockups/m.png`, is_simulation: true, format: "1:1", version: 1 });
 
-  const partnership = await add("partnerships", { company_id: company.id, name: `${F} Parceria`, kind: "events", dedupe_key: "pt-1", evidence_url: "https://empresa-ficticia.invalid", evidence: "fictícia", owner_id: USER.id, history: [] });
-  await add("partnership_referrals", { partnership_id: partnership.id, opportunity_id: opp.id, note: "fictício" });
-  const tender = await add("public_tenders", { external_id: "F-1", agency: `${F} Prefeitura`, object: "Aquisição fictícia de brindes", url: "https://pncp.gov.br/app/editais/0", kind: "edital", city: "São Paulo", state: "SP", closes_at: at(15), estimated_cents: 500000, items: [], requirements: [], unknowns: [], changes: [] });
   await add("retention_actions", { company_id: company.id, opportunity_id: opp.id, kind: "repurchase", due_on: day(0), title: `${F} recompra`, basis: "fictício", dedupe_key: "rt-1" });
   const batch = await add("import_batches", { kind: "orders", file_name: "pedidos-ficticios.csv", file_hash: "h1", status: "preview", mapping: {}, total_rows: 1, errors: [] });
   await add("past_orders", { company_id: company.id, contact_id: contact.id, batch_id: batch.id, ordered_on: day(-340), item: `${F} Caneca`, quantity: 100, amount_cents: 100000, external_key: "po-1" });
   await add("protected_accounts", { company_name: `${F} Conta protegida`, partner_id: partner.id });
-  await add("experiments", { name: `${F} Experimento`, hypothesis: "fictícia", metric: "reply", variants: ["A", "B"], status: "running", started_at: at() });
-  await add("strategy_changes", { area: "icp", before: {}, after: {}, reason: "fictício", proposed_by: "analyst" });
-  await add("director_reports", { kind: "weekly", period_start: day(-7), content: {} });
   await add("invites", { email: "convidado@ficticio.invalid", role: "sales", token_hash: sha(TOKENS.invite), expires_at: at(5), created_by: USER.id });
   await add("audit_log", { actor_id: USER.id, action: "teste.semente", entity: "workspace", detail: {} });
   await add("jobs", { kind: "signals.collect", status: "failed", last_error: "erro fictício", attempts: 5 });
@@ -141,45 +127,23 @@ export async function seed(pg: PGlite) {
   await add("research_runs", { request: `${F} pedido que falhou`, provider: "anthropic", model: "ficticio", status: "error", error: "erro fictício" });
   await add("tasks", { title: `${F} alerta: o processamento automático não dá sinal há mais de uma hora`, kind: "system_alert" });
   await add("audit_log", { actor_id: USER.id, action: "operation_time", entity: "operation_time", detail: { day: day(0), activity: `${F} Responder leads e revisar propostas pendentes`, minutes: 30, method: "timed", intervention: "conferir preço", result: "enviado", baselineMinutes: 60 } });
-  await add("director_reports", { kind: "daily", period_start: day(0), content: { priorities: [{ text: `${F} responder lead atrasado`, href: "/hoje", you: true }], risks: ["risco fictício"], week: { from: day(0), to: day(6), objectives: { goals: `${F} meta`, segments: ["feiras"], regions: ["São Paulo"] }, capacity: { perDay: 10, workDays: 5, perWeek: 50, overdueFollowups: 1, openTasks: 2, classA: 1, drafts: 1 }, quotas: { emailPerDay: 20, emailMode: "manual", whatsappPerDay: null }, budget: { spentCents: null, limitCents: null }, channels: [{ channel: "site", label: "Site", leads: 3, won: 1, contacts: 2, replies: 1, spentCents: null, action: "responder mais rápido" }] } } });
   const cycle = await add("agent_tasks", { agent: "director", kind: "director.cycle", title: "Ciclo comercial completo", status: "running", created_by: USER.id, output: { skipped: ["mídia (agente desligado)"] } });
-  await add("agent_tasks", { agent: "attendance", kind: "qualify", title: `${F} etapa do ciclo`, status: "failed", error: "erro-ficticio-sem-espacos-muito-comprido-para-testar-quebra-de-linha-na-tabela-do-ciclo", parent_task_id: cycle.id, depends_on: [cycle.id] });
-  await add("partnerships", { company_id: company2.id, name: `${F} Parceiro achado na web`, kind: "events", dedupe_key: "pt-2", evidence_url: "https://fonte-ficticia.invalid/parceiro", evidence: "A conferir na fonte. trecho fictício", history: [] });
+  await add("agent_tasks", { agent: "prospecting", kind: "qualify", title: `${F} etapa do ciclo`, status: "failed", error: "erro-ficticio-sem-espacos-muito-comprido-para-testar-quebra-de-linha-na-tabela-do-ciclo", parent_task_id: cycle.id, depends_on: [cycle.id] });
 
   // Telas do Radar 3.0: uma linha por tela de detalhe e o mínimo para as listas não ficarem vazias.
-  const skill = await add("skills", { slug: SKILLS[0].slug });
-  const skillVersion = await add("skill_versions", { skill_id: skill.id, number: 1, content: SKILLS[0].spec, content_hash: "h", status: "published", published_at: at() });
-  await add("skill_runs", { skill_id: skill.id, version_id: skillVersion.id, status: "no_ai", dry_run: true });
-  const proc = await add("processes", { slug: PROCESS_CATALOG[0].slug });
-  const procVersion = await add("process_versions", { process_id: proc.id, number: 1, content: processSchema.parse(PROCESS_CATALOG[0].spec), content_hash: "h" });
-  const procTask = await add("agent_tasks", { agent: "director", kind: "process.run", title: `${F} execução de processo`, status: "done", created_by: USER.id });
-  await add("process_runs", { process_id: proc.id, version_id: procVersion.id, task_id: procTask.id, trigger: "manual", slot: "s1", dry_run: true });
-  await add("agent_tasks", { agent: "director", kind: "process.human", title: `${F} revisar abordagens`, status: "waiting_human", created_by: USER.id, parent_task_id: procTask.id, input: { step: PROCESS_CATALOG[0].spec.steps[0].key } });
   await add("quality_findings", { channel: "email", origin: "human", subject_id: "msg-1", content_hash: "h", result: "CORRIGIR", severity: "soft", status: "warned", findings: [{ rule: "promise", severity: "soft", evidence: `${F} entregamos amanhã`, fix: "Confirme o prazo antes de prometer." }] });
   await add("piece_publications", { asset_id: asset.id, channel: "instagram", scheduled_at: at(2), code: "pub-ficticio" });
-  const meeting = await add("meetings", { title: `${F} Reunião de briefing`, company_id: company.id, contact_id: contact.id, opportunity_id: opp.id, consent_basis: "own_notes", consent_confirmed: true, consent_by: USER.id, purpose: "fictícia", retention_until: day(90), source: "notes", transcript_origin: "notes", status: "extracted", segments: [{ speaker: null, start: null, text: "Quer 500 canecas." }], facts_source: "rules",
-    facts: (["proposed", "approved"] as const).map((status, i) => ({ id: `f${i}`, kind: "need", text: `${F} 500 canecas`, segment: 0, quote: "Quer 500 canecas.", at: null, speaker: null, quantity: 500, date: null, cents: null, uncertain: i === 0, status, applied: false })) });
-  const feedback = await add("feedback_items", { source: "email", entry: "manual", dedupe_key: "fb-1", received_on: day(-2), rating: 2, author_label: `${F} Maria`, body: `${F} a entrega atrasou um dia`, contact_id: contact.id, opportunity_id: opp.id, category: "delay", sentiment: "negative", urgency: "high", confidence: "low" });
-  await add("feedback_replies", { feedback_id: feedback.id, body: `${F} resposta em rascunho` });
   const content = buildMaterial("event_checklist", { brand: { name: `${F} Gráfica`, whatsapp: null, site: "https://empresa-ficticia.invalid" }, products: [], kits: [], events: [], today: day() });
   const material = await add("materials", { type: "event_checklist", slug: "checklist", version: 1, title: content.title, content, content_hash: "h", as_of: day(), status: "published", approved_by: USER.id, approved_at: at(), published_at: at() });
-  const landing = (await pg.query<{ id: string }>("select id from landing_pages limit 1")).rows[0].id;
-  const landingVersion = await add("landing_page_versions", { page_id: landing, number: 1, content: { title: `${F} Página de campanha`, body: "Texto fictício.", category_id: category.id } });
-  await add("landing_page_versions", { page_id: landing, number: 2, content: { title: `${F} Página de campanha, segunda versão`, body: "Outro texto fictício.", category_id: category.id } });
-  await add("landing_approvals", { page_id: landing, version_id: landingVersion.id });
-  await pg.query("update landing_pages set published_version_id = $1 where id = $2", [landingVersion.id, landing]);
-  const plan = await add("seasonal_plans", { event_name: `${F} Dia do cliente`, edition: 2027, target_date: "2027-09-15", windows: {} });
-  await add("seasonal_steps", { plan_id: plan.id, key: "arte", title: `${F} aprovar arte`, position: 1, due_on: day(20) });
   await add("company_memory", { company_id: company.id, kind: "preference", key: "cor", value: `${F} prefere azul`, source_type: "manual" });
   await add("editorial_items", { day: day(3), theme: `${F} brindes para feiras`, objective: "awareness", channel: "instagram", product_id: product.id });
 
   const ids = {
-    skill: skill.id, process: proc.id, meeting: meeting.id, feedback: feedback.id, material: material.id, version: landingVersion.id,
+    material: material.id,
     company: company.id, contact: contact.id, event: event.id, source: source.id, opp: opp.id, product: product.id, quote: quote.id,
     order: order.id, campaign: campaign.id, conv: conv.id, message: "", task: task.id, brief: brief.id, asset: asset.id, mockup: mockup.id,
-    art: art.id, partnership: partnership.id, tender: tender.id, batch: batch.id, page: "",
+    art: art.id, batch: batch.id,
     anexo: (await pg.query<{ id: string }>("select id from attachments where opportunity_id=$1", [opp.id])).rows[0].id,
   };
-  ids.page = (await pg.query<{ id: string }>("select id from landing_pages limit 1")).rows[0].id;
   return { full: w, empty: empty.ws, ids };
 }

@@ -54,7 +54,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ o
                 <Field label="Vale até"><input className={inputCls} name="valid_until" type="date" /></Field>
                 <div className="self-end"><button className={buttonCls}>Criar regra</button></div>
               </form>
-              <p className="mt-2 text-xs text-stone-600">Informe ao menos produto, segmento, campanha ou quantidade. A quantidade é a do item com mais unidades; em regra de produto, a soma dos itens dele. A regra vale também para propostas já publicadas, no envio e no aceite.</p>
+              <p className="mt-2 text-xs text-muted">Informe ao menos produto, segmento, campanha ou quantidade. A quantidade é a do item com mais unidades; em regra de produto, a soma dos itens dele. A regra vale também para propostas já publicadas, no envio e no aceite.</p>
             </Card>
           )}
         </div>

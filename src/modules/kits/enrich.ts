@@ -1,6 +1,6 @@
 /** Fila de enriquecimento e importação. Puro: nada é completado por suposição. */
+import { parseVariants } from "@/lib/catalog-url";
 import { toCents } from "@/lib/format";
-import { parseVariants } from "@/modules/site/form";
 import { tiersOf, type CatalogProduct, type PriceTier } from "./rules";
 
 export const GAPS = {

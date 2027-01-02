@@ -8,7 +8,6 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vite
 import { encrypt } from "@/lib/crypto";
 import type { EmailProvider } from "@/modules/cadence/provider";
 import { sendDraft } from "@/modules/cadence/send";
-import { handleWebchat } from "@/modules/attendance/webchat";
 import { DEFAULT_CADENCES } from "@/modules/cadence/rules";
 import { HELD, REFUSED, decide, preflight } from "@/modules/quality/preflight";
 import { checkContent, type Backing } from "@/modules/quality/rules";
@@ -204,15 +203,6 @@ describe("nos pontos de envio", { timeout: 60_000 }, () => {
     const check = (text: string) => preflight(db, ws, { channel: "whatsapp", origin: "automated", subjectId: `d${++n}`, to: conv.phone, text, opportunityId: opp });
     expect((await check("Entrega no dia 20/04.")).allowed).toBe(true);
     expect((await check("Entrega no dia 2.")).allowed).toBe(false);
-  });
-
-  it("pausa de \"Tudo\" cala o assistente do chat", async () => {
-    await pg.query("insert into emergency_stops (workspace_id,channels) values ($1,'{all}')", [ws]);
-    await pg.query("update radar_settings set channels = channels || '{\"webchat\":{\"enabled\":true}}' where workspace_id=$1", [ws]);
-    const limited = { ...db, from: db.from.bind(db), rpc: async () => ({ data: true, error: null }) } as unknown as SupabaseClient;
-    const r = await handleWebchat(limited, { action: "send", slug: "fiscal", messageId: crypto.randomUUID(), text: "Oi" });
-    expect(r).toMatchObject({ handoff: true, messages: [{ from: "visitor" }] });
-    await pg.query("delete from emergency_stops where workspace_id=$1", [ws]);
   });
 
   it("mensagem de outra operação não é enviada", async () => {

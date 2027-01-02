@@ -1,5 +1,4 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { queueConversion } from "@/modules/ads/conversions";
 import { stopEnrollments } from "@/modules/cadence/service";
 import { stopSequences } from "@/modules/whatsapp/sequences";
 import { stageByDefaultName } from "./stages";
@@ -140,8 +139,6 @@ export async function moveStage(db: SupabaseClient, admin: SupabaseClient, works
   if (!data?.length && fromStageId) return false; // mudou de etapa nesse meio-tempo
   if (!data?.length) throw new Error("Sem permissão para alterar a oportunidade.");
   await db.from("activities").insert({ workspace_id: workspaceId, opportunity_id: opportunityId, kind: "stage", body: stage.name });
-  if (qualifies) await queueConversion(admin, { workspaceId, opportunityId, kind: "qualified_quote" });
-  if (wins) await queueConversion(admin, { workspaceId, opportunityId, kind: "sale_won" });
   if (stage.kind === "won" || stage.kind === "lost") {
     await stopSequences(admin, workspaceId, { opportunityId }, stage.kind);
     await stopEnrollments(admin, workspaceId, { opportunityId }, stage.kind);

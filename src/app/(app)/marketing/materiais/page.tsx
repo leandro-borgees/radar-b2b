@@ -5,7 +5,7 @@ import { brl, date } from "@/lib/format";
 import { COMMERCIAL } from "@/lib/roles";
 import { COLUMNS, report, UNAVAILABLE, type Briefing, type Material } from "@/modules/materials/service";
 import { TYPES } from "@/modules/materials/templates";
-import { missingTable } from "@/modules/seasonal/service";
+import { missingTable } from "@/modules/reports/sales";
 import { approve, create, test, withdraw } from "./actions";
 
 const STATUS = { draft: "Rascunho", published: "Publicado", superseded: "Substituído", revoked: "Revogado" } as const;
@@ -50,7 +50,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ o
               <form key={type} action={create}><input type="hidden" name="type" value={type} /><button className={ghostCls}>Gerar: {label}</button></form>
             ))}
           </div>
-          <details className="mb-4 rounded-lg border border-stone-200 bg-white p-3 text-sm">
+          <details className="mb-4 rounded-lg border border-line bg-surface p-3 text-sm">
             <summary className="cursor-pointer">Gerar com briefing ou variação por segmento</summary>
             <form action={create} className="mt-3 grid max-w-2xl gap-3">
               <Field label="Material"><select className={inputCls} name="type">{Object.entries(TYPES).map(([t, label]) => <option key={t} value={t}>{label}</option>)}</select></Field>
@@ -71,18 +71,17 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ o
       {!materials.length && <Empty>Nenhum material gerado.</Empty>}
       <ul className="mb-4 space-y-2">
         {materials.map((m) => (
-          <li key={m.id} className="rounded-lg border border-stone-200 bg-white p-3 text-sm">
+          <li key={m.id} className="rounded-lg border border-line bg-surface p-3 text-sm">
             <div className="flex flex-wrap items-center gap-2">
               <h2 className="font-medium">{m.title} · v{m.version}</h2>
               <Badge tone={m.status === "published" ? "good" : "warn"}>{STATUS[m.status]}</Badge>
             </div>
             <p>Dados de {date(m.as_of)}{m.expires_on && ` · válido até ${date(m.expires_on)}`}</p>
             {briefings.get(m.id) && (
-              <p className="text-stone-600">Briefing: {[briefings.get(m.id)!.segment, briefings.get(m.id)!.objective].filter(Boolean).join(" · ")}</p>
+              <p className="text-muted">Briefing: {[briefings.get(m.id)!.segment, briefings.get(m.id)!.objective].filter(Boolean).join(" · ")}</p>
             )}
             <p>{manager && m.status !== "revoked" && <><Link className="underline" href={`/marketing/materiais/${m.id}/editar`}>Editar (nova versão)</Link> · </>}
-              <a className="underline" href={`/marketing/materiais/${m.id}`} target="_blank">Ver PDF</a>
-              {m.status === "published" && <> · <a className="underline" href={`/s/${workspace.slug}/material/${m.slug}`} target="_blank">Página de captura</a></>}</p>
+              <a className="underline" href={`/marketing/materiais/${m.id}`} target="_blank">Ver PDF</a></p>
             {manager && m.status === "draft" && (
               <form action={approve} className="mt-2 flex flex-wrap items-center gap-3">
                 <input type="hidden" name="id" value={m.id} />

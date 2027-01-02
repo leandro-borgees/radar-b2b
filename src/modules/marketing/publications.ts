@@ -6,13 +6,9 @@
 import { randomBytes } from "node:crypto";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { isOrder } from "@/modules/reports/metrics";
-import { loadOpportunities, loadSales } from "@/modules/reports/sales";
+import { loadOpportunities, loadSales, missingTable } from "@/modules/reports/sales";
 import { chunks, fetchAll } from "@/modules/reports/fetch";
-import { missingTable } from "@/modules/seasonal/due";
-import { preflightPiece } from "@/modules/quality/piece";
-import { qualitySummary, type Reviewer } from "@/modules/quality/preflight";
-import { loadAsset, recheckAsset } from "@/modules/studio/service";
-import { UNAVAILABLE } from "./brand";
+import { loadBrand, restrictedTerms, UNAVAILABLE } from "./brand";
 import { deliveriesFor, type Delivery } from "./deliveries";
 
 /** Canais agendáveis e as UTMs que `classify()` devolve para o mesmo canal. */
@@ -67,24 +63,39 @@ export async function loadPublications(db: SupabaseClient, ws: string, assetId?:
   return { available: true, rows, apiAvailable: api.available };
 }
 
-/** Só a versão aprovada exata, conferida de novo contra o cadastro e a marca. */
-export async function approvedAsset(db: SupabaseClient, ws: string, assetId: string, review?: Reviewer) {
+export type AssetRow = {
+  id: string; brief_id: string | null; kind: string; version: number; body: string | null;
+  storage_path: string | null; status: string; license_note: string | null; is_simulation: boolean;
+};
+const ASSET_COLS = "id,brief_id,kind,version,body,storage_path,status,license_note,is_simulation";
+export async function loadAsset(db: SupabaseClient, ws: string, id: string) {
+  const { data, error } = await db.from("creative_assets").select(ASSET_COLS).eq("workspace_id", ws).eq("id", id).maybeSingle();
+  if (error) throw new Error(error.message);
+  return data as AssetRow | null;
+}
+/** Só o texto: imagem não tem termo restrito verificável por aqui. */
+async function recheckAsset(db: SupabaseClient, ws: string, a: AssetRow) {
+  if (a.kind === "image" || a.kind === "mockup" || !a.body) return [];
+  const { brand } = await loadBrand(db, ws);
+  return restrictedTerms(a.body, brand);
+}
+
+/** Só a versão aprovada exata, conferida de novo contra a marca. */
+export async function approvedAsset(db: SupabaseClient, ws: string, assetId: string) {
   const a = await loadAsset(db, ws, assetId);
   if (!a || !["approved", "exported"].includes(a.status)) return { error: "Só peça aprovada é agendada ou publicada." };
-  if ((await recheckAsset(db, ws, a)).length) return { error: "O cadastro ou a marca mudou depois da aprovação. Crie uma nova versão." };
-  const quality = await preflightPiece(db, ws, a, review);
-  if (!quality.allowed) return { error: quality.reason };
-  return { asset: a, note: qualitySummary(quality) };
+  if ((await recheckAsset(db, ws, a)).length) return { error: "A marca mudou depois da aprovação. Crie uma nova versão." };
+  return { asset: a, note: "" };
 }
 
 export async function schedule(db: SupabaseClient, ws: string, userId: string, input:
-  { assetId: string; channel: string; at: Date; url?: string | null }, now = new Date(), review?: Reviewer) {
+  { assetId: string; channel: string; at: Date; url?: string | null }, now = new Date(), _review?: unknown) {
   if (!(input.channel in PUBLISH_CHANNELS)) return { error: "Escolha o canal." };
   const channel = input.channel as PublishChannel;
   if (!(input.at.getTime() > now.getTime())) return { error: "Escolha uma data futura." };
   const url = input.url?.trim();
   if (url && !/^https?:\/\/\S+$/i.test(url)) return { error: "O endereço de destino precisa começar com http:// ou https://." };
-  const res = await approvedAsset(db, ws, input.assetId, review);
+  const res = await approvedAsset(db, ws, input.assetId);
   if ("error" in res) return { error: res.error! };
   let campaign = "conteudo";
   if (res.asset!.brief_id) {

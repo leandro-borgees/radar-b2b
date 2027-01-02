@@ -1,6 +1,5 @@
-import { Badge, buttonCls, Card, Empty, Field, ghostCls, inputCls, PageHeader, Table } from "@/components/ui";
+import { Badge, Card, Empty, Field, ghostCls, inputCls, NextStepBanner, PageHeader, Table } from "@/components/ui";
 import { Flash } from "@/components/ui";
-import { DirectorReports, type StoredReport } from "./director";
 import { requireContext } from "@/lib/auth";
 import { loadReport, parsePeriod } from "@/modules/reports/data";
 import { CHANNEL, money, percent, Stat } from "./view";
@@ -10,10 +9,6 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ d
   const { supabase, workspace, role } = await requireContext(["owner", "commercial_manager", "finance", "media"]);
   const p = parsePeriod(query, workspace.timezone);
   const r = await loadReport(supabase, workspace.id, role, p, workspace.timezone);
-  const manages = role === "owner" || role === "commercial_manager";
-  const stored = manages ? await supabase.from("director_reports").select("id,kind,period_start,content")
-    .eq("workspace_id", workspace.id).order("period_start", { ascending: false }).limit(12) : null;
-  if (stored?.error) throw new Error(stored.error.message);
   const total = r.spendByChannel.reduce((t, s) => t + s.costCents, 0);
   const spendTable = (title: string, rows: typeof r.spendByChannel) => (
     <Card title={title}>
@@ -36,10 +31,17 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ d
       <form className="mb-4 flex flex-wrap items-end gap-2">
         <Field label="De"><input type="date" name="de" defaultValue={p.from} className={inputCls} /></Field>
         <Field label="Até"><input type="date" name="ate" defaultValue={p.to} className={inputCls} /></Field>
-        <button className={buttonCls}>Aplicar</button>
+        <button className={ghostCls}>Aplicar</button>
       </form>
       {r.demo && <p className="mb-3"><Badge tone="warn">Há dados de demonstração nos valores de mídia e nos resultados após mídia</Badge></p>}
       {r.foreignCurrency > 0 && <p className="mb-3 text-sm">{r.foreignCurrency} linhas em outra moeda ficaram fora das somas.</p>}
+      {r.can.pipeline && (
+        <div className="mb-4"><NextStepBanner>
+          <p className="text-sm font-medium">
+            {r.result.orders} pedido(s) ganhos no período, com {percent(r.qualificationRate)} de taxa de qualificação em {r.entered} oportunidade(s) nova(s).
+          </p>
+        </NextStepBanner></div>
+      )}
       <div className="space-y-4">
         <div className="grid gap-3 md:grid-cols-3">
           {r.can.media && <Stat label="Investimento em mídia" value={money(total)} />}
@@ -87,7 +89,6 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ d
             )}
           </Card>
         )}
-        {stored && <DirectorReports reports={stored.data as StoredReport[]} />}
         <Card title="Como ler as métricas">
           <ul className="list-disc space-y-1 pl-5 text-sm">
             <li>Valor fechado: propostas aprovadas de oportunidades ganhas no período, menos cancelamentos e descontos lançados.</li>

@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { Badge, buttonCls, Card, Empty, Field, Flash, inputCls, PageHeader, Pagination } from "@/components/ui";
+import { Badge, buttonCls, Card, Empty, Field, Flash, ghostCls, inputCls, PageHeader, Pagination } from "@/components/ui";
 import { requireContext } from "@/lib/auth";
 import { date } from "@/lib/format";
 import { COMMERCIAL } from "@/lib/roles";
@@ -32,15 +32,15 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ q
           <option value="">Todas as listas</option>
           {Object.entries(LIST_LABEL).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
         </select>
-        <button className={buttonCls}>Filtrar</button>
+        <button className={ghostCls}>Filtrar</button>
       </form>
       {!data.length ? <Empty>Nenhum evento. Cadastre abaixo, importe um arquivo ou configure uma fonte.</Empty> : (
         <ul className="space-y-2">
           {data.slice(0, SIZE).map((e) => (
             <li key={e.id}>
-              <Link href={`/radar/eventos/${e.id}`} className="block rounded-lg border border-stone-200 bg-white p-3">
+              <Link href={`/radar/eventos/${e.id}`} className="block rounded-lg border border-line bg-surface p-3">
                 <p className="font-medium">{e.name} · {e.edition}</p>
-                <p className="text-sm text-stone-600">{date(e.starts_on)} · {[e.city, e.state].filter(Boolean).join("/") || "cidade não informada"} · verificado em {date(e.verified_at, workspace.timezone)}</p>
+                <p className="text-sm text-muted">{date(e.starts_on)} · {[e.city, e.state].filter(Boolean).join("/") || "cidade não informada"} · verificado em {date(e.verified_at, workspace.timezone)}</p>
                 <p className="mt-1 flex flex-wrap gap-1">
                   <Badge>{LIST_LABEL[e.list_status]}</Badge>
                   {e.date_changed_at && <Badge tone="warn">Data mudou</Badge>}
@@ -52,8 +52,9 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ q
         </ul>
       )}
       <Pagination page={page} hasNext={data.length > SIZE} base={base} />
-      <div className="mt-6">
-        <Card title="Novo evento">
+      <details className="mt-6">
+        <summary className="cursor-pointer text-sm font-semibold text-ink">+ Novo evento</summary>
+        <div className="mt-3"><Card>
           <form action={saveEvent} className="grid gap-3 sm:grid-cols-2">
             <Field label="Nome"><input className={inputCls} name="name" required /></Field>
             <Field label="Organizador"><input className={inputCls} name="organizer" /></Field>
@@ -64,8 +65,8 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ q
             <Field label="Link"><input className={inputCls} type="url" name="url" /></Field>
             <button className={buttonCls + " self-end"}>Registrar evento</button>
           </form>
-        </Card>
-      </div>
+        </Card></div>
+      </details>
     </>
   );
 }

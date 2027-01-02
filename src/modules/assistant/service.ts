@@ -106,7 +106,7 @@ export async function confirmProposal({ db, admin, workspace, userId, handlers, 
       }
       const r = await db.from("tasks").insert({ workspace_id: workspace.id, title: p.title, assignee_id: userId, due_at: due });
       if (r.error) throw new Error(r.error.message);
-      return { ok: "Tarefa criada. Ela aparece na Central de comando.", href: "/comando#tarefas" };
+      return { ok: "Tarefa criada.", href: "/funil" };
     }
     if (p.type === "register_company") {
       const c = await upsertCompany(db, workspace.id, { name: p.name, city: p.city ?? undefined });

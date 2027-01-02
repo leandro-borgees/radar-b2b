@@ -1,7 +1,4 @@
-import { createElement } from "react";
-import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { KitComparison } from "@/app/s/[slug]/kit-comparison";
 import { loadCatalog } from "@/modules/kits/catalog";
 import { evaluateKit, type KitRequest } from "@/modules/kits/configure";
 import { planImport } from "@/modules/kits/enrich";
@@ -10,9 +7,6 @@ import { isOption, productOption, NO_EXTRAS } from "@/modules/sales/briefing";
 import { originOf, reviseOrigins, type Origins } from "@/modules/sales/origins";
 import { createOptionVersion } from "@/modules/sales/quoting";
 import { publicItems } from "@/modules/sales/pricing";
-import { publicKits } from "@/modules/site/kit";
-import { normalize } from "@/modules/site/landing";
-import { submitQuote } from "@/modules/site/submit";
 import { freshDb, seedWorkspace } from "./db-harness";
 import { pgClient } from "./pg-client";
 
@@ -120,34 +114,5 @@ describe("piso de margem na importação de preço", () => {
     expect((await check("8,00"))!.below).toEqual([expect.stringContaining("mínimo 50%")]);
     await s.pg.query("update product_commercials set cost_cents = null where product_id = $1", [s.mug]);
     expect(await check("0,01")).toEqual({ below: [], unknown: true });
-  });
-});
-
-describe("comparação de kits na página pública", () => {
-  it("lista só kits que podem ir ao ar, sem custo, e o pedido aceita o kit comparado", async () => {
-    const s = await scene();
-    const kit = async (name: string, items: object[]) => (await s.pg.query<{ id: string }>(
-      "insert into kits (workspace_id,name,occasion,tier,items) values ($1,$2,'Evento','economy',$3) returning id",
-      [s.ws, name, JSON.stringify(items)])).rows[0].id;
-    const a = await kit("Kit A", [{ product_id: s.mug, per_kit: 1 }]);
-    const b = await kit("Kit B", [{ product_id: s.mug, per_kit: 2 }, { product_id: s.pen, per_kit: 1 }]);
-    const content = normalize({ kit_id: a, compare_kit_ids: [b, a, "lixo"] });
-    expect(content.compare_kit_ids).toEqual([b, a]);
-    const kits = await publicKits(s.db, s.ws, content);
-    expect(kits.map((k) => k.name)).toEqual(["Kit A", "Kit B"]);
-    expect(JSON.stringify(kits)).not.toMatch(/cost|margin|price|500/);
-    const html = renderToStaticMarkup(createElement(KitComparison, { kits, base: "/s/x" }));
-    expect(html).toContain("<caption");
-    expect(html).toContain('scope="row"');
-    expect(html).toContain("não incluído");
-    expect(html).not.toMatch(/custo|margem|R\$/i);
-
-    await s.pg.query("insert into landing_pages (workspace_id,slug,title,published,extras) values ($1,'p','P',true,$2)",
-      [s.ws, JSON.stringify({ kit_id: a, compare_kit_ids: [b] })]);
-    const sent = await submitQuote(s.db, { slug: "origem", page: "p", idempotency_key: crypto.randomUUID(), name: "Ana Souza",
-      phone: "11 98888-7777", kit_interest: b }, null);
-    expect("error" in sent ? sent.error : "").toBe("");
-    const row = (await s.pg.query<{ origin: { landing_kit?: string } }>("select origin from quote_requests")).rows[0];
-    expect(row.origin.landing_kit).toBe(b);
   });
 });

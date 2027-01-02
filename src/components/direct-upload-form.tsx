@@ -41,7 +41,7 @@ export function DirectUploadForm({ prepare, finalize, hidden, accept, button, cl
 
   return (
     <form onSubmit={submit} className={className}>
-      <input type="file" name="file" required accept={accept} aria-label={label} className={inputClassName} disabled={pending} />
+      <input type="file" name="file" required accept={accept} aria-label={label} className={(inputClassName ?? "") + " w-full min-w-0 sm:w-auto"} disabled={pending} />
       <button className={buttonClassName} disabled={pending}>{pending ? "Enviando…" : button}</button>
       {error && <p role="alert" className="w-full text-sm text-red-700">{error}</p>}
     </form>

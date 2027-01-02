@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { manualConnector } from "@/modules/signals/connectors";
-import { classifyFront, dedupe, dedupeKey, KINDS, occasionDate, quality, reason, toOpportunity } from "@/modules/signals/signal";
+import { classifyFront, dedupe, dedupeKey, EVENT_KINDS, KINDS, occasionDate, quality, reason, toOpportunity } from "@/modules/signals/signal";
+import { suggestContactMessage } from "../src/modules/signals/contact";
 
 const base = { kind: "inauguration", companyName: "Padaria São João Ltda", description: "Nova loja", occursOn: "2027-03-10" };
 const one = async (over: Record<string, unknown> = {}) => (await manualConnector.collect({ ...base, ...over }))[0];
@@ -67,5 +68,25 @@ describe("sinais", () => {
     expect(occasionDate("launch", "2026-12-24", "2026-12-25")).toBeNull();
     expect(occasionDate("ad_lead", "2027-03-10", "2026-12-25")).toBeNull();
     expect(occasionDate("campaign", null, "2026-12-25")).toBeNull();
+  });
+});
+
+describe("contexto de evento e mensagem sugerida", () => {
+  it("cita o evento quando houver", () => {
+    const msg = suggestContactMessage({ companyName: "Gráfica Sol", description: "Vai expor na feira.",
+      event: { name: "Feira de Brindes 2027", occursOn: "2027-03-10", city: "São Paulo" } });
+    expect(msg).toContain("Gráfica Sol");
+    expect(msg).toContain("Feira de Brindes 2027");
+  });
+  it("sem evento, usa só a empresa e a descrição do sinal", () => {
+    const msg = suggestContactMessage({ companyName: "Padaria Nova", description: "Vai inaugurar a segunda unidade.", event: null });
+    expect(msg).toContain("Padaria Nova");
+    expect(msg).toContain("inaugurar a segunda unidade");
+    expect(msg).not.toMatch(/null|undefined/);
+  });
+  it("EVENT_KINDS cobre os tipos de participação em evento, não ocasiões próprias da empresa", () => {
+    expect(EVENT_KINDS).toEqual(expect.arrayContaining(["exhibiting", "fair", "sponsor", "organizer", "convention", "university"]));
+    expect(EVENT_KINDS).not.toContain("anniversary");
+    expect(EVENT_KINDS).not.toContain("campaign");
   });
 });

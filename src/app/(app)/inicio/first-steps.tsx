@@ -28,7 +28,7 @@ export async function FirstSteps({ supabase, workspace }: Pick<Ctx, "supabase" |
   const steps: { title: string; state: State; detail: string; href: string }[] = [
     { title: "Dados da operação", state: brand.contact_email || brand.contact_phone ? "done" : "pending",
       detail: "Informe e-mail ou telefone de contato e revise as regras comerciais.", href: "/configuracoes/operacao" },
-    { title: "Seus clientes", state: has(companies), detail: `${companies.count ?? "?"} empresa(s). Importe por planilha.`, href: "/reativacao/importar" },
+    { title: "Seus clientes", state: has(companies), detail: `${companies.count ?? "?"} empresa(s) cadastrada(s).`, href: "/empresas" },
     { title: "Catálogo de brindes", state: has(products), detail: `${products.count ?? "?"} produto(s) publicado(s).`, href: "/catalogo" },
     { title: "Equipe", state: team, detail: `${members.count ?? "?"} pessoa(s) com acesso.`, href: "/configuracoes/equipe" },
     { title: "Primeira oportunidade", state: has(opportunities), detail: "Localize empresas, ou crie pela página de uma empresa ou pelo radar de eventos.", href: "/empresas/localizar" },
@@ -38,10 +38,10 @@ export async function FirstSteps({ supabase, workspace }: Pick<Ctx, "supabase" |
       <Card title="Primeiros passos">
         <ol className="space-y-2 text-sm">
           {steps.map((s, i) => (
-            <li key={s.title} className="flex flex-wrap items-baseline gap-2 border-t border-stone-100 pt-2">
+            <li key={s.title} className="flex flex-wrap items-baseline gap-2 border-t border-line pt-2">
               <Link className="font-medium underline" href={s.href}>{i + 1}. {s.title}</Link>
               <Badge tone={BADGE[s.state][0]}>{BADGE[s.state][1]}</Badge>
-              <span className="text-stone-600">{s.detail}</span>
+              <span className="text-muted">{s.detail}</span>
             </li>
           ))}
         </ol>

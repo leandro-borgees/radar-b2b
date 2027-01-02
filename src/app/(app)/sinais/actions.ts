@@ -3,6 +3,7 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { requireContext } from "@/lib/auth";
 import { done, fail } from "@/lib/flash";
+import { phoneE164 } from "@/lib/format";
 import { COMMERCIAL } from "@/lib/roles";
 import { parseXlsx } from "@/lib/xlsx";
 import { rowsToSignals } from "@/modules/intel/import";
@@ -20,6 +21,18 @@ import { KINDS } from "@/modules/signals/signal";
 
 const back = "/sinais";
 const uuid = (v: unknown) => z.uuid().safeParse(v).data;
+
+export async function saveSignalPhone(form: FormData) {
+  const { supabase, workspace } = await requireContext(COMMERCIAL);
+  const id = uuid(form.get("id"));
+  const phone = phoneE164(String(form.get("phone") ?? ""));
+  if (!id) return fail(back, "Sinal inválido.");
+  if (form.get("phone") && !phone) return fail(back, "Telefone inválido.");
+  const { error } = await supabase.from("signals").update({ phone }).eq("workspace_id", workspace.id).eq("id", id);
+  if (error) return fail(back, error.message);
+  revalidatePath(back);
+  done(back, "Telefone salvo.");
+}
 
 export async function addSignal(form: FormData) {
   const { supabase, workspace } = await requireContext(COMMERCIAL);

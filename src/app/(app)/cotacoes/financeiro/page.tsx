@@ -39,7 +39,7 @@ export default async function Finance() {
               <li key={o.quoteId}><Link className="underline" href={`/cotacoes/${o.quoteId}`}>Orçamento {byId.get(o.quoteId)?.number}</Link>: {brl(o.cents)} vencido desde {date(o.since)}</li>
             ))}</ul>
           )}
-          {undated > 0 && <p className="mt-2 text-xs text-stone-600">{undated} faturamento(s) sem vencimento informado ficam fora do alerta.</p>}
+          {undated > 0 && <p className="mt-2 text-xs text-muted">{undated} faturamento(s) sem vencimento informado ficam fora do alerta.</p>}
         </Card>
       </div>
     </>

@@ -6,7 +6,7 @@ import { requireContext } from "@/lib/auth";
 import { loadContext, purposeOf } from "@/modules/cadence/context";
 import { channelBlock } from "@/modules/cadence/eligibility";
 import { brl, date, today } from "@/lib/format";
-import { confirmedParams, loadConfirmed, quotePath } from "@/modules/meetings/confirmed";
+import { confirmedParams, loadConfirmed, quotePath } from "@/modules/crm/confirmed";
 import { COMMERCIAL } from "@/lib/roles";
 import { uuid } from "@/modules/crm/schemas";
 import { workspaceMembers } from "@/modules/crm/server";
@@ -87,7 +87,7 @@ export default async function Page({ params, searchParams }:
                 <Field label="Rascunho"><textarea className={inputCls} name="draft" rows={4} required maxLength={1500}
                   defaultValue={`Olá! Aqui é da ${workspace.name}. Gostaria de conversar sobre ${o.title}.`} /></Field>
                 <button className={buttonCls}>Abrir no WhatsApp</button>
-                <p className="text-xs text-stone-600">Registra o clique. O envio acontece (ou não) no WhatsApp.</p>
+                <p className="text-xs text-muted">Registra o clique. O envio acontece (ou não) no WhatsApp.</p>
               </form>
             )}
         </Card>
@@ -155,7 +155,7 @@ export default async function Page({ params, searchParams }:
           {!tasks.data?.length ? <Empty>Nenhuma tarefa.</Empty> : (
             <ul className="space-y-2 text-sm">{tasks.data.map((t) => (
               <li key={t.id} className="flex items-center justify-between gap-2">
-                <span className={t.done_at ? "line-through text-stone-500" : ""}>{t.title}{t.due_at && ` · ${date(t.due_at, tz)}`}</span>
+                <span className={t.done_at ? "line-through text-muted" : ""}>{t.title}{t.due_at && ` · ${date(t.due_at, tz)}`}</span>
                 <form action={toggleTask}>{hidden}<input type="hidden" name="task_id" value={t.id} /><input type="hidden" name="done" value={t.done_at ? "0" : "1"} />
                   <button className={ghostCls}>{t.done_at ? "Reabrir" : "Concluir"}</button></form>
               </li>))}</ul>
@@ -180,8 +180,8 @@ export default async function Page({ params, searchParams }:
       <div className="mt-4"><Card title="Histórico">
         {!activities.data?.length ? <Empty>Sem registros ainda.</Empty> : (
           <ol className="space-y-2 text-sm">{activities.data.map((a) => (
-            <li key={a.id} className="border-t border-stone-100 pt-2">
-              <p className="text-xs text-stone-600">{date(a.occurred_at, tz)} · {KIND[a.kind] ?? a.kind} · {actor(a.actor_id)}</p>
+            <li key={a.id} className="border-t border-line pt-2">
+              <p className="text-xs text-muted">{date(a.occurred_at, tz)} · {KIND[a.kind] ?? a.kind} · {actor(a.actor_id)}</p>
               <p className="whitespace-pre-wrap break-words">{a.body}</p>
             </li>))}</ol>
         )}

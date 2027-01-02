@@ -45,11 +45,11 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ d
         </Field>
         <button className={buttonCls}>Ver</button>
       </form>
-      <p className="mb-3 text-sm text-stone-600">
+      <p className="mb-3 text-sm text-muted">
         Contas: {connections.data?.length ? connections.data.map((c) =>
           `${c.display_name} (${c.status === "connected" ? "conectada" : c.status === "demo" ? "demonstração" : "não conectada"}${c.last_checked_at ? `, conferida em ${date(c.last_checked_at, workspace.timezone)}` : ""})`).join("; ") : "nenhuma conta de anúncios configurada."}
       </p>
-      <p className="mb-3 text-sm text-stone-600">
+      <p className="mb-3 text-sm text-muted">
         Atribuição: contam os leads que entraram no período, pela {model === "first" ? "primeira" : "última"} interação. O pedido conta para a campanha
         {windowDays ? ` se fechado em até ${windowDays} dias da entrada do lead` : " quando fechar, sem limite de dias"}.
         {data.outsideWindow > 0 && ` ${data.outsideWindow} pedido(s) do período ficaram fora da janela.`}
@@ -61,14 +61,14 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ d
           {data.paidWithoutCampaign} lead(s) de anúncio sem campanha reconhecida: o custo por lead abaixo fica maior que o real. Confira os UTMs.
         </p>
       )}
-      {data.can.pipeline && <p className="mb-3 text-sm text-stone-600">{data.unknownOrigin} lead(s) de origem desconhecida no período (fora das campanhas).</p>}
+      {data.can.pipeline && <p className="mb-3 text-sm text-muted">{data.unknownOrigin} lead(s) de origem desconhecida no período (fora das campanhas).</p>}
       {data.rows.length ? (
         <div className="space-y-4">
           {data.rows.map((r) => {
             const i = r.indicators, crm = <T,>(v: T) => (data.can.pipeline ? v : null);
             return (
               <Card key={r.campaign} title={name(r.campaign)}>
-                <Table head={["Gasto", "Impressões", "CTR", "CPC", "Leads válidos", "Qualificados", "Orçados", "Pedidos"]}>
+                <Table head={["Gasto", "Impressões", "Taxa de clique", "Custo por clique", "Leads válidos", "Qualificados", "Orçados", "Pedidos"]}>
                   <tr>
                     <td>{r.currency && r.currency !== "BRL" ? `em ${r.currency} (não somado)` : money(i.adSpendCents)}</td>
                     <td>{num(r.impressions)}</td><td>{pct(r.ctr)}</td><td>{money(r.cpcCents)}</td>
@@ -76,9 +76,9 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ d
                   </tr>
                 </Table>
                 <p className="mt-2 text-sm">
-                  CPL {money(crm(i.cplCents))} · Custo por qualificado {money(crm(i.cpqlCents))} · CAC {money(crm(i.cacCents))} ·
+                  Custo por lead {money(crm(i.cplCents))} · Custo por qualificado {money(crm(i.cpqlCents))} · Custo de aquisição {money(crm(i.cacCents))} ·
                   Receita {money(crm(i.revenueCents))} · Margem {money(crm(i.marginCents))} ·
-                  ROAS {crm(i.roas) === null ? "desconhecido" : i.roas!.toLocaleString("pt-BR", { maximumFractionDigits: 2 })}
+                  Retorno de mídia {crm(i.roas) === null ? "desconhecido" : i.roas!.toLocaleString("pt-BR", { maximumFractionDigits: 2 })}
                 </p>
                 {r.diagnoses.map((d) => (
                   <details key={d.kind} className="mt-2 text-sm">
@@ -93,9 +93,9 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ d
           })}
         </div>
       ) : <Empty>Sem campanhas com métricas ou leads no período. Importe métricas em Desempenho e conversões.</Empty>}
-      <p className="mt-4 text-sm text-stone-600">
+      <p className="mt-4 text-sm text-muted">
         Mínimos por etapa: {FUNNEL.impressions} impressões, {FUNNEL.clicks} cliques, {FUNNEL.leads} leads, {FUNNEL.qualified} qualificados, {FUNNEL.quoted} orçamentos maduros ({FUNNEL.maturityDays} dias).
-        Mudanças de verba ou status continuam só em <Link className="underline" href="/anuncios/autorizacoes">Autorizações</Link>.
+        Mudanças de verba ou campanha são feitas no gerenciador da plataforma.
       </p>
     </>
   );

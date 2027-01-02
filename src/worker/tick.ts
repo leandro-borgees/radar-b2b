@@ -1,17 +1,9 @@
 import { backoffSeconds, type Job, type ModuleJobs } from "@/lib/jobs";
 import { adminClient } from "@/lib/supabase/admin";
 import { jobs as agents } from "@/modules/agents/jobs";
-import { jobs as director } from "@/modules/director/jobs";
 import { jobs as intel } from "@/modules/intel/jobs";
 import { jobs as cadence } from "@/modules/cadence/jobs";
-import { jobs as attendance } from "@/modules/attendance/jobs";
 import { jobs as marketing } from "@/modules/marketing/jobs";
-import { jobs as studio } from "@/modules/studio/jobs";
-import { jobs as partnerships } from "@/modules/partnerships/jobs";
-import { jobs as tenders } from "@/modules/tenders/jobs";
-import { jobs as retention } from "@/modules/retention/jobs";
-import { jobs as seasonal } from "@/modules/seasonal/jobs";
-import { jobs as learning } from "@/modules/learning/jobs";
 import { jobs as scoring } from "@/modules/scoring/jobs";
 import { jobs as ads } from "@/modules/ads/jobs";
 import { jobs as contacts } from "@/modules/contacts/jobs";
@@ -21,16 +13,13 @@ import { beat, heartbeatGap, raiseAlerts } from "@/modules/health/service";
 import { EmergencyHold, parkJob } from "@/modules/maintenance/emergency";
 import { runPool } from "./pool";
 import { holdIfPaused, jobChannel } from "@/modules/maintenance/pause";
-import { jobs as connectors } from "@/modules/connectors/jobs";
-import { jobs as meetings } from "@/modules/meetings/jobs";
 import { jobs as radar } from "@/modules/radar/jobs";
-import { jobs as reactivation } from "@/modules/reactivation/jobs";
-import { jobs as processes } from "@/modules/processes/jobs";
 import { jobs as pncp } from "@/modules/signals/pncp-jobs";
 import { jobs as whatsapp } from "@/modules/whatsapp/jobs";
+import { jobs as prospecting } from "@/modules/prospecting/jobs";
 
-const modules: ModuleJobs[] = [radar, whatsapp, ads, reactivation, maintenance, contacts, pncp,
-  agents, director, intel, cadence, attendance, marketing, studio, partnerships, tenders, retention, learning, scoring, processes, seasonal, connectors, meetings];
+const modules: ModuleJobs[] = [radar, whatsapp, ads, maintenance, contacts, pncp,
+  agents, intel, cadence, marketing, scoring, prospecting];
 const handlers = Object.assign({}, ...modules.map((m) => m.handlers));
 const db = adminClient();
 

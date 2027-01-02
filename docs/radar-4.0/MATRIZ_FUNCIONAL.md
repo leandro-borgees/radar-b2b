@@ -1,5 +1,7 @@
 # Matriz funcional — 4.0
 
+> **Atualização de 28/12/2026 (simplificação):** nesta branch saíram módulos inteiros (diretor, Skills, processos, estúdio, atendimento, reputação, conectores Google, reuniões, sazonal, aprendizado, site público, licitações, parceiros, reativação) e anúncios ficaram só com conexão, leitura de métricas e funil. Linhas que citam esses módulos, telas ou flags são registro do estado da 3.8 e não refletem o código atual. Motivo e escopo: [design](../superpowers/specs/2026-12-28-simplificacao-radar-design.md); estado e pendências: [CONTINUACAO](CONTINUACAO.md).
+
 Estados de código: **SEM LACUNA NOMEADA** = as lacunas conhecidas foram fechadas (não houve auditoria subrequisito a subrequisito do prompt); **PARCIAL** = falta algo citado. N1 = teste local (PGlite, provedores imitados); resultado final em [EXECUCAO](EXECUCAO.md). N2/N3/N4 e ativação estão detalhados em [HOMOLOGACAO](HOMOLOGACAO.md) e [ATIVACAO](ATIVACAO.md). Responsável: C código, D dono, P provedor.
 
 **Ainda não feito:** a matriz dos subrequisitos originais do prompt 3.0 (arquivo não disponível na sessão) e a recontagem dos 69 requisitos da 2.2 (ver [REGULARIZACAO](REGULARIZACAO_2.2.md)).

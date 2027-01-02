@@ -4,21 +4,17 @@
  * Nada aqui roda sozinho: a retenção só lista candidatos para revisão.
  * Exige cliente service_role; workspaceId resolvido no servidor.
  */
-import { revoke as revokeMeeting } from "@/modules/meetings/service";
-import { anonymizeLandingEvents } from "@/modules/site/landing";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { phoneE164 } from "@/lib/format";
 import { hasSuppression, suppress, suppressionValues } from "@/modules/contacts/suppression";
 import { DECLINED } from "@/modules/sales/proposal-public";
 import { chunks, fetchAll } from "@/modules/reports/fetch";
 import { removeAttachments } from "./retention";
-import { removeContent } from "@/modules/reputation/service";
 
 export const ANONYMOUS = "Titular anonimizado";
 export const REMOVED = "[removido]";
 /** O que a anonimização não alcança: precisa de revisão manual quando o pedido exigir. */
 export const NOT_COVERED = [
-  "Reuniões sem vínculo com o contato ou com uma oportunidade dele que citem a pessoa: revise em Reuniões.",
   "Artes, mockups e o conteúdo dos arquivos anexados (anexos só são apagados se você marcar a opção)",
   "Apelidos não informados no pedido e grafias diferentes (erros, sem acento)",
   "Primeiro nome ou apelido em registros sem ligação com o titular",
@@ -71,31 +67,12 @@ async function linked(db: SupabaseClient, ws: string, c: Contact) {
   const quoteIds = quotes.map((q) => q.id as string);
   const quoteVersions = await by("quote_versions", "quote_id", quoteIds);
 
-  // Feedback (0040): vinculado, ou sem vínculo mas com o nome completo ou o e-mail do titular como autor.
-  let feedback: Row[] = [], feedbackReplies: Row[] = [], feedbackTestimonials: Row[] = [];
-  if (await hasTable(db, "feedback_items")) {
-    const namesakes = await by("contacts", "name", [c.name]);
-    const authors = [c.email, namesakes.some((x) => x.id !== c.id) || c.name === ANONYMOUS ? null : c.name].filter((v): v is string => !!v);
-    const byAuthor = (await Promise.all(authors.map((a) => fetchAll<Row>((from, to) => db.from("feedback_items").select("*")
-      .eq("workspace_id", ws).ilike("author_label", a.replace(/[\\%_]/g, "\\$&")).order("id").range(from, to))))).flat();
-    // Registro vinculado a outro contato não é do titular, mesmo no pedido dele.
-    feedback = merge(await by("feedback_items", "contact_id", [c.id]),
-      merge(await by("feedback_items", "opportunity_id", oppIds), byAuthor).filter((f) => !f.contact_id));
-    feedbackReplies = await by("feedback_replies", "feedback_id", feedback.map((f) => f.id as string));
-    if (await hasTable(db, "feedback_testimonials")) {
-      feedbackTestimonials = await by("feedback_testimonials", "feedback_id", feedback.map((f) => f.id as string));
-    }
-  }
-
   return {
-    feedback, feedbackReplies, feedbackTestimonials,
     opportunities, conversations, quoteRequests, attachments, sharedPhone: shared, quotes,
     proposalDecisions: await by("proposal_decisions", "quote_version_id", quoteVersions.map((v) => v.id as string)),
     artDecisions: (await by("art_versions", "quote_id", quoteIds)).filter((a) => a.decided_by_name || a.comment || a.token_hash),
     proposalLinks: await by("proposal_links", "quote_id", quoteIds),
     tasks: await by("tasks", "opportunity_id", oppIds),
-    // Plano do diretor (0032): copia nome e histórico da oportunidade.
-    directorItems: await hasTable(db, "director_items") ? await by("director_items", "opportunity_id", oppIds) : [],
     evidence: await by("contact_evidence", "contact_id", [c.id]),
     messages: await by("messages", "conversation_id", conversations.map((x) => x.id as string)),
     outreach: await by("outreach_messages", "contact_id", [c.id]),
@@ -108,12 +85,6 @@ async function linked(db: SupabaseClient, ws: string, c: Contact) {
     // Capturas de materiais (0037), sem o hash do link.
     materialDownloads: (await hasTable(db, "material_downloads") ? await by("material_downloads", "contact_id", [c.id]) : [])
       .map((r): Row => ({ ...r, token_hash: undefined })),
-    // Reuniões e itens lidos das contas Google (0039).
-    ...(await hasTable(db, "meetings")
-      // Pelo vínculo direto e pelas oportunidades da pessoa.
-      ? { meetings: [...new Map([...await by("meetings", "contact_id", [c.id]), ...await by("meetings", "opportunity_id", oppIds)]
-          .map((m) => [m.id, m])).values()], connectorItems: await connectorItemsOf(db, ws, c) }
-      : { meetings: [] as Row[], connectorItems: [] as Row[] }),
     // Memória da empresa e recomendações de kit (0036). Sem as tabelas, não há o que tratar.
     ...(await hasTable(db, "company_memory")
       ? { companyMemory: await by("company_memory", "contact_id", [c.id]),
@@ -136,21 +107,6 @@ function isSubject(typed: unknown, name: string, aliases: string[]) {
   const own = new Set([name, ...aliases].flatMap(tokens));
   const parts = typeof typed === "string" ? tokens(typed) : [];
   return parts.length > 0 && parts.every((p) => own.has(p));
-}
-
-/** Itens do Gmail, Drive e Agenda ligados à pessoa pelo vínculo ou pelo endereço. */
-async function connectorItemsOf(db: SupabaseClient, ws: string, c: Contact) {
-  const found = new Map<unknown, Row>();
-  const add = (rows: Row[]) => rows.forEach((r) => found.set(r.id, r));
-  add(ok<Row[]>(await db.from("connector_items").select("*").eq("workspace_id", ws).eq("contact_id", c.id).limit(1000)));
-  const email = c.email?.toLowerCase();
-  if (email) {
-    const like = ok<Row[]>(await db.from("connector_items").select("*").eq("workspace_id", ws)
-      .ilike("emails", `%${email.replace(/[\\%_]/g, "\\$&")}%`).limit(1000));
-    // "ana@x" também casa "mariana@x": vale só o endereço exato.
-    add(like.filter((r) => String(r.emails).split(" ").includes(email)));
-  }
-  return [...found.values()];
 }
 
 /** Rascunhos e eventos preparados para o Google (0062) que levam o endereço do titular. */
@@ -225,13 +181,10 @@ const PREVIEW_LABEL: Record<string, string> = {
   conversations: "Conversas (telefone trocado e conversa encerrada)", outreach_messages: "Abordagens enviadas ou preparadas",
   cadence_enrollments: "Cadências interrompidas", sequences: "Sequências interrompidas", quote_requests: "Pedidos de cotação",
   opportunities: "Oportunidades (textos revisados)", activities: "Atividades (texto apagado)", lead_qualifications: "Qualificações",
-  conversion_events: "Conversões", tasks: "Tarefas (título revisado)", director_items: "Itens do plano do diretor",
-  director_briefings: "Briefings do diretor", director_reports: "Relatórios do diretor", proposal_decisions: "Decisões de proposta",
+  conversion_events: "Conversões", tasks: "Tarefas (título revisado)", proposal_decisions: "Decisões de proposta",
   art_versions: "Artes (decisão e link)", proposal_links: "Links de proposta revogados", material_downloads: "Capturas de materiais",
-  meetings: "Reuniões (texto e áudio revogados)", connector_items: "E-mails, arquivos e eventos do Google (conteúdo apagado)",
   google_writes: "Rascunhos e eventos preparados para o Google (excluídos)", company_memory: "Memória da empresa (excluída)",
-  kit_recommendations: "Recomendações de kit", feedback_items: "Avaliações e comentários", feedback_replies: "Respostas a avaliações",
-  feedback_testimonials: "Depoimentos (saem do ar)", contact_evidence: "Comprovantes de origem (excluídos)",
+  kit_recommendations: "Recomendações de kit", contact_evidence: "Comprovantes de origem (excluídos)",
   reactivation_drafts: "Rascunhos de reativação da empresa (excluídos)", agent_tasks: "Tarefas dos agentes", agent_runs: "Execuções dos agentes",
   tool_calls: "Registro de ferramentas", skill_runs: "Execuções de Skills", agent_memory: "Memória dos agentes",
   webhook_events: "Eventos recebidos de provedores", assistant_messages: "Conversas com o assistente", jobs: "Fila (itens encerrados)",
@@ -254,15 +207,15 @@ export async function previewAnonymization(db: SupabaseClient, ws: string, conta
     ["contacts", [c]], ["messages", d.messages], ["conversations", d.conversations], ["outreach_messages", d.outreach],
     ["cadence_enrollments", d.enrollments.filter((e) => e.status !== "done")], ["sequences", d.sequences.filter((e) => e.status !== "done")],
     ["quote_requests", d.quoteRequests], ["opportunities", d.opportunities], ["activities", d.activities.filter((a) => a.kind !== "stage")],
-    ["lead_qualifications", d.qualifications], ["conversion_events", d.conversions], ["tasks", d.tasks], ["director_items", d.directorItems],
+    ["lead_qualifications", d.qualifications], ["conversion_events", d.conversions], ["tasks", d.tasks],
     ["proposal_decisions", d.proposalDecisions.filter((r) => isSubject(r.decided_by_name, name, []))],
     ["art_versions", d.artDecisions.filter((r) => r.token_hash || isSubject(r.decided_by_name, name, []))],
     ["proposal_links", d.proposalLinks.filter((l) => !l.revoked_at)], ["material_downloads", d.materialDownloads],
-    ["meetings", d.meetings], ["connector_items", d.connectorItems], ["google_writes", await googleWritesOf(db, ws, c.email)],
-    ["company_memory", d.companyMemory], ["kit_recommendations", d.kitRecommendations], ["feedback_items", d.feedback],
+    ["google_writes", await googleWritesOf(db, ws, c.email)],
+    ["company_memory", d.companyMemory], ["kit_recommendations", d.kitRecommendations],
     ["contact_evidence", d.evidence],
     ["reactivation_drafts", c.company_id
-      ? ok(await db.from("reactivation_drafts").select("id").eq("workspace_id", ws).eq("company_id", c.company_id)) : []],
+      ? ok(await db.from("reactivation_drafts").select("id:company_id").eq("workspace_id", ws).eq("company_id", c.company_id)) : []],
   ];
   for (const [table, list] of rows) add(table, list.map((r) => r.id));
   await scrubMentions(db, ws, c, d.sharedPhone, add);
@@ -308,7 +261,6 @@ export async function anonymizeSubject(
       ...(String(q.document ?? "").replace(/\D/g, "").length === 14 ? {} : { document: null }),
     });
   }
-  await anonymizeLandingEvents(db, ws, d.quoteRequests.map((q) => q.id as string));
   // Repetição (ex.: apelido lembrado depois): o cadastro já não tem nome, só os apelidos valem.
   const name = c.name === ANONYMOUS ? "" : c.name.trim();
   const aliases = (options.aliases ?? []).map((a) => a.trim()).filter((a) => a.length > 1);
@@ -327,20 +279,6 @@ export async function anonymizeSubject(
   await patch("conversion_events", ids(d.conversions), { payload: {} });
   await patch("conversion_events", ids(d.conversions.filter((e) => e.status === "pending")), { status: "skipped", detail: reason });
   for (const t of d.tasks) await patch("tasks", [t.id], { title: scrub(t.title) });
-  // Itens do diretor e a Skill que a aprovação disparou (leva o histórico como entrada).
-  for (const i of d.directorItems) {
-    await patch("director_items", [i.id], {
-      title: scrub(i.title), next_action: scrub(i.next_action), dependency: scrub(i.dependency), note: scrub(i.note),
-      reasons: JSON.stringify((i.reasons as { factor: string; reason: unknown }[]).map((r) => ({ ...r, reason: scrub(r.reason) }))),
-    });
-  }
-  const skillTasks = d.directorItems.flatMap((i) => (i.skill_task_id ? [i.skill_task_id as string] : []));
-  await patch("agent_tasks", skillTasks, { input: {}, output: null, summary: null, error: null });
-  if (skillTasks.length && await hasTable(db, "skill_runs")) {
-    for (const part of chunks(skillTasks)) {
-      ok(await db.from("skill_runs").update({ input: {}, output: null, error: null }).eq("workspace_id", ws).in("task_id", part));
-    }
-  }
   // O marcador de recusa fica: ele decide o estado da proposta.
   const mine = (rows: Row[]) => rows.filter((r) => isSubject(r.decided_by_name, name, aliases));
   const free = (r: Row) => (String(r.comment ?? "").startsWith(DECLINED) ? DECLINED : null);
@@ -364,22 +302,9 @@ export async function anonymizeSubject(
       origin: { channel: (m.origin as { channel?: string } | null)?.channel ?? "unknown" },
     });
   }
-  // Reuniões: mesma revogação da tela (texto, áudio e memória). Dos itens do Google fica só o identificador.
-  for (const m of d.meetings) {
-    await revokeMeeting(db, ws, String(m.id));
-    await patch("meetings", [m.id], { title: REMOVED, purpose: REMOVED });
-  }
-  // Tarefas e lembretes criados a partir desses itens levam o título deles.
-  await patch("tasks", ids(d.connectorItems), { title: REMOVED });
-  for (const part of chunks(ids(d.connectorItems) as string[])) {
-    ok(await db.from("tasks").update({ title: REMOVED }).eq("workspace_id", ws).in("dedupe_key", part.map((id) => `calendar:${id}`)));
-  }
   for (const part of chunks((await googleWritesOf(db, ws, c.email)).map((r) => r.id as string))) {
     ok(await db.from("google_writes").delete().eq("workspace_id", ws).in("id", part));
   }
-  await patch("connector_items", ids(d.connectorItems), {
-    erased_at: new Date().toISOString(), title: REMOVED, data: {}, emails: "", company_id: null, contact_id: null, opportunity_id: null,
-  });
   // Links em aberto não valem mais.
   const now = new Date().toISOString();
   await patch("proposal_links", ids(d.proposalLinks.filter((l) => !l.revoked_at)), { revoked_at: now });
@@ -389,7 +314,6 @@ export async function anonymizeSubject(
     for (const part of chunks(ids(d.companyMemory) as string[])) ok(await db.from("company_memory").delete().eq("workspace_id", ws).in("id", part));
   }
   await patch("kit_recommendations", ids(d.kitRecommendations), { brief: {} });
-  await removeContent(db, ws, ids(d.feedback) as string[]);
   // Antes de apagar o contato: se falhar aqui, ele ainda identifica o que falta.
   await scrubMentions(db, ws, c, d.sharedPhone);
   if (c.company_id) ok(await db.from("reactivation_drafts").delete().eq("workspace_id", ws).eq("company_id", c.company_id));
@@ -461,20 +385,6 @@ async function scrubMentions(db: SupabaseClient, ws: string, c: Contact, sharedP
   const skills = await db.from("skill_runs").select("id").limit(1);
   if (!skills.error) await scrub("skill_runs", ["input", "output", "error"], { input: {}, output: null, error: null });
   else if (!["42P01", "PGRST205"].includes(skills.error.code ?? "")) throw new Error(skills.error.message);
-  // Corpo de e-mail e texto de documento (0039) podem citar quem não está nos endereços. O item é apagado
-  // inteiro e marcado, para a próxima sincronização não trazer de volta.
-  if (await hasTable(db, "connector_items")) {
-    // Linhas quebradas no meio do nome contam como espaço.
-    const flat = (v: unknown) => JSON.stringify(v ?? "").replace(/(?:\\[nrt]|\s)+/g, " ").toLowerCase();
-    const cited = (await fetchAll<Row>((a, b) => db.from("connector_items").select("id,title,data").eq("workspace_id", ws).order("id").range(a, b) as never))
-      .filter((r) => terms.some((t) => flat([r.title, r.data]).includes(t)));
-    const citedIds = cited.map((r) => r.id as string);
-    await write("connector_items", cited, { erased_at: new Date().toISOString(), title: REMOVED, data: {}, emails: "" });
-    for (const part of tally ? [] : chunks(citedIds)) {
-      ok(await db.from("tasks").update({ title: REMOVED }).eq("workspace_id", ws).in("id", part));
-      ok(await db.from("tasks").update({ title: REMOVED }).eq("workspace_id", ws).in("dedupe_key", part.map((id) => `calendar:${id}`)));
-    }
-  }
   if (await hasTable(db, "google_writes")) {
     const rows = await fetchAll<Row>((a, b) => db.from("google_writes").select("id,payload").eq("workspace_id", ws).order("id").range(a, b) as never);
     const cited = rows.filter((r) => terms.some((t) => JSON.stringify(r.payload).toLowerCase().includes(t))).map((r) => r.id as string);
@@ -482,15 +392,8 @@ async function scrubMentions(db: SupabaseClient, ws: string, c: Contact, sharedP
     for (const part of tally ? [] : chunks(cited)) ok(await db.from("google_writes").delete().eq("workspace_id", ws).in("id", part));
   }
   await rewrite("agent_memory", "value");
-  await rewrite("director_reports", "content");
   // Cenários salvos (0045): o nome é digitado por pessoa.
   if (await hasTable(db, "simulator_scenarios")) await rewrite("simulator_scenarios", "name");
-  // Briefing e plano do diretor (0032). Sem as tabelas, não há o que apagar.
-  const director = await db.from("director_items").select("id").limit(1);
-  if (!director.error) {
-    await rewrite("director_briefings", "content");
-    for (const column of ["title", "note", "next_action"]) await rewrite("director_items", column);
-  } else if (!["42P01", "PGRST205"].includes(director.error.code ?? "")) throw new Error(director.error.message);
   // Regras de processos (0034): texto escrito por pessoas pode citar o titular. O hash fica marcado.
   const processes = await db.from("process_versions").select("id").limit(1);
   if (!processes.error) {
@@ -502,16 +405,6 @@ async function scrubMentions(db: SupabaseClient, ws: string, c: Contact, sharedP
   if (await hasTable(db, "company_memory")) {
     for (const column of ["key", "value", "source_url"]) await rewrite("company_memory", column);
     await rewrite("kit_recommendations", "brief");
-  }
-  // Feedback (0040): registros de outras pessoas podem citar o titular.
-  if (await hasTable(db, "feedback_items")) {
-    for (const column of ["author_label", "body", "resolution_note", "lesson", "testimonial_consent_note"]) await rewrite("feedback_items", column);
-    await rewrite("feedback_replies", "body");
-    if (await hasTable(db, "feedback_testimonials")) {
-      // Depoimento que cita o titular sai do ar.
-      const cited = await find("feedback_testimonials", ["quote", "display_name", "consent_note"]);
-      await write("feedback_testimonials", cited, { quote: REMOVED, display_name: "", consent_note: REMOVED, revoked_at: new Date().toISOString() });
-    }
   }
   // Fila: só o que já terminou.
   const jobs = await find("jobs", ["status", "payload", "last_error"], (r) => !["done", "failed", "cancelled"].includes(String(r.status)));

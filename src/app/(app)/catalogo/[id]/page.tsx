@@ -2,8 +2,7 @@
 import { notFound } from "next/navigation";
 import { buttonCls, Card, Field, Flash, ghostCls, inputCls, PageHeader } from "@/components/ui";
 import { requireContext } from "@/lib/auth";
-import { catalogUrl, PRODUCT_COLUMNS, type Product } from "@/modules/site/data";
-import { formatCustomFields } from "@/modules/site/form";
+import { catalogUrl, formatCustomFields, PRODUCT_COLUMNS, type Product } from "@/lib/catalog-url";
 import { COMMERCIAL_COLUMNS } from "@/modules/kits/catalog";
 import { formatTiers } from "@/modules/kits/enrich";
 import { currentCosts, type SupplierCost } from "@/modules/kits/costs";
@@ -55,7 +54,7 @@ export default async function EditProduct({ params, searchParams }: { params: Pr
         </div>
         <form action={addPhoto} className="flex flex-wrap gap-2">
           <input type="hidden" name="id" value={p.id} />
-          <input type="file" name="photo" required accept="image/png,image/jpeg,image/webp" aria-label="Foto" />
+          <input type="file" name="photo" required accept="image/png,image/jpeg,image/webp" aria-label="Foto" className="w-full min-w-0 sm:w-auto" />
           <button className={buttonCls}>Enviar foto (até 4 MB)</button>
         </form>
       </Card>
@@ -111,7 +110,7 @@ export default async function EditProduct({ params, searchParams }: { params: Pr
               <Field label="Tamanho ou dimensões"><input className={inputCls} name="size_label" maxLength={120} defaultValue={s?.size_label ?? ""} placeholder="não informado" /></Field>
               {graded && <Field label="Nota de qualidade (1 a 5, dada pela equipe)"><select className={inputCls} name="quality_grade" defaultValue={s?.quality_grade ?? ""}>
                 <option value="">Não informada</option>{[1, 2, 3, 4, 5].map((n) => <option key={n} value={n}>{n}</option>)}</select></Field>}
-              {s?.stock_checked_on && <p className="text-sm text-stone-600 md:col-span-3">Estoque informado em {s.stock_checked_on.split("-").reverse().join("/")}.</p>}
+              {s?.stock_checked_on && <p className="text-sm text-muted md:col-span-3">Estoque informado em {s.stock_checked_on.split("-").reverse().join("/")}.</p>}
               <button className={buttonCls}>Salvar estoque e tamanho</button>
             </form>
           )}
@@ -121,7 +120,7 @@ export default async function EditProduct({ params, searchParams }: { params: Pr
         <Card title="Custo por fornecedor, faixa e versão (interno)">
           {costs.error ? <p className="text-sm">Depende da migração 0059. Vale o custo unitário acima.</p> : (
             <>
-              <p className="mb-2 text-sm text-stone-600">Havendo linhas aqui, elas substituem o custo unitário: vale o fornecedor preferencial ou, sem ele, o maior custo da quantidade. Quantidade sem faixa fica sem custo.</p>
+              <p className="mb-2 text-sm text-muted">Havendo linhas aqui, elas substituem o custo unitário: vale o fornecedor preferencial ou, sem ele, o maior custo da quantidade. Quantidade sem faixa fica sem custo.</p>
               <ul className="mb-3 text-sm">{currentCosts((costs.data ?? []) as SupplierCost[]).map((r) => (
                 <li key={`${r.supplier}-${r.min_quantity}`}>{r.supplier} (versão {r.version}{r.preferred && ", preferencial"}): a partir de {r.min_quantity} un., {brl(Number(r.cost_cents))}</li>
               ))}</ul>

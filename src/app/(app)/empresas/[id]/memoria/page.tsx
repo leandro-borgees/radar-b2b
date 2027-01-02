@@ -7,7 +7,7 @@ import { COMMERCIAL } from "@/lib/roles";
 import { CONFIDENCE, KINDS, loadMemory, SOURCES, STATUS } from "@/modules/companies/memory";
 import { uuid } from "@/modules/crm/schemas";
 import { workspaceMembers } from "@/modules/crm/server";
-import { createFact, fixFact, removeFact, repurchaseOpportunity, toggleMemory } from "./actions";
+import { createFact, fixFact, removeFact, toggleMemory } from "./actions";
 
 const options = (map: Record<string, string>) => Object.entries(map).map(([k, v]) => <option key={k} value={k}>{v}</option>);
 
@@ -41,9 +41,7 @@ export default async function Page({ params, searchParams }:
         <Card title="Alertas de recompra e ocasião">
           {!m.repurchase.length ? <Empty>Nenhum alerta aberto. A rotina de pós-venda os cria a partir das compras.</Empty> : (
             <ul className="space-y-3 text-sm">{m.repurchase.map((a) => (
-              <li key={a.id}><p><strong>{a.title}</strong> · a partir de {date(a.due_on)}</p><p className="text-stone-600">Evidência: {a.basis}</p>
-                <form action={repurchaseOpportunity}>{company}<input type="hidden" name="action_id" value={a.id} />
-                  <button className={ghostCls}>Criar oportunidade sugerida e tarefa</button></form></li>))}</ul>
+              <li key={a.id}><p><strong>{a.title}</strong> · a partir de {date(a.due_on)}</p><p className="text-muted">Evidência: {a.basis}</p></li>))}</ul>
           )}
         </Card>
         <Card title="Informações registradas">
@@ -52,7 +50,7 @@ export default async function Page({ params, searchParams }:
               <li key={f.id}>
                 <p><Badge tone={f.status === "current" ? "good" : f.status === "contested" ? "warn" : "neutral"}>{STATUS[f.status]}</Badge>{" "}
                   {KINDS[f.kind]} · {f.key}: <strong>{f.value}</strong>{f.sensitivity === "restricted" && " (restrito)"}</p>
-                <p className="text-stone-600">{SOURCES[f.source_type]}{f.event_date && ` · ${date(f.event_date)}`} · confiança {CONFIDENCE[f.confidence]}
+                <p className="text-muted">{SOURCES[f.source_type]}{f.event_date && ` · ${date(f.event_date)}`} · confiança {CONFIDENCE[f.confidence]}
                   {` · atualizado em ${date(f.updated_at, workspace.timezone)}`}{f.skill && f.author_id && ` · Skill ${f.skill}`}{f.expires_on && ` · vale até ${date(f.expires_on)}`}
                   {` · autor: ${f.author_id ? authors.get(f.author_id) ?? "ex-integrante" : f.skill ? `Skill ${f.skill}` : "sistema"}`}
                   {f.source_id && ` · id da fonte: ${f.source_id}`}

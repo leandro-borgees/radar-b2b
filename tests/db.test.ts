@@ -26,17 +26,17 @@ describe("isolamento entre operações", () => {
   });
 
   it("usuário de uma operação não lê nem grava na outra", async () => {
-    await pg.query("insert into partnerships (workspace_id, name, kind, dedupe_key) values ($1,'Agência X','advertising','x')", [a.ws]);
+    await pg.query("insert into retention_actions (workspace_id, kind, due_on, title, basis, dedupe_key) values ($1,'repurchase','2027-01-01','t','b','x')", [a.ws]);
     await asUser(pg, b.user, async () => {
-      expect((await pg.query("select 1 from partnerships")).rows).toHaveLength(0);
-      await expect(pg.query("insert into partnerships (workspace_id, name, kind, dedupe_key) values ($1,'Invasora','other','y')", [a.ws]))
+      expect((await pg.query("select 1 from retention_actions")).rows).toHaveLength(0);
+      await expect(pg.query("insert into retention_actions (workspace_id, kind, due_on, title, basis, dedupe_key) values ($1,'repurchase','2027-01-01','t','b','y')", [a.ws]))
         .rejects.toThrow(/row-level security/);
     });
   });
 
   it("chave estrangeira composta impede referência cruzada", async () => {
     const company = await one<{ id: string }>("insert into companies (workspace_id, name) values ($1,'Da A') returning id", [a.ws]);
-    await expect(pg.query("insert into partnerships (workspace_id, company_id, name, kind, dedupe_key) values ($1,$2,'Cruzada','other','z')",
+    await expect(pg.query("insert into retention_actions (workspace_id, company_id, kind, due_on, title, basis, dedupe_key) values ($1,$2,'repurchase','2027-01-01','t','b','z')",
       [b.ws, company.id])).rejects.toThrow(/foreign key/);
   });
 });
@@ -123,13 +123,6 @@ describe("execução de agentes", () => {
 });
 
 describe("guardas comerciais", () => {
-  it("vendedor não aprova comissão nem registra envio como enviado", async () => {
-    await asUser(pg, seller.user, async () => {
-      await expect(pg.query("update partnerships set commission_bps = 500, commission_approved_by = $1", [seller.user]))
-        .rejects.toThrow(/proprietário/);
-    });
-  });
-
   it("descadastro não é apagado pela API", async () => {
     await pg.query("insert into suppressions (workspace_id, channel, value, reason) values ($1,'email','a@b.co','pediu')", [a.ws]);
     await asUser(pg, a.user, () => pg.query("delete from suppressions"));

@@ -39,9 +39,9 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ q
         <ul className="space-y-2">
           {data.slice(0, SIZE).map((s) => (
             <li key={s.id}>
-              <Link href={`/radar/fontes/${s.id}`} className="block rounded-lg border border-stone-200 bg-white p-3 text-sm">
+              <Link href={`/radar/fontes/${s.id}`} className="block rounded-lg border border-line bg-surface p-3 text-sm">
                 <p className="font-medium">{s.name}</p>
-                <p className="text-stone-600">{KIND_LABEL[s.kind]} · {s.segment ?? "sem segmento"} · {s.region ?? "sem região"} · última execução {date(s.last_run_at, workspace.timezone)}</p>
+                <p className="text-muted">{KIND_LABEL[s.kind]} · {s.segment ?? "sem segmento"} · {s.region ?? "sem região"} · última execução {date(s.last_run_at, workspace.timezone)}</p>
                 <p className="mt-1">
                   <Badge tone={!s.collection_allowed || s.health === "never_run" ? "neutral" : s.health === "ok" ? "good" : "bad"}>
                     {s.collection_allowed ? HEALTH[s.health] : "Coleta desligada"}

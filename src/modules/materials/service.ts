@@ -1,6 +1,7 @@
 /** Versões, aprovação, revogação e relatório dos materiais. Gravação com o cliente do servidor. */
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { z } from "zod";
+import { toSlug } from "@/lib/catalog-url";
 import { sha256 } from "@/lib/crypto";
 import { today } from "@/lib/format";
 import { stable } from "@/modules/agents/approvals";
@@ -10,7 +11,6 @@ import { addDays } from "@/modules/radar/deadline";
 import { chunks, fetchAll } from "@/modules/reports/fetch";
 import { outcomeOf } from "@/modules/reports/outcome";
 import { missingTable } from "@/modules/reports/sales";
-import { toSlug } from "@/modules/site/form";
 import { buildMaterial, TYPES, type MaterialContent, type MaterialType, type Source } from "./templates";
 
 export const UNAVAILABLE = "Aplique a migração 0037 para usar os materiais.";

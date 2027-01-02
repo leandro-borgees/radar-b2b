@@ -1,6 +1,5 @@
 /** Saúde/alertas, direitos do titular e tempo de operação, contra o banco das migrações em memória. */
 import { describe, expect, it } from "vitest";
-import { denial } from "@/modules/agents/registry";
 import { isSuppressed } from "@/modules/contacts/suppression";
 import { beat, raiseAlerts, readHealth } from "@/modules/health/service";
 import { anonymizeSubject, correctSubject, exportSubject, retentionCandidates, retentionMonths } from "@/modules/privacy/service";
@@ -91,13 +90,5 @@ describe("tempo de operação", () => {
     expect(s.human).toEqual({ count: 1, timed: 10, estimated: 0 });
     expect(s.comparison).toBeNull();
     expect(s.automated).toMatchObject({ seconds: 5, withoutCost: 1, costMicros: 0 });
-  });
-});
-
-describe("whatsapp.reply", () => {
-  it("é efeito externo do atendimento", () => {
-    const cfg = { disabled_tools: [], manual: true };
-    expect(denial("attendance", "whatsapp.reply", { ...cfg, autonomy: "draft" })).toContain("externa");
-    expect(denial("attendance", "whatsapp.reply", { ...cfg, autonomy: "execute" })).toBeNull();
   });
 });

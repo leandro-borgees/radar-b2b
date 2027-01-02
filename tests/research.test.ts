@@ -40,8 +40,9 @@ function fakeDb(opts: { migrated?: boolean; signals?: Record<string, unknown>[];
     };
     const q: Record<string, unknown> = {
       select: (_c: string, o?: { count?: string }) => { counting = Boolean(o?.count); return q; },
-      eq: () => q, gte: () => q, order: () => q, limit: () => q, range: () => q,
+      eq: () => q, order: () => q, limit: () => q, range: () => q,
       in: (col: string, values: unknown[]) => { if (table === "signals" && col !== "kind") filters.push((r) => values.includes(r[col])); return q; },
+      gte: (col: string, value: string) => { filters.push((r) => String(r[col] ?? "") >= value); return q; },
       insert: (row: Record<string, unknown>) => { saved[table].push(row); inserted = [{ id: "run-1" }]; return q; },
       upsert: (rows: Record<string, unknown>[]) => { saved[table].push(...rows); inserted = rows.map((r) => ({ id: "s", status: r.status })); return q; },
       single: async () => { const r = result(); return { ...r, data: Array.isArray(r.data) ? r.data[0] : r.data }; },
@@ -92,6 +93,23 @@ describe("motor de pesquisa", () => {
       search: deps({ claude: { beta: { messages: { stream } } } }), extraGuidance: "REGRA ESPECIAL DA PROSPECÇÃO" },
       "clínicas com inauguração na zona leste");
     expect(stream).toHaveBeenCalledWith(expect.objectContaining({ system: expect.stringContaining("REGRA ESPECIAL DA PROSPECÇÃO") }), expect.anything());
+  });
+  it("não repete a empresa no mesmo mês, mas libera em outro mês", async () => {
+    const { db, saved } = fakeDb({ signals: [{
+      company_name: "Clínica Sol", dedupe_key: "outro-fato-qualquer", collected_at: "2026-12-01T00:00:00Z",
+    }] });
+    expect(await run(db)).toMatchObject({ added: 0, duplicates: 1, items: [] });
+    expect(saved.signals).toHaveLength(1);
+    const next = runResearch({ db, workspaceId: "w", userId: "u", today: "2027-01-05", search: deps(), autoSave: true },
+      "clínicas com inauguração na zona leste");
+    expect(await next).toMatchObject({ added: 1, duplicates: 0 });
+  });
+  it("sinal descartado no mesmo mês ainda suprime a empresa", async () => {
+    const { db, saved } = fakeDb({ signals: [{
+      company_name: "Clínica Sol", dedupe_key: "outro-fato-qualquer", collected_at: "2026-12-01T00:00:00Z", status: "dismissed",
+    }] });
+    expect(await run(db)).toMatchObject({ added: 0, duplicates: 1, items: [] });
+    expect(saved.signals).toHaveLength(1);
   });
   it("sem a migração 0021 a pesquisa paga é bloqueada", async () => {
     const stream = vi.fn();

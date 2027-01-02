@@ -8,11 +8,11 @@ export default async function Page() {
   return (
     <main className="mx-auto max-w-sm p-8">
       <h1 className="mb-1 text-2xl font-semibold">Radar B2B</h1>
-      <p className="mb-4 text-sm text-stone-600">Em qual empresa você vai atuar?</p>
+      <p className="mb-4 text-sm text-muted">Em qual empresa você vai atuar?</p>
       <form action={switchWorkspace} className="space-y-2">
         {workspaces.map((w) => (
           <button key={w.id} name="workspace" value={w.id}
-            className="block w-full rounded-lg border border-stone-200 bg-white p-4 text-left font-medium hover:bg-stone-100">
+            className="block w-full rounded-lg border border-line bg-surface p-4 text-left font-medium hover:border-line2">
             {w.name}
           </button>
         ))}

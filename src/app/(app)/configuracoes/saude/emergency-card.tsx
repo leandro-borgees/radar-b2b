@@ -1,0 +1,42 @@
+import { buttonCls, Card, ghostCls, inputCls } from "@/components/ui";
+import { CHANNEL_LABEL, type Channel } from "@/modules/maintenance/emergency";
+import { Submit } from "../../assistente/submit";
+import { setEmergency } from "./actions";
+
+/** Só o proprietário vê este cartão; a ação e o banco conferem o papel de novo. */
+export function EmergencyCard({ state, held }: { state: { available: boolean; channels: Channel[] }; held: number }) {
+  const active = state.channels.length > 0;
+  return (
+    <Card title="Pausa de emergência">
+      {!state.available ? <p className="text-sm">Indisponível: aplique a migração 0026 no banco.</p> : (
+        <>
+          <p className="mb-2 text-sm text-muted">
+            Bloqueia todo envio e alteração externa, inclusive o que for pedido à mão. Leituras, rascunhos e avisos ao dono continuam.
+          </p>
+          <p className="mb-2 text-sm font-medium">
+            {active ? `Bloqueado agora: ${state.channels.map((c) => CHANNEL_LABEL[c]).join(", ")}.` : "Nenhum canal bloqueado."}
+            {held > 0 && ` Trabalhos retidos: ${held}.`}
+          </p>
+          <form action={setEmergency} className="space-y-2">
+            <fieldset className="space-y-1">
+              <legend className="text-sm">Canais a bloquear</legend>
+              {Object.entries(CHANNEL_LABEL).map(([value, label]) => (
+                <label key={value} className="flex gap-2 text-sm">
+                  <input type="checkbox" name="channel" value={value} defaultChecked={active ? state.channels.includes(value as Channel) : value === "all"} />
+                  {label}
+                </label>
+              ))}
+            </fieldset>
+            <label className="block text-sm">Motivo (opcional)<input name="reason" maxLength={500} className={inputCls} /></label>
+            <label className="flex gap-2 text-sm"><input type="checkbox" name="confirm" required />Confirmo a mudança na pausa de emergência</label>
+            <div className="flex flex-wrap gap-2">
+              <Submit pending="Aplicando...">{active ? "Aplicar canais marcados" : "Ligar pausa de emergência"}</Submit>
+              {active && <button name="mode" value="resume" className={buttonCls}>Retomar tudo</button>}
+              {!active && held > 0 && <button name="mode" value="resume" className={ghostCls}>Revisar retidos</button>}
+            </div>
+          </form>
+        </>
+      )}
+    </Card>
+  );
+}

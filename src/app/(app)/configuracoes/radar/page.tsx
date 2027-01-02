@@ -1,4 +1,3 @@
-import Link from "next/link";
 import { Badge, buttonCls, Card, Field, Flash, ghostCls, inputCls, PageHeader } from "@/components/ui";
 import { requireContext } from "@/lib/auth";
 import { date } from "@/lib/format";
@@ -24,9 +23,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ o
 
   return (
     <>
-      <PageHeader title="Configurações do Radar" hint="Objetivos, perfil ideal, limites e pontuação usados pelos agentes">
-        <Link className={ghostCls} href="/comando">Central de comando</Link>
-      </PageHeader>
+      <PageHeader title="Configurações do Radar" hint="Objetivos, perfil ideal, limites e pontuação usados pelos agentes" />
       <Flash params={params} />
       <form action={saveRadar} className="space-y-4">
         <Card title="Objetivos e perfil ideal">
@@ -55,7 +52,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ o
             <Field label="Limite mensal de tokens de IA"><input className={inputCls} name="ai_limit" inputMode="numeric" defaultValue={s?.ai_monthly_token_limit ?? ""} /></Field>
             <Field label="Capacidade diária de abordagens"><input className={inputCls} type="number" name="capacity" min={1} max={1000} required defaultValue={s?.daily_capacity ?? 20} /></Field>
           </div>
-          <p className="mt-2 text-sm text-stone-600">O limite de tokens só pode reduzir o limite do servidor. Vazio usa o do servidor. A verba é um teto informado, não dispara gasto.</p>
+          <p className="mt-2 text-sm text-muted">O limite de tokens só pode reduzir o limite do servidor. Vazio usa o do servidor. A verba é um teto informado, não dispara gasto.</p>
         </Card>
         <Card title="Pesos da pontuação (somam 100)">
           <div className="grid gap-3 sm:grid-cols-3">

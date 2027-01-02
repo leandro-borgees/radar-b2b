@@ -5,7 +5,7 @@ import { brl, date, today } from "@/lib/format";
 import { COMMERCIAL } from "@/lib/roles";
 import { loadCatalog } from "@/modules/kits/catalog";
 import { optionalCents } from "@/modules/kits/enrich";
-import { confirmedParams, loadConfirmed } from "@/modules/meetings/confirmed";
+import { confirmedParams, loadConfirmed } from "@/modules/crm/confirmed";
 import { TIERS } from "@/modules/kits/rules";
 import {
   isOption, kitOption, quantityOptions, rangeOptions, type Briefing, type Excluded, type Kit, type Option,

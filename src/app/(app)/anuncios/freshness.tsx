@@ -5,9 +5,9 @@ import { CHANNEL } from "./labels";
 const day = (d: string) => d.slice(0, 10).split("-").reverse().join("/");
 
 export function Freshness({ rows, timeZone }: { rows: Row[]; timeZone: string }) {
-  if (!rows.length) return <p className="mb-3 text-sm text-stone-600">Nenhuma métrica real importada ainda.</p>;
+  if (!rows.length) return <p className="mb-3 text-sm text-muted">Nenhuma métrica real importada ainda.</p>;
   return (
-    <ul className="mb-3 space-y-1 text-sm text-stone-600">
+    <ul className="mb-3 space-y-1 text-sm text-muted">
       {rows.map((r) => (
         <li key={r.channel + r.source}>
           {CHANNEL[r.channel]} ({r.source === "api" ? "API" : "arquivo"}): métricas até {day(r.day)}

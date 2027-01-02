@@ -41,7 +41,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ o
         <Table head={["Nome", "Tipo", "Prévia", "Situação", ""]}>
           {rows.slice(0, SIZE).map((t) => (
             <tr key={t.id}>
-              <td>{t.name}<br /><span className="text-xs text-stone-600">{t.language} · {t.category}</span></td>
+              <td>{t.name}<br /><span className="text-xs text-muted">{t.language} · {t.category}</span></td>
               <td>{t.kind === "quick_reply" ? "Resposta rápida" : "Modelo da Meta"}</td>
               <td className="max-w-sm whitespace-pre-wrap">{renderTemplate(t.body, ["Maria", "exemplo 2", "exemplo 3"])}</td>
               <td>
@@ -63,20 +63,21 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ o
       )}
       <Pagination page={page} hasNext={rows.length > SIZE} base={base} />
       {manager && (
-        <div className="mt-6 max-w-lg">
-          <Card title="Novo">
+        <details className="mt-6 max-w-lg">
+          <summary className="cursor-pointer text-sm font-semibold text-ink">+ Novo modelo</summary>
+          <div className="mt-3"><Card>
             <form action={createTemplate} className="space-y-2">
               <Field label="Nome (igual ao da Meta, se for modelo)"><input name="name" required className={inputCls} /></Field>
               <Field label="Tipo">
                 <select name="kind" className={inputCls}><option value="quick_reply">Resposta rápida</option><option value="provider_template">Modelo da Meta</option></select>
               </Field>
               <Field label="Categoria"><select name="category" className={inputCls}><option value="utility">Atendimento (utility)</option><option value="marketing">Marketing</option></select></Field>
-              <Field label="Idioma"><input name="language" defaultValue="pt_BR" className={inputCls} /></Field>
-              <Field label="Texto ({{1}}, {{2}} para variáveis)"><textarea name="body" required rows={4} className={inputCls} /></Field>
+              <Field label="Idioma (código da Meta, ex.: pt_BR para português do Brasil)"><input name="language" defaultValue="pt_BR" className={inputCls} /></Field>
+              <Field label="Texto (use {{1}}, {{2}}... para os dados que mudam, como o nome)"><textarea name="body" required rows={4} className={inputCls} /></Field>
               <button className={buttonCls}>Salvar</button>
             </form>
-          </Card>
-        </div>
+          </Card></div>
+        </details>
       )}
     </>
   );

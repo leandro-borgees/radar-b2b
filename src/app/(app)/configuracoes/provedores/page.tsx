@@ -21,7 +21,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ o
     <>
       <PageHeader title="Configuração guiada" hint="Variáveis ficam no painel da hospedagem; aqui aparecem só os nomes."><Back /></PageHeader>
       <Flash params={sp} />
-      <p className="mb-4 text-sm text-stone-600">&quot;Configurado&quot; quer dizer que os dados existem, não que o fluxo foi homologado.
+      <p className="mb-4 text-sm text-muted">&quot;Configurado&quot; quer dizer que os dados existem, não que o fluxo foi homologado.
         O teste desta tela só lê: não envia mensagem, não gera conteúdo e não muda campanha. Fica gravado só o último resultado de cada provedor.</p>
       <ul className="grid gap-3 md:grid-cols-2">
         {providers.map((p) => (
@@ -29,9 +29,9 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ o
             <Card title={p.name}>
               <div className="space-y-2 text-sm">
                 <p><Badge tone={TONE[p.status]}>{STATUS_LABEL[p.status]}</Badge></p>
-                {tests[p.key] && <p className="text-stone-600">Último teste em {date(tests[p.key]!.at, workspace.timezone)}: {tests[p.key]!.ok ? "passou" : "falhou"}. {tests[p.key]!.message}</p>}
+                {tests[p.key] && <p className="text-muted">Último teste em {date(tests[p.key]!.at, workspace.timezone)}: {tests[p.key]!.ok ? "passou" : "falhou"}. {tests[p.key]!.message}</p>}
                 {!!p.missing.length && <p>Falta: <span className="break-all font-mono text-xs">{p.missing.join(", ")}</span></p>}
-                {!!p.pending.length && <ul className="list-disc pl-5 text-stone-600">{p.pending.map((t) => <li key={t}>{t}</li>)}</ul>}
+                {!!p.pending.length && <ul className="list-disc pl-5 text-muted">{p.pending.map((t) => <li key={t}>{t}</li>)}</ul>}
                 <div className="flex flex-wrap gap-2">
                   <Link className={ghostCls} href={p.href}>{p.hrefLabel}</Link>
                   {p.testable && role === "owner" && (

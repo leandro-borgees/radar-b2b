@@ -1,7 +1,6 @@
 import Link from "next/link";
-import { Badge, buttonCls, Card, Empty, Field, Flash, ghostCls, inputCls, PageHeader, Pagination, Table } from "@/components/ui";
+import { buttonCls, Card, Empty, Field, Flash, ghostCls, inputCls, PageHeader, Pagination, Table } from "@/components/ui";
 import { requireContext } from "@/lib/auth";
-import { flag } from "@/lib/env";
 import { brl, date, today } from "@/lib/format";
 import { adminClient } from "@/lib/supabase/admin";
 import { loadFreshness } from "@/modules/ads/freshness";
@@ -14,14 +13,12 @@ import { CHANNEL } from "../labels";
 const SIZE = 20;
 const daysAgo = (n: number) => new Date(Date.now() - n * 86_400_000);
 const MAX_ROWS = 20_000;
-const EVENT_STATUS: Record<string, string> = { pending: "Pendente", accepted: "Aceito", rejected: "Rejeitado", skipped: "Ignorado" };
-const KIND: Record<string, string> = { qualified_quote: "Cotação qualificada", sale_won: "Venda" };
 const money = (cents: number, currency: string) =>
   currency === "BRL" ? brl(cents) : new Intl.NumberFormat("pt-BR", { style: "currency", currency }).format(cents / 100);
 const isDay = (v?: string) => (v && /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : undefined);
 
 export default async function Page({ searchParams }: {
-  searchParams: Promise<{ de?: string; ate?: string; canal?: string; q?: string; p?: string; situacao?: string; termos?: string; ok?: string; erro?: string }>;
+  searchParams: Promise<{ de?: string; ate?: string; canal?: string; q?: string; p?: string; termos?: string; ok?: string; erro?: string }>;
 }) {
   const sp = await searchParams;
   const { supabase, workspace, role } = await requireContext(["owner", "commercial_manager", "media"]);
@@ -40,16 +37,10 @@ export default async function Page({ searchParams }: {
     rows.push(...(data as Row[]));
     if (data.length < 1000) break;
   }
-  const [campaigns, connections, events] = await Promise.all([
+  const [campaigns, connections] = await Promise.all([
     supabase.from("campaigns").select("name,external_id").eq("workspace_id", workspace.id).not("external_id", "is", null),
     supabase.from("connections").select("id,provider,display_name").eq("workspace_id", workspace.id)
       .in("provider", ["google_ads", "instagram_ads"]).eq("status", "connected"),
-    (() => {
-      let q = supabase.from("conversion_events").select("id,provider,kind,status,detail,value_cents,occurred_at")
-        .eq("workspace_id", workspace.id).order("occurred_at", { ascending: false }).limit(50);
-      if (sp.situacao) q = q.eq("status", sp.situacao);
-      return q;
-    })(),
   ]);
   const names = new Map(campaigns.data?.map((c) => [c.external_id as string, c.name as string]));
   const totals = summarize(rows).filter((t) =>
@@ -70,7 +61,7 @@ export default async function Page({ searchParams }: {
 
   return (
     <>
-      <PageHeader title="Desempenho e conversões" hint={`${date(since)} a ${date(until)}. Dias no fuso de cada conta.`}>
+      <PageHeader title="Desempenho" hint={`${date(since)} a ${date(until)}. Dias no fuso de cada conta.`}>
         <Link className={ghostCls} href="/anuncios">Voltar</Link>
       </PageHeader>
       <Flash params={sp} />
@@ -116,12 +107,12 @@ export default async function Page({ searchParams }: {
                 <Field label="Até"><input type="date" name="until" defaultValue={until} className={inputCls} /></Field>
                 <button className={buttonCls}>Importar</button>
               </form>
-            ) : <p className="text-sm text-stone-600">Nenhuma conta conectada.</p>}
+            ) : <p className="text-sm text-muted">Nenhuma conta conectada.</p>}
           </Card>
         )}
         {editor && (
           <Card title="Importar CSV">
-            <p className="mb-2 text-sm text-stone-600">Colunas: data, campanha_id, custo, impressoes, cliques e, se houver, criativo.</p>
+            <p className="mb-2 text-sm text-muted">Colunas: data, campanha_id, custo, impressoes, cliques e, se houver, criativo.</p>
             <form action={importCsv} className="grid gap-3 md:grid-cols-3 md:items-end">
               <Field label="Canal">
                 <select name="channel" className={inputCls}>
@@ -136,7 +127,7 @@ export default async function Page({ searchParams }: {
           </Card>
         )}
         <Card title="Termos de pesquisa (Google)">
-          <p className="mb-2 text-sm text-stone-600">Só o agregado que o Google disponibiliza (até 100 termos); termos omitidos pela plataforma não aparecem.</p>
+          <p className="mb-2 text-sm text-muted">Só o agregado que o Google disponibiliza (até 100 termos); termos omitidos pela plataforma não aparecem.</p>
           {google.length ? (
             <form className="flex flex-wrap gap-2">
               <input type="hidden" name="de" value={since} /><input type="hidden" name="ate" value={until} />
@@ -157,33 +148,6 @@ export default async function Page({ searchParams }: {
               ))}
             </Table>
           ) : <Empty>Sem termos no período.</Empty>)}
-        </Card>
-        <Card title="Conversões enviadas às plataformas">
-          <p className="mb-2 text-sm text-stone-600">
-            &quot;Aceito&quot; significa que a plataforma recebeu o evento, não que atribuiu uma conversão.
-            {!flag("ALLOW_LIVE_CONVERSIONS") && " Envio real desligado: simulação, nada é enviado."}
-          </p>
-          <form className="mb-2 flex gap-2">
-            <select name="situacao" defaultValue={sp.situacao ?? ""} aria-label="Situação" className={inputCls + " md:w-52"}>
-              <option value="">Todas</option>
-              {Object.entries(EVENT_STATUS).map(([v, l]) => <option key={v} value={v}>{l}</option>)}
-            </select>
-            <button className={ghostCls}>Filtrar</button>
-          </form>
-          {events.data?.length ? (
-            <Table head={["Data", "Evento", "Destino", "Valor", "Situação", "Detalhe"]}>
-              {events.data.map((e) => (
-                <tr key={e.id}>
-                  <td>{date(e.occurred_at, workspace.timezone)}</td>
-                  <td>{KIND[e.kind]}</td>
-                  <td>{e.provider === "google" ? "Google" : "Meta"}</td>
-                  <td>{e.value_cents === null ? "—" : brl(e.value_cents)}</td>
-                  <td><Badge tone={e.status === "accepted" ? "good" : e.status === "rejected" ? "bad" : "warn"}>{EVENT_STATUS[e.status]}</Badge></td>
-                  <td>{e.detail}</td>
-                </tr>
-              ))}
-            </Table>
-          ) : <Empty>Nenhum evento de conversão.</Empty>}
         </Card>
       </div>
     </>

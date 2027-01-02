@@ -78,7 +78,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<Rec
 
   return (
     <>
-      <PageHeader title="Fila de contato" hint={`${queue.length} oportunidade(s) para abordar, de todas as origens. Retornos vencidos e inbound sem resposta primeiro; depois prioridade manual e score.`}>
+      <PageHeader title="Fila de contato" hint={`${queue.length} oportunidade(s) para abordar, de todas as origens. Retornos vencidos e inbound sem resposta primeiro; depois prioridade manual e chance.`}>
         <Link className={ghostCls} href="/hoje">Central comercial</Link>
       </PageHeader>
       <Flash params={sp} />
@@ -117,25 +117,25 @@ export default async function Page({ searchParams }: { searchParams: Promise<Rec
             const found = stages.find((s) => s.id === r.stage_id);
             const owner = members.find((m) => m.userId === r.owner_id)?.email;
             return (
-              <li key={r.id} className="rounded-lg border border-stone-200 bg-white p-3 text-sm">
+              <li key={r.id} className="rounded-lg border border-line bg-surface p-3 text-sm">
                 <div className="flex flex-wrap items-baseline gap-2">
                   <input type="checkbox" name="ids" value={r.id} form="atribuir" aria-label={`Marcar ${rowName(r)}`} />
                   <Link className="font-medium underline" href={`/funil/${r.id}`}>{rowName(r)}</Link>
                   {awaitingReply(r) && <Badge tone="bad">Inbound sem resposta</Badge>}
                   {r.next_action_at && <Badge tone="warn">Retorno</Badge>}
-                  <Badge>{r.score_class ? `Classe ${r.score_class} (${r.score})` : "Sem score"}</Badge>
-                  <span className="text-stone-600">{[r.events?.name, [r.companies?.city, r.companies?.state].filter(Boolean).join("/"), owner].filter(Boolean).join(" · ")}</span>
+                  <Badge>{r.score_class ? `Classe ${r.score_class} (chance ${r.score})` : "Sem chance"}</Badge>
+                  <span className="text-muted">{[r.events?.name, [r.companies?.city, r.companies?.state].filter(Boolean).join("/"), owner].filter(Boolean).join(" · ")}</span>
                 </div>
-                <p className="mt-1 text-xs text-stone-600">{approach.label} — base: {approach.evidence}</p>
+                <p className="mt-1 text-xs text-muted">{approach.label} — base: {approach.evidence}</p>
                 {c ? (
                   <div className="mt-2">
                     <ContactLinks contact={c} suppressions={suppressions} text={approach.text} opportunityId={r.id} back={back} discard
                       purpose={inbound ? "inbound" : found && NEGOTIATION_STAGES.includes(canonicalStage(found)) ? "proposal" : "prospecting"} />
                   </div>
-                ) : <p className="mt-2 text-stone-600">Sem contato. {r.companies?.domain && <a className="underline" href={`https://${r.companies.domain}`} target="_blank" rel="noreferrer">Abrir o site</a>}</p>}
+                ) : <p className="mt-2 text-muted">Sem contato. {r.companies?.domain && <a className="underline" href={`https://${r.companies.domain}`} target="_blank" rel="noreferrer">Abrir o site</a>}</p>}
                 <div className="mt-2 flex flex-wrap items-center gap-3">
                   <Link className="underline" href={`/cadencias?opp=${r.id}`}>Cadência</Link>
-                  {r.events && <Link className="text-stone-500 underline" href={`/radar/eventos/${r.events.id}#abordagem`}>Editar mensagem da feira</Link>}
+                  {r.events && <Link className="text-muted underline" href={`/radar/eventos/${r.events.id}#abordagem`}>Editar mensagem da feira</Link>}
                 </div>
                 <form action={registerResult} className="mt-2 flex flex-wrap gap-2">
                   <input type="hidden" name="back" value={back} /><input type="hidden" name="id" value={r.id} />

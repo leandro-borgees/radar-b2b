@@ -159,11 +159,9 @@ describe("reprocessamento", () => {
     expect(await retryBlock(db({ sequences: active }), ws, step)).toBeNull();
   });
 
-  it("não reprocessa conversão nem tipo desconhecido", async () => {
-    for (const kind of ["ads.conversion", "outro"]) {
-      expect(canOfferRetry(kind)).toBe(false);
-      expect(await retryBlock(db({}), ws, { kind, payload: {} })).toBeTruthy();
-    }
+  it("não reprocessa tipo desconhecido", async () => {
+    expect(canOfferRetry("outro")).toBe(false);
+    expect(await retryBlock(db({}), ws, { kind: "outro", payload: {} })).toBeTruthy();
   });
 
   it("mascara dados sensíveis no erro", () => {

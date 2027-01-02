@@ -36,9 +36,8 @@ export async function Trail({ db, ws, role, opportunityId, here }: {
     !!opp.company_id && { label: "Empresa", href: `/empresas/${opp.company_id}`, roles: COMMERCIAL },
     !!opp.contact_id && { label: "Contato", href: `/empresas/contatos/${opp.contact_id}`, roles: COMMERCIAL },
     { label: "Oportunidade", href: `/funil/${opportunityId}`, roles: COMMERCIAL },
-    { label: "Atendimento", href: `/atendimento/${opportunityId}`, roles: COMMERCIAL },
     !!conversation && !phone.startsWith("mail:") && {
-      label: "Conversa", href: phone.startsWith("web:") ? `/atendimento/webchat?id=${conversation.id}` : `/whatsapp/${conversation.id}`, roles: COMMERCIAL,
+      label: "Conversa", href: `/whatsapp/${conversation.id}`, roles: COMMERCIAL,
     },
     !!quote && { label: "Cotação", href: `/cotacoes/${quote.id}`, roles: [...COMMERCIAL, "finance"] },
     !!order && { label: "Pedido", href: `/producao/${order.id}`, roles: ["owner", "commercial_manager", "sales", "production", "finance", "partner"] },

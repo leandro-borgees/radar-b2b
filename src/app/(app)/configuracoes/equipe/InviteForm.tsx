@@ -19,7 +19,7 @@ export function InviteForm({ partners }: { partners: { id: string; name: string 
       </form>
       {state.error && <p role="alert" className="mt-3 text-sm text-red-900">{state.error}</p>}
       {state.link && (
-        <div role="status" className="mt-3 rounded-md bg-emerald-50 p-3 text-sm">
+        <div role="status" className="mt-3 rounded-md bg-green-soft p-3 text-sm">
           <p>Copie agora e envie à pessoa. O link não será mostrado de novo.</p>
           <input className={inputCls + " mt-2"} readOnly value={state.link} aria-label="Link do convite" onFocus={(e) => e.target.select()} />
         </div>

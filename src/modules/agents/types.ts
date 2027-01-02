@@ -42,10 +42,6 @@ export type AgentContext = {
   };
   /** Cria tarefa para outro agente (idempotente pela chave). */
   handoff(task: { agent: string; kind: string; title: string; input?: Record<string, unknown>; dedupeKey?: string }): Promise<void>;
-  requestApproval(a: {
-    actionKind: string; subject: string; title: string; content: Record<string, unknown>;
-    amountCents?: number | null; ttlHours?: number;
-  }): Promise<string>;
 };
 
 export type AgentHandler = {

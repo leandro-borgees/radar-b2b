@@ -6,18 +6,18 @@ Aplicação web multiempresa (cada **operação** é um workspace isolado) para 
 
 - **CRM**: empresas, contatos, funil, triagem de oportunidades e contas protegidas.
 - **Radar de eventos**: fontes de eventos, coleta, importação CSV e revisão de correspondências.
-- **WhatsApp**: conexão com a WhatsApp Cloud API, envios, agendamentos, modelos, automações e sequências.
-- **Reativação** de clientes a partir de pedidos anteriores.
-- **Sites e páginas públicas**, com domínio próprio verificado por DNS, cotação pública e propostas.
-- **Cotações, artes, produção com parceiros e financeiro** por ordem.
-- **Anúncios** (Google Ads - Busca, e Instagram Ads), métricas e conversões offline.
-- **Relatórios**, exportação CSV e auditoria.
+- **WhatsApp**: conexão com a WhatsApp Cloud API, envios, agendamentos, modelos, automações, sequências e cadência de follow-up (D0, D3 e D7).
+- **Cotações (orçamento), artes, produção e financeiro** por ordem.
+- **Anúncios**: conexão com Google Ads e Meta, leitura de métricas e painel de funil. Sem criação de campanha e sem recomendação de mídia por IA.
+- **Relatórios**, exportação CSV, privacidade (LGPD) e auditoria.
+
+Fluxo principal: busca de empresa → WhatsApp → orçamento → fechamento. Em 28/12/2026 saíram módulos inteiros (diretor de IA, Skills, processos, estúdio, atendimento, reputação, conectores Google, reuniões, sazonal, aprendizado, site público, licitações, parceiros e reativação). O motivo e a lista estão em [o design](docs/superpowers/specs/2026-12-28-simplificacao-radar-design.md) e em [o plano](docs/superpowers/plans/2026-12-28-simplificacao-radar.md); o resumo do que ficou em [docs/radar-4.0/CONTINUACAO.md](docs/radar-4.0/CONTINUACAO.md).
 
 A operação é descrita em `docs/contratos.md`. Integrações e limites de cada provedor estão em `docs/integracoes.md` e `docs/anuncios.md`. Operação do dia a dia está em `docs/operacao.md`. O que está implementado, parcial ou não verificado está em `docs/matriz-requisitos.md`.
 
 Documentação da 3.8/3.9/4.0 (branch `radar-4.0`, não publicada): [continuação e índice](docs/radar-4.0/CONTINUACAO.md), [ativação](docs/radar-4.0/ATIVACAO.md), [conformidade](docs/radar-4.0/CONFORMIDADE.md) e [homologação](docs/radar-4.0/HOMOLOGACAO.md). O parágrafo abaixo é anterior.
 
-**Estado atual (26/12/2026):** a `main` e a produção estão na 3.7, com migrações até a 0059. O branch `radar-4.0` **não está publicado** e traz as migrações 0060 a 0063, **não aplicadas**. **Nenhum provedor foi homologado**, não há staging. Detalhes em [docs/radar-4.0/](docs/radar-4.0/).
+**Estado atual (28/12/2026):** a `main` e a produção estão na 3.7, com migrações até a 0059. A branch `simplificacao-radar-4.0` (sobre `radar-4.0`) **não está publicada** e traz as migrações 0060 a 0064 e a 0065, **não aplicadas**. A 0065 remove tabelas órfãs dos módulos cortados e só será aplicada a pedido do dono. **Nenhum provedor foi homologado**, não há staging. Pendências em [docs/radar-4.0/CONTINUACAO.md](docs/radar-4.0/CONTINUACAO.md).
 
 Comece por `docs/radar-2.2/`: `ATIVACAO.md`, `MATRIZ_FUNCIONAL.md`, `HOMOLOGACAO.md`, `OPERACAO.md`, `INTEGRACOES.md`, `SEGURANCA.md`, `BACKUP_RESTORE.md`, `APRENDIZADO.md`, `CONTINUACAO.md` e `EXECUCAO.md`. Histórico em `docs/radar-2.1/` e `docs/radar-2.0/`.
 
@@ -73,11 +73,8 @@ O modelo está em `.env.example`. Os nomes abaixo são os que o código lê.
 | `APP_ENCRYPTION_KEY` | Sim para canais | Chave de 32 bytes em base64 para cifrar tokens (`src/lib/crypto.ts`, AES-256-GCM). Sem a chave original, os tokens já salvos não podem ser decifrados. Guardar em local seguro. |
 | `NEXT_PUBLIC_APP_URL` | Recomendada | Base dos links de convite, das URLs de retorno do OAuth e do domínio do app. Padrão no código: `http://localhost:3000`. |
 | `ALLOW_LIVE_SEND` | Não (padrão `false`) | Só `"true"` libera envio real por WhatsApp e e-mail, inclusive alertas ao operador. Ver `docs/radar-2.0/SEGURANCA.md`, seção 8. |
-| `ALLOW_LIVE_ADS` | Não (padrão `false`) | Só `"true"` libera a criação real de campanhas, sempre pausadas. |
-| `ALLOW_LIVE_CONVERSIONS` | Não (padrão `false`) | Só `"true"` libera o envio real de conversões ao Google e à Meta. |
+| `ALLOW_LIVE_ADS` | Não (padrão `false`) | Sem efeito desde o corte de 28/12/2026: não há mais criação de campanha. Só aparece como aviso na tela de setup. |
 | `ALLOW_LIVE_SOCIAL` | Não (padrão `false`) | Só `"true"` libera a publicação na Página do Facebook e no Instagram, sempre com autorização por postagem (migração 0060; redirecionamento `/api/oauth/social/callback`). |
-| `ALLOW_LIVE_REVIEW_REPLIES` | Não (padrão `false`) | Só `"true"` libera o envio de resposta a avaliações do Google, com autorização por resposta (migração 0060). |
-| `ALLOW_LIVE_GOOGLE_WRITES` | Não (padrão `false`) | Só `"true"` libera criar rascunho no Gmail e evento na própria agenda, com autorização por item (migração 0062). |
 | `WORKER_CONCURRENCY` | Não (padrão 3) | Jobs simultâneos por processo do worker; 1 volta ao modo em série. |
 | `WHATSAPP_APP_SECRET` | Para webhook | Valida a assinatura `X-Hub-Signature-256`. Sem ela, o webhook recusa as chamadas. |
 | `WHATSAPP_VERIFY_TOKEN` | Para webhook | Token da verificação `hub.verify_token` do webhook. Sem ele, a verificação responde 403. |
@@ -89,13 +86,12 @@ O modelo está em `.env.example`. Os nomes abaixo são os que o código lê.
 | `OPENAI_API_KEY` / `OPENAI_MODEL` | Não | IA assistida com OpenAI, usada quando não há chave da Anthropic. |
 | `AI_PROVIDER` | Não | `anthropic` ou `openai` força o provedor; se ele não estiver configurado, o resultado sai por regras simples. |
 | `ANTHROPIC_MODEL_STANDARD` / `ANTHROPIC_MODEL_ECONOMY` / `OPENAI_MODEL_ECONOMY` | Não | Modelos por nível de tarefa. |
-| `OPENAI_IMAGE_MODEL`, `ALLOW_LIVE_MEDIA`, `STUDIO_IMAGE_DAILY_LIMIT` | Para imagem | Geração paga, com aprovação. |
-| `VIDEO_PROVIDER`, `RUNWAYML_API_SECRET`, `STUDIO_VIDEO_DAILY_LIMIT` | Para vídeo | Runway. |
 | `RESEND_API_KEY`, `RESEND_WEBHOOK_SECRET` | Para e-mail | Sem chave, simulado. |
 | `RESEARCH_DAILY_LIMIT` / `RESEARCH_MONTHLY_LIMIT` / `RESEARCH_MAX_SEARCHES` | Não (20 / 300 / 4) | Cota diária e mensal de pesquisas pagas por operação (reserva atômica antes da API; sem a migração 0021 a pesquisa é bloqueada) e buscas por pesquisa. |
-| `META_LEADS_VERIFY_TOKEN` | Para Lead Ads | Verificação do webhook. |
 | `CRON_SECRET` | Na Vercel | Protege `/api/cron` e os detalhes de `/api/health`. |
 | `OPENAI_MONTHLY_TOKEN_LIMIT` | Não (padrão `200000`) | Limite mensal de tokens por operação (entrada + saída), válido para Claude e OpenAI. |
+
+Removidas do código no corte de 28/12/2026 (não são mais lidas): `ALLOW_LIVE_CONVERSIONS`, `ALLOW_LIVE_REVIEW_REPLIES`, `ALLOW_LIVE_GOOGLE_WRITES`, `META_LEADS_VERIFY_TOKEN`, `STUDIO_IMAGE_DAILY_LIMIT`, `OPENAI_IMAGE_MODEL`, `VIDEO_PROVIDER`, `RUNWAYML_API_SECRET`. Ainda aparecem só como aviso na tela de setup, sem efeito: `ALLOW_LIVE_ADS` (não há mais criação de campanha) e `ALLOW_LIVE_MEDIA` (não há mais geração de imagem ou vídeo).
 
 ## Migrações
 
@@ -125,8 +121,10 @@ Arquivos em `supabase/migrations`. Não há migração de desfazer (rollback) no
 | `0020_tighten_permissions.sql` | Permissões mais restritas. |
 | `0021_research_runs.sql` | Registro das pesquisas na web (cota diária e histórico). |
 | `0025_studio_video_mime.sql` | Aceita `video/mp4` no bucket `private-files`. Não aplicada. |
+| `0060` a `0064` | Publicação social e avaliações, etapas e destinos, escrita no Google, margem por produto e origem dos valores do orçamento. **Não aplicadas.** Detalhes em `docs/radar-4.0/MIGRACOES.md`. |
+| `0065_remove_cut_modules.sql` | Remove 33 tabelas e 3 funções órfãs dos módulos cortados em 28/12/2026. **Escrita, não aplicada.** Antes de aplicar, reconferir a contagem de linhas e corrigir `tests/ui/seed.ts` (ver `docs/radar-4.0/CONTINUACAO.md`). |
 
-**Estado das migrações (26/12/2026):**
+**Estado das migrações (28/12/2026):**
 
 - 0001 a 0007: registradas como aplicadas no projeto Supabase em 20/12/2026. Esta documentação não tem acesso ao Supabase e não reconferiu isso.
 - 0008 a 0010: estado no Supabase não confirmado.
@@ -134,6 +132,7 @@ Arquivos em `supabase/migrations`. Não há migração de desfazer (rollback) no
 - 0020: aplicada em 26/12/2026 (permissões).
 - 0021: aplicada em 26/12/2026 a pedido do dono, sem backup verificado.
 - 0025: criada no `radar-2.2`, **não aplicada**. Não existem 0022 a 0024.
+- 0060 a 0065: **não aplicadas**. Só são aplicadas a pedido do dono.
 - Ordem e verificações em `docs/radar-2.0/OPERACAO.md`, seção 4.
 - Não há migração de desfazer no repositório. A reversão está em `docs/radar-2.0/OPERACAO.md`, seção 5.
 
@@ -167,13 +166,13 @@ Depois do acesso, o proprietário convida a equipe por `/configuracoes/equipe`.
 
 ## Estrutura resumida
 
-- `src/app`: rotas (App Router). Telas internas em `src/app/(app)`, páginas públicas em `src/app/s`, `src/app/p` e `src/app/arte`, APIs em `src/app/api`.
-- `src/modules`: regras de domínio, 28 módulos (lista em `docs/radar-2.0/ARQUITETURA.md`, seção 6).
+- `src/app`: rotas (App Router). Telas internas em `src/app/(app)`; acesso em `login`, `convite`, `senha`, `sem-acesso` e `operacoes`; APIs em `src/app/api`. As rotas públicas `s`, `p` e `arte` saíram no corte de 28/12/2026.
+- `src/modules`: regras de domínio, 26 diretórios por assunto (`ls src/modules`). A lista de 2.0 em `docs/radar-2.0/ARQUITETURA.md`, seção 6, está desatualizada.
 - `src/worker/index.ts`: processo de jobs e agendador.
 - `src/lib`: autenticação, papéis, clientes Supabase, criptografia, jobs e variáveis de ambiente.
-- `supabase/migrations`: schema, RLS e gatilhos (22 migrações).
-- `scripts/bootstrap.ts`: criação da operação e primeiro convite. Os scripts `scripts/e2e*.ts` gravam no Supabase de `.env.local`; ver `docs/radar-2.0/OPERACAO.md`.
-- `tests`: testes com Vitest. O banco é testado em PGlite; os roteiros E2E ficam em `tests/e2e/roteiros.test.ts`.
+- `supabase/migrations`: schema, RLS e gatilhos (0001 a 0065; ver a tabela de migrações acima).
+- `scripts/bootstrap.ts`: criação da operação e primeiro convite. `scripts/e2e.ts` (com `scripts/e2e-modules.ts`) grava no Supabase de `.env.local`, só com dados descartáveis; cobre os cenários `radar` e `campanhas`. `e2e-flow` e `e2e-security` foram apagados no corte (ver `docs/radar-4.0/CONTINUACAO.md`).
+- `tests`: testes com Vitest. O banco é testado em PGlite. `tests/ui` é o verificador de telas (`npm run test:ui`). Não há mais `tests/e2e/`.
 - `docs`: documentação de operação, requisitos, anúncios, integrações e contratos entre frentes; `docs/radar-2.0/` tem a documentação do Radar 2.0.
 
 ## Documentação relacionada

@@ -12,8 +12,7 @@ export default async function Page() {
     ["radar", "Radar e agentes", "Objetivos, perfil ideal, limites e pesos da pontuação"],
     ["provedores", "Configuração guiada", "Situação de cada provedor, o que falta e teste sem envio"],
     ["conexoes", "Conexões", "Situação das integrações (somente leitura)"],
-    ["saude", "Saúde do sistema", "Cron, fila em segundo plano e alertas"],
-    ["qualidade", "Qualidade dos envios", "Retidos, bloqueios e avisos do fiscal"],
+    ["saude", "Saúde do sistema", "Tarefas agendadas, fila em segundo plano e alertas"],
     ...(role === "owner" ? [
       ["privacidade", "Privacidade (LGPD)", "Exportar, corrigir e anonimizar titulares; retenção"],
       ["auditoria", "Auditoria", "Trilha de ações da operação"],
@@ -26,7 +25,7 @@ export default async function Page() {
       <div className="grid gap-3 sm:grid-cols-2">
         {items.map(([path, title, hint]) => (
           <Card key={path}><Link className="font-medium underline" href={`/configuracoes/${path}`}>{title}</Link>
-            <p className="text-sm text-stone-600">{hint}</p></Card>
+            <p className="text-sm text-muted">{hint}</p></Card>
         ))}
       </div>
     </>

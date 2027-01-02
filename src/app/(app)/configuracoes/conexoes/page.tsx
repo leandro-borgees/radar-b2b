@@ -14,7 +14,6 @@ export default async function Page() {
   return (
     <>
       <PageHeader title="Conexões" hint="Contas conectadas"><Back /></PageHeader>
-      <p className="mb-4"><Link className="font-medium underline" href="/configuracoes/conexoes/google">Gmail, Drive, Agenda e Perfil da Empresa</Link></p>
       <p className="mb-4"><Link className="font-medium underline" href="/configuracoes/conexoes/social">Facebook e Instagram (publicação)</Link></p>
       {error ? <Empty>Não foi possível carregar as conexões.</Empty> : !data.length ? <Empty>Nenhuma conexão configurada.</Empty> : (
         <Table head={["Serviço", "Conta", "Situação", "Última verificação"]}>

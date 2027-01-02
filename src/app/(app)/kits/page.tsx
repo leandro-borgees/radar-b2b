@@ -33,9 +33,21 @@ export default async function Kits({ searchParams }: { searchParams: Promise<Par
       </PageHeader>
       <Flash params={sp} />
       {!commercial && <p className="mb-4 rounded-md bg-amber-50 p-3 text-sm">Seu papel não tem acesso a preços e prazos; a viabilidade não é calculada.</p>}
+      <form className="mb-4 flex flex-wrap gap-2">
+        <select className={`${inputCls} max-w-48`} name="ocasiao" defaultValue={sp.ocasiao ?? ""} aria-label="Ocasião">
+          <option value="">Todas as ocasiões</option>{occasions.map((o) => <option key={o}>{o}</option>)}
+        </select>
+        <select className={`${inputCls} max-w-48`} name="faixa" defaultValue={sp.faixa ?? ""} aria-label="Faixa">
+          <option value="">Todas as faixas</option>{Object.entries(TIERS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+        </select>
+        {commercial && <input className={`${inputCls} max-w-40`} name="quantidade" type="number" min={1} defaultValue={quantity || ""} placeholder="Nº de kits" aria-label="Número de kits" />}
+        {commercial && <input className={`${inputCls} max-w-44`} name="data" type="date" defaultValue={sp.data} aria-label="Data necessária" />}
+        <button className={ghostCls}>Filtrar</button>
+      </form>
       {commercial && (
-        <div className="mb-4">
-          <Card title="Novo kit">
+        <details className="mb-4">
+          <summary className="cursor-pointer text-sm font-semibold text-ink">+ Novo kit</summary>
+          <div className="mt-3"><Card>
             {!usable.length ? <p className="text-sm">Nenhum produto disponível com preço e prazo. <Link className="underline" href="/catalogo/pendencias">Ver pendências do catálogo</Link></p> : (
               <form action={createKit} className="grid gap-3 sm:grid-cols-3">
                 <Field label="Nome"><input className={inputCls} name="name" required /></Field>
@@ -53,20 +65,9 @@ export default async function Kits({ searchParams }: { searchParams: Promise<Par
                 <button className={buttonCls}>Criar kit</button>
               </form>
             )}
-          </Card>
-        </div>
+          </Card></div>
+        </details>
       )}
-      <form className="mb-4 flex flex-wrap gap-2">
-        <select className={`${inputCls} max-w-48`} name="ocasiao" defaultValue={sp.ocasiao ?? ""} aria-label="Ocasião">
-          <option value="">Todas as ocasiões</option>{occasions.map((o) => <option key={o}>{o}</option>)}
-        </select>
-        <select className={`${inputCls} max-w-48`} name="faixa" defaultValue={sp.faixa ?? ""} aria-label="Faixa">
-          <option value="">Todas as faixas</option>{Object.entries(TIERS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
-        </select>
-        {commercial && <input className={`${inputCls} max-w-40`} name="quantidade" type="number" min={1} defaultValue={quantity || ""} placeholder="Nº de kits" aria-label="Número de kits" />}
-        {commercial && <input className={`${inputCls} max-w-44`} name="data" type="date" defaultValue={sp.data} aria-label="Data necessária" />}
-        <button className={ghostCls}>Filtrar</button>
-      </form>
       {!list.length ? <Empty>Nenhum kit.</Empty> : (
         <div className="grid gap-3 md:grid-cols-2">
           {list.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE).map((k) => {
@@ -81,7 +82,7 @@ export default async function Kits({ searchParams }: { searchParams: Promise<Par
                 {v?.viable && !!unknowns(items, products).length && (
                   <p className="mt-1 text-sm"><Badge tone="warn">Não prometer</Badge> {unknowns(items, products).join("; ")}</p>
                 )}
-                {commercial && !quantity && <p className="mt-2 text-sm text-stone-600">Informe o número de kits para ver preço e viabilidade.</p>}
+                {commercial && !quantity && <p className="mt-2 text-sm text-muted">Informe o número de kits para ver preço e viabilidade.</p>}
                 {v && (v.viable ? (
                   <p className="mt-2 text-sm">{unknowns(items, products).length ? <Badge tone="warn">Viável, com dados a confirmar</Badge> : <Badge tone="good">Viável</Badge>} {brl(v.unitCents!)} por kit, {brl(v.unitCents! * quantity)} no total, {v.lead} dias</p>
                 ) : (

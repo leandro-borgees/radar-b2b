@@ -9,7 +9,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ e
   return (
     <main className="mx-auto max-w-sm p-8">
       <h1 className="mb-2 text-2xl font-semibold">Esqueci a senha</h1>
-      <p className="mb-4 text-sm text-stone-600">Informe o e-mail da sua conta para receber o link de recuperação.</p>
+      <p className="mb-4 text-sm text-muted">Informe o e-mail da sua conta para receber o link de recuperação.</p>
       <Flash params={await searchParams} />
       <form action={requestReset} className="space-y-3">
         <Field label="E-mail"><input className={inputCls} name="email" type="email" autoComplete="email" required /></Field>

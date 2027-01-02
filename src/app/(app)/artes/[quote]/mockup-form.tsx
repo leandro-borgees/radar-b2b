@@ -109,7 +109,7 @@ export function MockupForm({ quoteId, products }: { quoteId: string; products: P
         </select>
       </Field>
       <Field label="Logo do cliente (PNG com fundo transparente fica melhor)">
-        <input type="file" required accept="image/png,image/jpeg,image/webp" onChange={(e) => {
+        <input type="file" required accept="image/png,image/jpeg,image/webp" className="w-full min-w-0" onChange={(e) => {
           const file = e.target.files?.[0];
           setLogo(null);
           if (file) createImageBitmap(file).then(setLogo).catch(() => setError("Não foi possível ler o logo."));

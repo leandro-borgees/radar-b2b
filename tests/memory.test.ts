@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  addFact, correctFact, deleteFact, loadMemory, recall, sensitiveReason, setMemoryDisabled, suggestOpportunity, type FactInput,
+  addFact, correctFact, deleteFact, loadMemory, recall, sensitiveReason, setMemoryDisabled, type FactInput,
 } from "@/modules/companies/memory";
 import { anonymizeSubject, exportSubject } from "@/modules/privacy/service";
 import { asUser, freshDb, seedWorkspace } from "./db-harness";
@@ -78,7 +78,7 @@ describe("memória comercial da empresa", () => {
     const marketing = await recall(s.db, s.ws, s.company, "marketing", TODAY);
     expect(marketing.map((f) => f.value)).toEqual(["Prefere azul"]);
     expect(marketing[0].source).toContain("https://exemplo.invalid/c1");
-    expect((await recall(s.db, s.ws, s.company, "attendance", TODAY)).map((f) => f.value).sort()).toEqual(["Achou caro", "Prefere azul"]);
+    expect((await recall(s.db, s.ws, s.company, "proposal", TODAY)).map((f) => f.value).sort()).toEqual(["Achou caro", "Prefere azul"]);
   });
   it("recusa dado sensível ou credencial e respeita a memória desligada", async () => {
     const s = await scene();
@@ -92,18 +92,6 @@ describe("memória comercial da empresa", () => {
     await setMemoryDisabled(s.db, s.ws, s.company, false);
     await setMemoryDisabled(s.db, s.ws, null, true);
     expect(await recall(s.db, s.ws, s.company, "proposal", TODAY)).toEqual([]);
-  });
-  it("recompra vira uma oportunidade sugerida e uma tarefa, uma só vez", async () => {
-    const s = await scene();
-    const action = (await s.pg.query<{ id: string }>(
-      `insert into retention_actions (workspace_id,company_id,kind,due_on,title,basis,dedupe_key)
-       values ($1,$2,'repurchase','2027-02-01','Recompra estimada: Garrafa','compra em 10/03/2026','repurchase:x:2026-03-10') returning id`,
-      [s.ws, s.company])).rows[0].id;
-    const a = await suggestOpportunity(s.db, s.ws, s.company, action);
-    const b = await suggestOpportunity(s.db, s.ws, s.company, action);
-    expect(b).toMatchObject({ opportunityId: (a as { opportunityId: string }).opportunityId, created: false });
-    const n = await s.pg.query("select (select count(*)::int from opportunities where needs_triage) o, (select count(*)::int from tasks) t, (select count(*)::int from outreach_messages) m");
-    expect(n.rows).toEqual([{ o: 1, t: 1, m: 0 }]);
   });
   it("anonimização apaga fatos do titular e exportação os inclui", async () => {
     const s = await scene();

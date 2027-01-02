@@ -21,7 +21,7 @@ export default async function EditMaterial({ params, searchParams }: {
         <Link className={ghostCls} href="/marketing/materiais">Voltar</Link>
       </PageHeader>
       <Flash params={sp} />
-      <p className="mb-3 text-sm text-stone-600">O que está publicado só muda quando a nova versão for aprovada. Linhas com preço só podem ser mantidas ou apagadas.</p>
+      <p className="mb-3 text-sm text-muted">O que está publicado só muda quando a nova versão for aprovada. Linhas com preço só podem ser mantidas ou apagadas.</p>
       <form action={save} className="grid max-w-3xl gap-4">
         <input type="hidden" name="id" value={material.id} />
         <Field label="Título"><input className={inputCls} name="title" defaultValue={c.title} required maxLength={200} /></Field>

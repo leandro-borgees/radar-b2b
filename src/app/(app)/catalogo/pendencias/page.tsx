@@ -7,7 +7,7 @@ import { GAPS, gaps, IMPORT_HEADER, type Gap } from "@/modules/kits/enrich";
 import { PAGE_SIZE, pageOf } from "@/modules/sales/db";
 import { ImportForm } from "./import-form";
 
-export default async function Pending({ searchParams }: { searchParams: Promise<{ q?: string; falta?: string; p?: string; ok?: string; erro?: string; drive?: string }> }) {
+export default async function Pending({ searchParams }: { searchParams: Promise<{ q?: string; falta?: string; p?: string; ok?: string; erro?: string }> }) {
   const { supabase, workspace, role } = await requireContext(COMMERCIAL);
   const sp = await searchParams;
   const page = pageOf(sp.p);
@@ -22,15 +22,6 @@ export default async function Pending({ searchParams }: { searchParams: Promise<
         <Link className={ghostCls} href="/catalogo">Voltar ao catálogo</Link>
       </PageHeader>
       <Flash params={sp} />
-      {canWrite && (
-        <div className="mb-4">
-          <Card title="Importar dados (CSV ou XLSX)">
-            <p className="mb-2 text-sm text-stone-600">Atualiza produtos existentes pelo código. Célula vazia não altera nada. Faixas no formato 50:12,00; 100:10,50.{" "}
-              <a className="underline" download="modelo-catalogo.csv" href={`data:text/csv;charset=utf-8,${encodeURIComponent(IMPORT_HEADER)}`}>Baixar modelo</a></p>
-            <ImportForm driveItem={sp.drive} />
-          </Card>
-        </div>
-      )}
       <form className="mb-4 flex flex-wrap gap-2">
         <input className={`${inputCls} max-w-xs`} name="q" defaultValue={sp.q} placeholder="Nome ou código" aria-label="Buscar" />
         <select className={`${inputCls} max-w-xs`} name="falta" defaultValue={sp.falta} aria-label="Pendência">
@@ -39,6 +30,16 @@ export default async function Pending({ searchParams }: { searchParams: Promise<
         </select>
         <button className={ghostCls}>Filtrar</button>
       </form>
+      {canWrite && (
+        <details className="mb-4">
+          <summary className="cursor-pointer text-sm font-semibold text-ink">+ Importar dados (CSV ou XLSX)</summary>
+          <div className="mt-3"><Card>
+            <p className="mb-2 text-sm text-muted">Atualiza produtos existentes pelo código. Célula vazia não altera nada. Faixas no formato 50:12,00; 100:10,50.{" "}
+              <a className="underline" download="modelo-catalogo.csv" href={`data:text/csv;charset=utf-8,${encodeURIComponent(IMPORT_HEADER)}`}>Baixar modelo</a></p>
+            <ImportForm />
+          </Card></div>
+        </details>
+      )}
       {!list.length ? <Empty>{products.length ? "Nenhuma pendência com este filtro." : "Nenhum produto cadastrado."}</Empty> : (
         <Table head={["Produto", "Código", "O que falta"]}>
           {list.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE).map(({ p, missing }) => (

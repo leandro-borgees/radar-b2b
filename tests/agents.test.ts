@@ -93,14 +93,12 @@ describe("runtime dos agentes", () => {
       const { id } = await createTask(db, ws, { agent: h.agent, kind: h.kind, title: h.title, createdBy: user });
       expect(await executeTask(db, id, { handlers: core, ai: noAi })).toBe("done");
     }
-    expect((await row<{ n: number }>("select count(*)::int n from director_reports")).n).toBe(1);
   });
 });
 
 describe("autonomia e aprovações", () => {
-  it("externo exige execução; alterar registros exige execução ou pedido direto", () => {
+  it("alterar registros exige execução ou pedido direto", () => {
     const base = { disabled_tools: [] as string[] };
-    expect(denial("traffic", "ads.change", { ...base, autonomy: "draft", manual: true })).toMatch(/externa/);
     expect(denial("research", "companies.write", { ...base, autonomy: "suggest", manual: false })).toMatch(/Autonomia/);
     expect(denial("research", "companies.write", { ...base, autonomy: "suggest", manual: true })).toBeNull();
     expect(denial("research", "signals.save", { disabled_tools: ["signals.save"], autonomy: "execute", manual: true })).toMatch(/desativada/);

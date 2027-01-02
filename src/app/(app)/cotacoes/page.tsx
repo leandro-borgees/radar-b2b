@@ -50,8 +50,9 @@ export default async function Quotes({ searchParams }: { searchParams: Promise<{
         <button className={ghostCls}>Filtrar</button>
       </form>
       {commercial && (
-        <div className="mb-4">
-          <Card title="Novo orçamento">
+        <details className="mb-4">
+          <summary className="cursor-pointer text-sm font-semibold text-ink">+ Novo orçamento</summary>
+          <div className="mt-3"><Card>
             <form action={createQuote} className="flex flex-wrap gap-2">
               <select className={`${inputCls} max-w-md`} name="opportunity_id" required aria-label="Oportunidade">
                 <option value="">Oportunidade</option>{opportunities?.map((o) => <option key={o.id} value={o.id}>{o.title}</option>)}
@@ -59,8 +60,8 @@ export default async function Quotes({ searchParams }: { searchParams: Promise<{
               <input className={`${inputCls} max-w-xs`} name="billed_by" required defaultValue={workspace.name} aria-label="Quem fatura" />
               <button className={buttonCls}>Criar</button>
             </form>
-          </Card>
-        </div>
+          </Card></div>
+        </details>
       )}
       <h2 className="mb-2 font-medium">Orçamentos</h2>
       {!list?.length ? <Empty>Nenhum orçamento.</Empty> : (

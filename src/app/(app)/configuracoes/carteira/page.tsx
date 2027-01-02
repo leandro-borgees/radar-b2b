@@ -2,7 +2,6 @@ import { Badge, buttonCls, Card, Empty, Field, Flash, ghostCls, inputCls, PageHe
 import { requireContext } from "@/lib/auth";
 import { date } from "@/lib/format";
 import { orIlike, PAGE_SIZE, pageNumber, searchTerm } from "@/modules/crm/util";
-import { uploadFile } from "../../reativacao/importar/actions";
 import { Back } from "../back";
 import { endException, grantException, saveProtected, setProtectedActive, setWalletBlock } from "./actions";
 
@@ -63,30 +62,15 @@ export default async function Page({ searchParams }: { searchParams: Promise<Rec
           </Card>
         </div>
       )}
-      <div className="mb-4">
-        <Card title="Importar carteira por planilha">
-          <form action={uploadFile} className="grid gap-3 md:grid-cols-3 md:items-end">
-            <input type="hidden" name="kind" value="protected" />
-            <Field label="Parceiro dono da carteira"><select className={inputCls} name="partner_id" defaultValue={partners.data?.[0]?.id ?? ""}>
-              <option value="">Nenhum</option>{(partners.data ?? []).map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</select></Field>
-            <Field label="Arquivo CSV ou XLSX (até 2000 linhas)"><input type="file" name="file" accept=".csv,.xlsx,text/csv" required className={inputCls} /></Field>
-            <button className={buttonCls}>Ver prévia</button>
-          </form>
-          <p className="mt-2 text-sm text-stone-600">
-            <a className="underline" href="/configuracoes/carteira/modelo?tipo=protected" download>Baixar modelo CSV</a>. Informe CNPJ e domínio sempre que puder
-            (CNPJ formatado como texto): o bloqueio por nome exige grafia idêntica.
-          </p>
-        </Card>
-      </div>
       <form className="mb-4 flex gap-2">
         <input className={inputCls + " sm:max-w-xs"} name="q" defaultValue={sp.q} placeholder="Nome, documento ou domínio" aria-label="Buscar conta" />
         <button className={ghostCls}>Buscar</button>
       </form>
       {accounts.error ? <Empty>Não foi possível carregar a carteira.</Empty> : !rows.length ? <Empty>Nenhuma conta protegida encontrada.</Empty> : (
         <ul className="space-y-2">{rows.map((a) => (
-          <li key={a.id} className="rounded-lg border border-stone-200 bg-white p-3 text-sm">
+          <li key={a.id} className="rounded-lg border border-line bg-surface p-3 text-sm">
             <p className="font-medium">{a.company_name} <Badge tone={a.active ? "warn" : "neutral"}>{a.active ? "Ativa" : "Inativa"}</Badge></p>
-            <p className="text-stone-600">{[a.document, a.domain, a.aliases.join(", ")].filter(Boolean).join(" · ")}</p>
+            <p className="text-muted">{[a.document, a.domain, a.aliases.join(", ")].filter(Boolean).join(" · ")}</p>
             <details><summary className="cursor-pointer">Editar</summary>
               <AccountForm a={a} partners={partners.data ?? []} />
               <form action={setProtectedActive} className="mt-2"><input type="hidden" name="id" value={a.id} /><input type="hidden" name="active" value={a.active ? "0" : "1"} />
@@ -111,11 +95,11 @@ export default async function Page({ searchParams }: { searchParams: Promise<Rec
             </form>
           ))}
           <h3 className="mt-4 text-sm font-medium">Exceções vigentes</h3>
-          {!exceptions.data?.length ? <p className="text-sm text-stone-600">Nenhuma.</p> : (
+          {!exceptions.data?.length ? <p className="text-sm text-muted">Nenhuma.</p> : (
             <ul className="space-y-2 text-sm">{exceptions.data.map((e) => (
-              <li key={e.id} className="border-t border-stone-100 pt-2">
+              <li key={e.id} className="border-t border-line pt-2">
                 <p><strong>{(e.companies as unknown as { name: string } | null)?.name}</strong> até {date(e.expires_at, workspace.timezone)}</p>
-                <p className="text-stone-600">{e.justification}</p>
+                <p className="text-muted">{e.justification}</p>
                 <form action={endException}><input type="hidden" name="id" value={e.id} /><button className={ghostCls}>Encerrar agora</button></form>
               </li>))}</ul>
           )}

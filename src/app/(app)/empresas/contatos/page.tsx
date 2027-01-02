@@ -39,11 +39,14 @@ export default async function Page({ searchParams }: { searchParams: Promise<Rec
         </Table>
       )}
       <Pagination page={page} hasNext={(data?.length ?? 0) > PAGE_SIZE} base={`/empresas/contatos?${new URLSearchParams({ q: sp.q ?? "", permissao: permission })}`} />
-      <div className="mt-6"><Card title="Novo contato sem empresa">
-        <form action={createContact} className="grid gap-3 sm:grid-cols-2">
-          <ContactFields /><button className={buttonCls + " sm:col-span-2"}>Cadastrar</button>
-        </form>
-      </Card></div>
+      <details className="mt-6">
+        <summary className="cursor-pointer text-sm font-semibold text-ink">+ Novo contato sem empresa</summary>
+        <div className="mt-3"><Card>
+          <form action={createContact} className="grid gap-3 sm:grid-cols-2">
+            <ContactFields /><button className={buttonCls + " sm:col-span-2"}>Cadastrar</button>
+          </form>
+        </Card></div>
+      </details>
     </>
   );
 }

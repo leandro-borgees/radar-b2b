@@ -1,6 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { enqueue, type ModuleJobs } from "@/lib/jobs";
-import { runPostChecks } from "@/modules/quality/post-execution";
 import { removeOrphans } from "./orphans";
 import { pausedWorkspaces } from "./pause";
 
@@ -23,8 +22,6 @@ export const jobs: ModuleJobs = {
   handlers: {
     [CLEANUP_KIND]: async (job, db) => {
       if (!job.workspace_id) return;
-      // Conferência diária do que já saiu; falha dela não repete a limpeza.
-      await runPostChecks(db, job.workspace_id).catch((e) => console.error("conferência pós-execução", (e as Error).message));
       const removed = await removeOrphans(db, job.workspace_id);
       if (!removed.length) return;
       const { error } = await db.from("audit_log").insert({

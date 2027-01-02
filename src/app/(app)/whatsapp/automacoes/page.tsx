@@ -50,7 +50,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ o
               {manager && (
                 <form action={saveAutomation} className="space-y-2">
                   <input type="hidden" name="kind" value={kind} />
-                  <Field label="Modelo aprovado ({{1}} = primeiro nome)">
+                  <Field label="Modelo aprovado (preenche o primeiro nome automaticamente)">
                     <select name="templateId" defaultValue={a?.template_id ?? ""} className={inputCls}>
                       <option value="">Nenhum</option>
                       {templates.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}

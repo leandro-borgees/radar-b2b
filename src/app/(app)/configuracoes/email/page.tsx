@@ -26,8 +26,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<Rec
       </PageHeader>
       <Flash params={sp} />
       <p className="mb-3 text-sm">Envio real: <Badge tone={live ? "good" : "warn"}>{live ? "habilitado no servidor" : "indisponível (tudo é simulado)"}</Badge></p>
-      <p className="mb-4 text-sm text-stone-600">Para sair de verdade: conta no provedor (Resend), domínio verificado com SPF, DKIM e DMARC, RESEND_API_KEY, RESEND_WEBHOOK_SECRET,
-        ALLOW_LIVE_SEND=true e o webhook apontado para /api/webhooks/email. O provedor proíbe prospecção fria: só saem mensagens a quem procurou a empresa, recebeu proposta ou já comprou.</p>
+      <p className="mb-4 text-sm text-muted">Para sair de verdade: conta no provedor de e-mail (Resend), domínio verificado com os registros de segurança exigidos (SPF, DKIM e DMARC) e o envio real liberado no servidor pelo time técnico. O provedor proíbe prospecção fria: só saem mensagens a quem procurou a empresa, recebeu proposta ou já comprou.</p>
       <form action={saveEmail} className="space-y-4">
         <Card title="E-mail">
           <div className="grid gap-2 sm:grid-cols-3">
@@ -64,7 +63,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<Rec
       {role === "owner" && (
         <form action={saveAlerts} className="mt-4 space-y-2">
           <Card title="Avisos para você por e-mail">
-            <p className="mb-2 text-sm text-stone-600">Usa o remetente acima e só sai com o envio real habilitado no servidor. Leva contagens e links, sem dados de clientes.
+            <p className="mb-2 text-sm text-muted">Usa o remetente acima e só sai com o envio real habilitado no servidor. Leva contagens e links, sem dados de clientes.
               A interrupção das automações não silencia estes avisos.</p>
             <label className="flex gap-2 text-sm"><input type="checkbox" name="enabled" defaultChecked={a.enabled} />Ligar os avisos</label>
             <Field label="Destinatários (até 5)"><textarea className={inputCls} rows={2} name="recipients" defaultValue={a.recipients.join(" ")} /></Field>

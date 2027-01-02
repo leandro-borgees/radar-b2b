@@ -6,15 +6,12 @@ import { today } from "@/lib/format";
 import { checkFloor } from "@/modules/kits/import-floor";
 import { parseXlsx } from "@/lib/xlsx";
 import { loadCatalog } from "@/modules/kits/catalog";
-import { adminClient } from "@/lib/supabase/admin";
 import { sha256 } from "@/lib/crypto";
-import { clientFromEnv } from "@/modules/connectors/jobs";
-import { downloadSheet } from "@/modules/connectors/service";
 import { changesPrices, guessMapping, remapHeader, optionalBps, optionalCents, optionalInt, parseTiers, planImport, type Change } from "@/modules/kits/enrich";
 import { parseCsv } from "@/modules/radar/csv";
 import { must, text } from "@/modules/sales/db";
 import { IMAGE_MIMES, MB, readUpload, storagePath } from "@/modules/sales/files";
-import { parseCustomFields, parseVariants, toSlug, type CustomField } from "@/modules/site/form";
+import { parseCustomFields, parseVariants, toSlug, type CustomField } from "@/lib/catalog-url";
 
 const WRITERS = ["owner", "commercial_manager"] as const;
 
@@ -135,11 +132,7 @@ export async function previewImport(_: ImportState, form: FormData): Promise<Imp
     let rows: string[][], fileName = text(form, "file_name");
     const source = text(form, "source");
     if (source) rows = JSON.parse(source) as string[][];
-    else if (text(form, "drive_item")) {
-      const sheet = await downloadSheet(adminClient(), workspace.id, text(form, "drive_item"), { fetch, client: clientFromEnv() });
-      fileName = sheet.name;
-      rows = await parseSheet(sheet.name, sheet.bytes);
-    } else {
+    else {
       const file = form.get("file");
       if (!(file instanceof File) || !file.size) return { error: "Escolha um arquivo CSV ou XLSX." };
       if (file.size > 2 * MB) return { error: "Arquivo acima de 2 MB." };

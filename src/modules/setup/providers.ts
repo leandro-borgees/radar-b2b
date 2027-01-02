@@ -54,7 +54,7 @@ export function providerViews(env: Env, connections: SavedConnection[], failed?:
   const openai = [...absent("OPENAI_API_KEY"), ...(model ? [] : ["OPENAI_MODEL", "OPENAI_IMAGE_MODEL"])];
   add("openai", "OpenAI (texto e imagem, opcional)", openai.length ? "nao_conectado" : "configurado", openai,
     [...(env.OPENAI_IMAGE_MODEL && !on("ALLOW_LIVE_MEDIA") ? ["ALLOW_LIVE_MEDIA desligada: nenhuma imagem é gerada"] : [])],
-    "/estudio", "Estúdio");
+    "/agentes", "Agentes de IA");
 
   const resend = absent("RESEND_API_KEY");
   const mailLive = on("ALLOW_LIVE_SEND") && https && !!env.APP_ENCRYPTION_KEY;
@@ -76,15 +76,15 @@ export function providerViews(env: Env, connections: SavedConnection[], failed?:
     "/anuncios/conexoes", "Contas de anúncios e verificação de saúde");
 
   const meta = absent("META_APP_ID", "META_APP_SECRET", "APP_ENCRYPTION_KEY");
-  add("meta_ads", "Meta (anúncios e leads)", oauth("instagram_ads", meta), meta,
-    [...account("instagram_ads"), ...ads, ...(env.META_LEADS_VERIFY_TOKEN ? [] : ["META_LEADS_VERIFY_TOKEN ausente: sem leads de formulário"])],
+  add("meta_ads", "Meta (anúncios)", oauth("instagram_ads", meta), meta,
+    [...account("instagram_ads"), ...ads],
     "/anuncios/conexoes", "Contas de anúncios e verificação de saúde");
 
   const runway = [...(env.VIDEO_PROVIDER === "runway" ? [] : ["VIDEO_PROVIDER"]), ...absent("RUNWAYML_API_SECRET")];
   add("runway", "Vídeo (Runway, opcional)", runway.length ? "nao_conectado" : "configurado", runway, [
     ...(on("ALLOW_LIVE_MEDIA") ? [] : ["ALLOW_LIVE_MEDIA desligada: nenhum vídeo é gerado"]),
     "O armazenamento precisa aceitar video/mp4 (migração 0025)",
-  ], "/estudio", "Estúdio");
+  ], "/agentes", "Agentes de IA");
 
   return list.map((p) => ({ ...p, testable: p.key in PROBES && !p.missing.includes(PROBES[p.key]!.key) }));
 }

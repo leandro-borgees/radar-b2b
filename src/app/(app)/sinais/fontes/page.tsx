@@ -42,14 +42,14 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ o
       {manager && (
         <form action={findSources} className="mb-4 flex flex-wrap items-center gap-3 text-sm">
           <button className={ghostCls}>Procurar fontes novas</button>
-          <span className="text-stone-600">Usa uma pesquisa paga da cota. Nada é coletado sem aprovação.</span>
+          <span className="text-muted">Usa uma pesquisa paga da cota. Nada é coletado sem aprovação.</span>
         </form>
       )}
       {suggested.length > 0 && (
         <Card title="Fontes sugeridas">
           <ul className="space-y-3 text-sm">
             {suggested.map((s) => (
-              <li key={s.id} className="rounded-md border border-stone-200 p-3">
+              <li key={s.id} className="rounded-md border border-line p-3">
                 <div className="flex flex-wrap items-center gap-2">
                   <p className="font-medium">{s.name}</p>
                   <Badge>{s.meta.category}</Badge>
@@ -57,13 +57,13 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ o
                   <Badge tone={HEALTH[s.health][1]}>{s.health === "never_run" ? "Página acessível" : HEALTH[s.health][0]}</Badge>
                 </div>
                 {s.url && <p className="break-all"><a className="underline" href={s.url} target="_blank" rel="noreferrer">{s.url}</a></p>}
-                <p className="text-stone-600">
+                <p className="text-muted">
                   {s.meta.reason} Confiança {s.meta.confidence} · prioridade {s.meta.priority}
                   {s.meta.segment && ` · ${s.meta.segment}`}{s.meta.region && ` · ${s.meta.region}`} · a cada {s.frequency_hours} h
                   · verificada em {date(s.meta.verifiedAt, tz)} · {s.meta.permission}
                   {s.meta.costMicros !== null && ` · custo estimado US$ ${(s.meta.costMicros / 1e6).toFixed(3)}`}
                 </p>
-                {s.meta.evidence && <p className="text-stone-600">Evidência: {s.meta.evidence}</p>}
+                {s.meta.evidence && <p className="text-muted">Evidência: {s.meta.evidence}</p>}
                 {s.last_error && <p className="text-red-900">{s.last_error}</p>}
                 {manager && (
                   <div className="mt-2 flex flex-wrap items-center gap-3">
@@ -90,7 +90,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ o
       {!sources.length ? <Empty>Nenhuma fonte cadastrada.</Empty> : (
         <ul className="space-y-2">
           {sources.map((s) => (
-            <li key={s.id} className="rounded-lg border border-stone-200 bg-white p-3 text-sm">
+            <li key={s.id} className="rounded-lg border border-line bg-surface p-3 text-sm">
               <div className="flex flex-wrap items-center gap-2">
                 <p className="font-medium">{s.name}</p>
                 <Badge>{KIND[s.kind]}</Badge>
@@ -98,12 +98,12 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ o
                 <Badge tone={s.enabled && s.collection_allowed ? "good" : "warn"}>{s.enabled && s.collection_allowed ? "Coleta programada" : "Desligada"}</Badge>
               </div>
               {s.url && <p className="break-all"><a className="underline" href={s.url} target="_blank" rel="noreferrer">{s.url}</a></p>}
-              <p className="text-stone-600">
+              <p className="text-muted">
                 Termos: {s.terms_url ? <a className="underline" href={s.terms_url} target="_blank" rel="noreferrer">abrir</a> : "não informados"} ·
                 última execução: {s.last_run_at ? date(s.last_run_at, tz) : "nunca"}{s.next_run_at && ` · próxima: ${date(s.next_run_at, tz)}`}
               </p>
               {typeof s.last_stats.items === "number" && (
-                <p className="text-stone-600">
+                <p className="text-muted">
                   Último resultado: {s.last_stats.items} itens, {s.last_stats.matched} com indício, {s.last_stats.unnamed} sem empresa identificada, {s.last_stats.added} sinais novos.
                 </p>
               )}
@@ -150,7 +150,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ o
               <label className="flex items-center gap-2 text-sm sm:col-span-2"><input type="checkbox" name="enabled" />Ligar a coleta programada</label>
               <button className={buttonCls + " justify-self-start"}>Salvar fonte</button>
             </form>
-            <p className="mt-2 text-sm text-stone-600">
+            <p className="mt-2 text-sm text-muted">
               Itens de feed ou página entram em &quot;Revisar&quot;. A varredura diária do PNCP já acontece; cadastrar a fonte PNCP desligada a interrompe.
               Lista de expositores se cadastra em <Link className="underline" href="/radar/fontes">Radar de eventos &gt; Fontes</Link>.
             </p>

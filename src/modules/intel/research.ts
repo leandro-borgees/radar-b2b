@@ -3,9 +3,9 @@
  * Sem a migração 0021 a pesquisa paga é bloqueada. A cota atômica fica em ./quota (SearchDeps.quota).
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { promptGuidance } from "@/modules/learning/texts";
 import { loadCandidates } from "@/modules/radar/ingest";
 import { matchCompany, normalizeName } from "@/modules/radar/match";
+import { fetchAll } from "@/modules/reports/fetch";
 import { searchSignals, type FoundItem, type SearchDeps } from "@/modules/signals/ai-search";
 import { storeSignals } from "@/modules/signals/service";
 import { dedupeKey } from "@/modules/signals/signal";
@@ -37,9 +37,8 @@ export type ResearchDeps = {
   /** true = novos itens entram como sinais "para revisão". */
   autoSave?: boolean;
   /**
-   * Regras extras de classificação, além da preferência de estilo do time (promptGuidance):
-   * usado pelo agente de prospecção (base de conhecimento comercial), nunca pela busca inteligente
-   * da tela — aditivo, não substitui promptGuidance.
+   * Regras extras de classificação usadas pelo agente de prospecção (base de conhecimento comercial),
+   * nunca pela busca inteligente da tela.
    */
   extraGuidance?: string;
   /**
@@ -66,9 +65,7 @@ export async function runResearch(deps: ResearchDeps, request: string): Promise<
     return { error: "Cota diária de pesquisas atingida. Tente amanhã." };
   }
 
-  const guidance = await promptGuidance(db, workspaceId, "signals");
-  const result = await searchSignals(deps.search, query, deps.today, deps.profile,
-    deps.extraGuidance ? `${guidance}\n${deps.extraGuidance}` : guidance);
+  const result = await searchSignals(deps.search, query, deps.today, deps.profile, deps.extraGuidance ?? "");
   // Sem chamada à API (sem chave, pedido curto) não há o que registrar.
   const trace = result.trace;
   const log = async (patch: Record<string, unknown>) => {
@@ -91,7 +88,8 @@ export async function runResearch(deps: ResearchDeps, request: string): Promise<
     return { error: result.error };
   }
 
-  const { fresh: deduped, duplicates } = await unknown(db, workspaceId, result.items);
+  const monthStart = `${deps.today.slice(0, 7)}-01`;
+  const { fresh: deduped, duplicates } = await unknown(db, workspaceId, result.items, monthStart);
   const fresh = deps.tagItem ? deduped.map(deps.tagItem) : deduped;
   const added = deps.autoSave && fresh.length ? await saveFoundItems(db, workspaceId, fresh) : 0;
   const runId = await log({ status: "done", results: logged(trace, fresh), found: result.items.length, duplicates, added });
@@ -108,7 +106,7 @@ const logged = (trace: Trace | undefined, items: FoundItem[]) => (trace?.hits ??
 }));
 
 /** Tira o que já virou sinal (mesma chave, ou mesma empresa na mesma página) e marca empresa já cadastrada. */
-async function unknown(db: SupabaseClient, workspaceId: string, items: FoundItem[]) {
+async function unknown(db: SupabaseClient, workspaceId: string, items: FoundItem[], monthStart: string) {
   if (!items.length) return { fresh: [] as FoundItem[], duplicates: 0 };
   const read = async (column: string, values: string[]) => {
     const { data, error } = await db.from("signals").select("company_name,source_url,dedupe_key")
@@ -122,8 +120,13 @@ async function unknown(db: SupabaseClient, workspaceId: string, items: FoundItem
   ]);
   const keys = new Set(byKey.map((s) => s.dedupe_key));
   const pages = new Set(byUrl.map((s) => `${normalizeName(s.company_name)}|${sameUrl(s.source_url ?? "")}`));
+  // Suprime pelo mês sem exceção para status: sinal já descartado também não deve reaparecer no mesmo mês.
+  const sameMonth = await fetchAll<{ company_name: string }>((a, b) => db.from("signals").select("company_name")
+    .eq("workspace_id", workspaceId).gte("collected_at", `${monthStart}T00:00:00`).order("company_name").range(a, b) as never);
+  const suppressed = new Set(sameMonth.map((s) => normalizeName(s.company_name)));
   const companies = await loadCandidates({ db, workspaceId, timezone: "", rules: {} });
-  const fresh = items.filter((c) => !keys.has(dedupeKey(c)) && !pages.has(`${normalizeName(c.companyName)}|${sameUrl(c.sourceUrl ?? "")}`))
+  const fresh = items.filter((c) => !keys.has(dedupeKey(c)) && !pages.has(`${normalizeName(c.companyName)}|${sameUrl(c.sourceUrl ?? "")}`)
+      && !suppressed.has(normalizeName(c.companyName)))
     .map((c) => ({ ...c, inCrm: matchCompany({ company: c.companyName }, companies).kind !== "new" }));
   return { fresh, duplicates: items.length - fresh.length };
 }

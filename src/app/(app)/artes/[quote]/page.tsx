@@ -8,7 +8,7 @@ import { LinkButton } from "../../cotacoes/link-button";
 import { createArtLink, prepareArtUpload, revokeArtLink, uploadArt } from "../actions";
 import { DirectUploadForm } from "@/components/direct-upload-form";
 import { MOCKUP_WARNING } from "@/modules/sales/mockup";
-import { catalogUrl } from "@/modules/site/data";
+import { catalogUrl } from "@/lib/catalog-url";
 import { MockupForm } from "./mockup-form";
 
 export default async function QuoteArt({ params, searchParams }: { params: Promise<{ quote: string }>; searchParams: Promise<{ ok?: string; erro?: string }> }) {
@@ -57,7 +57,7 @@ export default async function QuoteArt({ params, searchParams }: { params: Promi
       </div>
       <div className="mt-4">
         <Card title="Simulações (mockups)">
-          <p className="mb-3 text-sm text-stone-600">{MOCKUP_WARNING} Não é foto de produto entregue nem substitui a arte aprovada.</p>
+          <p className="mb-3 text-sm text-muted">{MOCKUP_WARNING} Não é foto de produto entregue nem substitui a arte aprovada.</p>
           {!!mockups?.length && (
             <ul className="mb-4 space-y-1 text-sm">
               {mockups.map((m) => (

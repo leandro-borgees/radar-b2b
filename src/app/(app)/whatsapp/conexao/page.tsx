@@ -30,20 +30,20 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ o
               {owner && (
                 <form className="flex flex-wrap gap-2">
                   <button className={ghostCls} formAction={checkConnection}>Verificar saúde</button>
-                  <button className={ghostCls} formAction={subscribeWebhook}>Inscrever webhooks</button>
+                  <button className={ghostCls} formAction={subscribeWebhook}>Ativar notificações automáticas</button>
                   <button className={ghostCls} formAction={disconnect}>Desconectar</button>
                 </form>
               )}
             </div>
           )}
           <p className="mt-3 text-sm">Envio real: <Badge tone={flag("ALLOW_LIVE_SEND") ? "good" : "warn"}>{flag("ALLOW_LIVE_SEND") ? "habilitado" : "desligado (tudo é simulado)"}</Badge></p>
-          <p className="text-sm text-stone-600">Webhook: /api/webhooks/whatsapp. Segredos do app e token de verificação ficam no servidor.</p>
+          <p className="text-sm text-muted">Notificações automáticas da Meta chegam por um endereço já configurado no servidor; as chaves de acesso ficam guardadas com segurança, nunca aparecem nesta tela.</p>
         </Card>
         {owner ? (
           <Card title="Conectar número">
-            <p className="mb-3 text-sm text-stone-600">
-              Use um token de sistema com as permissões whatsapp_business_management e whatsapp_business_messaging ({API_VERSION}).
-              O cadastro incorporado (Embedded Signup) ainda não está disponível.
+            <p className="mb-3 text-sm text-muted">
+              Peça ao administrador da conta Meta um token de sistema com acesso de gerenciamento e envio de mensagens do WhatsApp Business ({API_VERSION}).
+              O cadastro automático pela própria Meta ainda não está disponível; os dados abaixo precisam ser copiados manualmente do painel da Meta.
             </p>
             <form action={saveConnection} className="space-y-2">
               <Field label="Nome para exibição"><input name="name" className={inputCls} /></Field>

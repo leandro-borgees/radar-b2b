@@ -52,9 +52,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<Par
 
   return (
     <>
-      <PageHeader title="Agentes de IA" hint="Agentes começam desligados. Sem chave de IA, os executores usam regras.">
-        <Link className={ghostCls} href="/comando">Central de comando</Link>
-      </PageHeader>
+      <PageHeader title="Agentes de IA" hint="Agentes começam desligados. Sem chave de IA, os executores usam regras." />
       <Flash params={params} />
       {settings.data?.automations_paused && <p role="status" className="mb-4 rounded-md bg-amber-50 p-3 text-sm text-amber-900">Automações interrompidas. {PAUSE_NOTE}</p>}
 
@@ -70,12 +68,12 @@ export default async function Page({ searchParams }: { searchParams: Promise<Par
                   <Badge tone={c?.enabled ? "good" : "neutral"}>{c?.enabled ? "Habilitado" : "Desligado"}</Badge>
                   {count(a.key, "running") > 0 && <Badge tone="warn">Executando</Badge>}
                 </div>
-                <p className="text-sm text-stone-600">{a.objective}</p>
+                <p className="text-sm text-muted">{a.objective}</p>
                 <p className="mt-1 text-sm">
                   {count(a.key, "queued")} na fila · {count(a.key, "waiting_human") + count(a.key, "waiting_approval")} aguardando ·{" "}
                   <Link className="underline" href={`/agentes?agente=${a.key}#fila`}>ver tarefas</Link>
                 </p>
-                <p className="mt-1 text-sm text-stone-600">
+                <p className="mt-1 text-sm text-muted">
                   Ferramentas: {a.tools.map((t) => t.label + (c?.disabled_tools.includes(t.name) ? " (desligada)" : "")).join(", ")}
                 </p>
                 <div className="mt-2 flex flex-wrap gap-2">
@@ -86,7 +84,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<Par
                       <button className={ghostCls}>Executar agora: {h.title}</button>
                     </form>
                   ))}
-                  {!runners.length && <p className="text-sm text-stone-600">Sem executor para rodar sozinho.</p>}
+                  {!runners.length && <p className="text-sm text-muted">Sem executor para rodar sozinho.</p>}
                 </div>
                 {role === "owner" && (
                   <details className="mt-3">
@@ -117,7 +115,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<Par
                         ))}
                       </div>
                       <fieldset className="text-sm">
-                        <legend className="mb-1 text-stone-700">Desligar ferramentas</legend>
+                        <legend className="mb-1 text-ink2">Desligar ferramentas</legend>
                         {a.tools.map((t) => (
                           <label key={t.name} className="flex gap-2">
                             <input type="checkbox" name="disabled_tools" value={t.name} defaultChecked={c?.disabled_tools.includes(t.name) ?? false} />
@@ -156,7 +154,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<Par
         <Table head={["Tarefa", "Agente", "Situação", "Criada em"]}>
           {rows.slice(0, PAGE_SIZE).map((t) => (
             <tr key={t.id}>
-              <td><Link className="underline" href={`/agentes/${t.id}`}>{t.title}</Link>{t.summary && <p className="text-stone-600">{t.summary}</p>}</td>
+              <td><Link className="underline" href={`/agentes/${t.id}`}>{t.title}</Link>{t.summary && <p className="text-muted">{t.summary}</p>}</td>
               <td>{agentDef(t.agent)?.label ?? t.agent}</td>
               <td><Badge tone={TASK_TONE[t.status]}>{TASK_STATUS[t.status]}</Badge></td>
               <td>{date(t.created_at, workspace.timezone)}</td>

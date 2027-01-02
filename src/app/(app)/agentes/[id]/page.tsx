@@ -7,7 +7,6 @@ import { date } from "@/lib/format";
 import { COMMERCIAL } from "@/lib/roles";
 import { agentDef } from "@/modules/agents/registry";
 import type { Evidence } from "@/modules/agents/types";
-import { slaStatus } from "@/modules/skills/active";
 import { changeTask } from "../actions";
 import { TASK_STATUS, TASK_TONE, usd, type TaskStatus } from "../labels";
 
@@ -50,11 +49,6 @@ export default async function Page({ params, searchParams }: {
     if (r.error) throw new Error(r.error.message);
     calls = r.data as Call[];
   }
-  // Tarefa de Skill: o prazo é o SLA da versão executada, em minutos corridos.
-  const version = task.input?.versionId
-    ? (await supabase.from("skill_versions").select("content").eq("workspace_id", workspace.id).eq("id", task.input.versionId).maybeSingle()).data : null;
-  const minutes = (version?.content as { slaMinutes?: number } | undefined)?.slaMinutes;
-  const sla = minutes ? slaStatus(task, minutes) : null;
   const def = agentDef(task.agent);
   const toolName = (name: string) => def?.tools.find((t) => t.name === name)?.label ?? name;
   const is = (...statuses: TaskStatus[]) => statuses.includes(task.status);
@@ -73,8 +67,8 @@ export default async function Page({ params, searchParams }: {
       <Flash params={flash} />
       <div className="space-y-4">
         <Card title="Situação">
-          <p className="text-sm"><Badge tone={TASK_TONE[task.status]}>{TASK_STATUS[task.status]}</Badge> · {task.attempts} tentativa(s){sla?.late && <> · <Badge tone="bad">{sla.open ? "SLA estourado" : "Encerrada fora do SLA"}: {sla.elapsed} de {sla.minutes} min</Badge></>}</p>
-          <p className="mt-1 text-sm text-stone-600">
+          <p className="text-sm"><Badge tone={TASK_TONE[task.status]}>{TASK_STATUS[task.status]}</Badge> · {task.attempts} tentativa(s)</p>
+          <p className="mt-1 text-sm text-muted">
             Criada em {date(task.created_at, workspace.timezone)}
             {task.started_at && ` · iniciada em ${date(task.started_at, workspace.timezone)}`}
             {task.finished_at && ` · encerrada em ${date(task.finished_at, workspace.timezone)}`}
@@ -86,7 +80,6 @@ export default async function Page({ params, searchParams }: {
             {is("waiting_human") && button("resolve", "Marcar como revisada", buttonCls)}
             {is("queued", "running", "waiting_approval", "waiting_human") && button("cancel", "Cancelar")}
             {is("failed", "cancelled", "rejected", "waiting_human") && button("retry", "Reprocessar")}
-            {is("waiting_approval") && role !== "sales" && <Link className={ghostCls} href="/comando/aprovacoes">Ver aprovações</Link>}
           </div>
           {is("done", "waiting_human", "waiting_approval") && (
             <form action={changeTask} className="mt-3 flex flex-wrap items-end gap-2">
@@ -94,7 +87,7 @@ export default async function Page({ params, searchParams }: {
               <input type="hidden" name="action" value="reject" />
               <div className="min-w-56 flex-1"><Field label="Motivo para reprovar"><input className={inputCls} name="note" required maxLength={500} /></Field></div>
               <button className={ghostCls}>Reprovar resultado</button>
-              <p className="w-full text-xs text-stone-500">Reprovar não desfaz registros já criados.</p>
+              <p className="w-full text-xs text-muted">Reprovar não desfaz registros já criados.</p>
             </form>
           )}
         </Card>
@@ -103,7 +96,7 @@ export default async function Page({ params, searchParams }: {
           <Card title="Resultado">
             <details>
               <summary className="cursor-pointer text-sm underline">Ver dados do resultado</summary>
-              <pre className="mt-2 max-h-96 overflow-auto whitespace-pre-wrap break-words rounded-md bg-stone-50 p-2 text-xs">{JSON.stringify(task.output, null, 2)}</pre>
+              <pre className="mt-2 max-h-96 overflow-auto whitespace-pre-wrap break-words rounded-md bg-bg2 p-2 text-xs">{JSON.stringify(task.output, null, 2)}</pre>
             </details>
           </Card>
         )}
@@ -115,14 +108,14 @@ export default async function Page({ params, searchParams }: {
           return (
             <Card key={run.id} title={`${date(run.started_at, workspace.timezone)} · ${RUN_STATUS[run.status] ?? run.status}`}>
               <p className="text-sm">{run.source === "ai" ? "Com IA" : "Por regras (sem resposta de IA)"} · configuração v{run.config_version}</p>
-              <p className="text-sm text-stone-600">
+              <p className="text-sm text-muted">
                 Provedor: {run.provider ?? "não informado"} · Modelo: {run.model ?? "não informado"} · Tokens: {run.tokens.toLocaleString("pt-BR")} ·
                 Custo estimado: {run.cost_micros === null ? "não informado" : usd(Number(run.cost_micros))}
               </p>
               {run.summary && <p className="mt-2 text-sm">{run.summary}</p>}
               {run.error && <p className="mt-2 break-words text-sm text-red-900">{run.error}</p>}
               <h3 className="mt-3 text-sm font-medium">Evidências</h3>
-              {!run.evidence.length ? <p className="text-sm text-stone-600">Nenhuma registrada.</p> : (
+              {!run.evidence.length ? <p className="text-sm text-muted">Nenhuma registrada.</p> : (
                 <ul className="list-disc pl-5 text-sm">
                   {run.evidence.map((e, i) => (
                     <li key={i} className="break-words">
@@ -133,7 +126,7 @@ export default async function Page({ params, searchParams }: {
                 </ul>
               )}
               <h3 className="mt-3 text-sm font-medium">Ferramentas usadas</h3>
-              {!list.length ? <p className="text-sm text-stone-600">Nenhuma.</p> : (
+              {!list.length ? <p className="text-sm text-muted">Nenhuma.</p> : (
                 <ul className="text-sm">
                   {list.map((c, i) => (
                     <li key={i} className="break-words">{toolName(c.tool)}: {c.ok ? "ok" : "recusada ou com erro"}{c.detail && ` (${c.detail})`}</li>
