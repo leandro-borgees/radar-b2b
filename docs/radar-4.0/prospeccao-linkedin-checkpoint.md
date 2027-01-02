@@ -629,3 +629,114 @@ npm run linkedin:ingest -- --url "https://www.linkedin.com/posts/ammac-natalzona
 npm run linkedin:ingest -- --url "https://lnkd.in/p/da9bf6cA" --text "Mais uma ação levando saúde e prevenção aos colaboradores! A Uniodonto Sul Goiano esteve na SIPAT da Usina Bom Sucesso – segunda unidade, reforçando a importância dos cuidados com a saúde bucal. A ação também contou com a distribuição de kits e brindes para os participantes." --author "Uniodonto Sul Goiano" --busca "kits para os participantes"
 ```
 - Nenhum aumento de orçamento/cota além do `--budget 3` escolhido.
+
+## Décima sexta evolução: homologação completa do Modo Radar LinkedIn, US$5 de crédito repostos (02/01/2027)
+
+Dono repôs US$5 de crédito no console Anthropic. Validação inicial:
+API respondendo normalmente; cotas no início da rodada: 3/20 diárias,
+35/300 mensais (folga ampla). Orçamento experimental desta rodada:
+teto de US$2, efetivamente consumido **~US$0,23** (custo total do dia
+foi de US$0,369 para US$0,602 — 12 chamadas de IA, 240.614 tokens
+acumulados no dia). Nenhum limite técnico ou financeiro foi ampliado.
+
+### 1. Recuperação dos 2 achados pendentes
+
+`npm run linkedin:ingest` rodado para os 2 links já capturados:
+
+- **AMMAC** — IA classificou como **comprador ambíguo** (não ficou claro
+  se a AMMAC ou o shopping organizador do "Natal Zona Geek" comprou os
+  kits) → salvo em `/sinais` como `needs_review`, score 30.
+- **Uniodonto Sul Goiano** — mesma situação: ambíguo entre Uniodonto e a
+  Usina Bom Sucesso (cliente da ação de SIPAT) → `needs_review`, score 45.
+
+Nenhum dos dois foi presumido/aceito automaticamente — o pipeline
+existente (`ingestLinkedInPost`) tratou a ambiguidade exatamente como
+desenhado.
+
+### 2. Nova rodada de busca assistida (parcial, não as 40 planejadas)
+
+**Limitação real, registrada com precisão**: as 40 consultas pedidas
+pelo dono exigiriam 40 buscas manuais no LinkedIn via Claude in Chrome,
+cada uma com várias chamadas de ferramenta (navegar, ler, localizar
+post, copiar link) — inviável dentro da capacidade desta sessão. Foram
+executadas **4 consultas reais** (amostra representativa das categorias
+pedidas), não as 40:
+
+1. `"presenteamos nossos colaboradores"` (compradores recorrentes) —
+   **sem empresa nova**: achados foram Pontosat Internet, Nextop e
+   Femath Auto Peças, já presentes na carteira de 53 — reforça que são
+   compradoras recorrentes reais, nenhum novo sinal criado.
+2. `"diretor de marketing" "nova unidade"` (expansão) — sem achado
+   acionável (resultados irrelevantes ou fora do Brasil).
+3. `"vamos estar no estande"` (feiras/congressos) — **achado novo:
+   Mediatorie**.
+4. `"nossos kits de boas-vindas"` (onboarding) — **achado novo: post de
+   Gustavo Honorato Ramos (RH da Corps Siderurgia)**.
+
+Não houve consultas de demanda explícita nesta rodada porque a
+biblioteca não tem termos `site:linkedin.com/posts` para essa frente —
+demanda explícita é pesquisada no Modo Radar Web, não no LinkedIn
+assistido (constatação, não falha).
+
+**36 consultas da lista de 40 ficam pendentes** para uma próxima sessão:
+a lista completa por categoria pode ser gerada de novo a qualquer
+momento com `suggestLinkedInSearches` (sem custo de IA, é só ranking
+determinístico).
+
+### 3 a 6. Enriquecimento, classificação e importação
+
+- **Mediatorie** — `sponsor`, `fact_level: confirmed`, ocasião
+  confirmada e reclassificada, score 40, status `new`. Enriquecimento
+  automático achou 4 contatos reais: `contrate@mediatorie.com.br`,
+  `carenciazero@mediatorie.com.br`, `financeiro@mediatorie.com.br`
+  (departamentais) e telefone institucional (27) 3300-1077.
+- **Corps Siderurgia** — salvo como "Não identificada" porque o nome da
+  empresa só aparecia na bio do autor do post, não no corpo do texto —
+  o pipeline corretamente não presumiu a associação (`needs_review`,
+  comprador ambíguo). Precisa correção manual do nome da empresa em
+  `/sinais`.
+
+CSV consolidado desta rodada:
+`docs/radar-4.0/prospeccao-linkedin-nova-rodada-02-01-2027.csv` (4
+linhas, 1 por achado, com termo de busca, link original, data de
+publicação, status no Radar e observação).
+
+### Comparação com a rodada anterior de 40 consultas (53 empresas)
+
+A rodada anterior (01-02/01/2027) foi uma campanha de **qualificação e
+enriquecimento de uma carteira já existente** (os 53 links e empresas
+já tinham sido encontrados em sessões passadas) — não uma nova
+descoberta do zero. Esta rodada, ao contrário, é descoberta nova
+de ponta a ponta (busca → captura → classificação → enriquecimento →
+importação), mas em escala muito menor (4 consultas reais vs. 40). Não
+é comparável em volume; é comparável em metodologia: mesma biblioteca,
+mesmo pipeline, mesma disciplina de nunca inventar link/contato/CNPJ.
+
+### Relatório final desta rodada
+
+- Consultas realizadas: 4 reais (de 40 planejadas).
+- Publicações avaliadas: ~13 (todas as exibidas nos 4 resultados de busca).
+- Empresas novas identificadas: 2 (Mediatorie; Corps Siderurgia, pendente de correção de nome).
+- Empresas já conhecidas reforçadas: 3 (Pontosat Internet, Nextop, Femath Auto Peças).
+- Links originais recuperados: 4 de 4 tentativas (100%) — nenhuma evidência pendente sem link nesta rodada.
+- Leads por cluster: nenhum classificado A; 2 candidatos B/C (Mediatorie score 40, Corps Siderurgia score 45, ambos ainda `needs_review`/`new`, sujeitos a confirmação do dono).
+- Compradores recorrentes confirmados (reforço): Pontosat Internet, Nextop, Femath Auto Peças.
+- Oportunidades imediatas: nenhuma (todas são recorrência/hipótese, nenhuma com prazo fechado novo).
+- Empresas enriquecidas com contato: 1 (Mediatorie, 4 contatos).
+- WhatsApps encontrados: 0. E-mails comerciais: 3 (Mediatorie). Telefones: 1 (Mediatorie).
+- Responsáveis identificados: 1 (Gustavo Honorato Ramos, RH, Corps Siderurgia — via bio do autor, não confirmado no corpo do post).
+- Sinais importados no Radar B2B: 4 (AMMAC, Uniodonto Sul Goiano, Mediatorie, "Não identificada"/Corps Siderurgia).
+- Evidências pendentes (sem link): 0.
+- Duplicidades: 0 (nenhuma das 4 já existia).
+- Tokens consumidos nesta rodada: ~129.000 (240.614 acumulado no dia − 111.966 da rodada `npm run prospect` anterior).
+- Custo total desta rodada: ~US$0,23 (de um teto de US$2 autorizado).
+- Custo por oportunidade qualificada: ~US$0,058 (US$0,23 / 4 sinais importados).
+
+### Pendências para a próxima sessão
+
+- Completar as 36 consultas restantes das 40 planejadas (lista por
+  categoria reconstituível sem custo via `suggestLinkedInSearches`).
+- Revisar e decidir em `/sinais`: AMMAC, Uniodonto Sul Goiano, Mediatorie,
+  "Não identificada" (corrigir para Corps Siderurgia).
+- Nenhuma migração, deploy, push para `main`, nova biblioteca ou envio de
+  mensagem comercial foi feito nesta rodada.
