@@ -745,6 +745,78 @@ todos os achados foram para `evidence_pending`.
 - `radar-4.0` segue sem rebase/reconciliação com `main` (decisão do dono,
   fora do escopo desta rodada).
 
+## Décima primeira evolução: conclusão das 40 consultas planejadas (02/01/2027, pedido do dono)
+
+Continuação direta da décima evolução, no mesmo dia. O dono pediu para
+concluir as ~40 consultas sem pausar a cada lote, com atenção a: datas
+reais das inaugurações, priorizar inaugurações nos próximos 90 dias,
+diferenciar expansão de recorrência comprovada, não descartar compradores
+históricos, e consolidar duplicidades (Assaí, Firehouse Subs, Divena).
+
+### Verificações e correções aplicadas
+
+- **Duplicidade real encontrada**: o achado "Grupo Divena" desta rodada era
+  o mesmo evento já avaliado e descartado (`status: dismissed`) numa rodada
+  anterior (01/01/2027). O registro novo foi apagado e o original foi
+  complementado com a confirmação (a nova evidência confirmou que o evento
+  realmente ocorreu, 3 dias de celebração). Nenhuma duplicidade foi
+  encontrada para Assaí e Firehouse Subs.
+- **Datas corrigidas**: o post da Renner dizia "próximas 12 inaugurações
+  previstas para dezembro", mas foi publicado cerca de 4 semanas antes de
+  02/01/2027 — ou seja, referia-se a dezembro/2026, que já havia passado.
+  O mesmo valia para a 12ª loja do Tonhão Maxi. Ambos os registros foram
+  corrigidos: deixaram de ser tratados como "oportunidade imediata" e
+  passaram a ser evidência de padrão de expansão recorrente/histórica.
+
+### As 40 consultas do plano foram concluídas
+
+Ver `docs/radar-4.0/prospeccao-linkedin-checkpoint.md` para o detalhe
+item a item. Resumo: **49 empresas novas identificadas** (mais a
+recuperação da evidência da Pontosat Internet, já conhecida), todas
+registradas como `evidence_pending`, nenhuma com URL inventada, nenhuma
+importada como sinal pronto. Destaques:
+
+- **Cluster A provisório** (oportunidade imediata, empresa identificada,
+  prazo concreto dentro de ~90 dias): Pratique Fitness (23 unidades até
+  abril/2027), Cooper (Pomerode, fevereiro/2027), Grupo 3D Lab (loja em SP,
+  abertura iminente).
+- **Evidências comprovadas/confirmadas** (não apenas hipótese): Pontosat
+  Internet (recuperada), Solenis (kit admissional detalhado), Golapu
+  Malharia (kits para filhos de colaboradores), Smart Laundry e ConectCar
+  Empresas (kits confirmados por fornecedoras, com itens e quantidades
+  concretas), Rede Farmácias Associadas (rotina confirmada via vaga de
+  emprego), Cimento Apodi (estande premiado, evento já concluído).
+- **Fornecedores que revelaram compradores reais**: uma técnica nova e
+  produtiva nesta rodada foi buscar publicações de fornecedores de brindes
+  mostrando os próprios projetos entregues — isso revelou compradores reais
+  como Smart Laundry, ConectCar Empresas, Bradesco e Rede D'Or (citados
+  como clientes pela Conecta Shop), sem que o dono precisasse confiar
+  apenas em publicações dos próprios compradores.
+- **Participação em feira NÃO foi tratada como compra recorrente
+  comprovada** (ONIX Tecnologia, Soundy Brasil), conforme instrução
+  explícita do dono.
+
+### Relatório consolidado e CSV
+
+CSV com todas as 49 oportunidades (empresa, categoria, cluster provisório,
+natureza da oportunidade, evidência verificada ou não, status de
+importação, urgência, termo usado, data, observação) em
+`docs/radar-4.0/prospeccao-linkedin-oportunidades-02-01-2027.csv`.
+
+### Pendências (honestamente, não concluídas nesta rodada)
+
+- Das 8 evidências pendentes de rodadas anteriores a esta, só a Pontosat
+  teve a evidência recuperada. As outras 6 (TATÁ Sushi, Tinbol Tintas,
+  Âncora Consórcios, Oxigenar, Vivisol Brasil, Psyqué) seguem pendentes —
+  2 delas (Âncora, Oxigenar) já foram tentadas sem sucesso; as outras 4
+  não foram retentadas.
+- Classificação ABC é **provisória**: o dono decide a classificação
+  definitiva revisando cada sinal em `/sinais`.
+- Nenhum sinal foi importado como "pronto" (todos ficam em
+  `evidence_pending` até ter URL ou confirmação direta do dono).
+- `radar-4.0` segue sem rebase/reconciliação com `main` (decisão do dono,
+  fora do escopo desta rodada).
+
 ## O que nunca fazer
 
 - Nunca automatizar navegação/extração direta contra o LinkedIn (viola os
