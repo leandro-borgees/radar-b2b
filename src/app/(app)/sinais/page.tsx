@@ -25,7 +25,7 @@ type Row = {
   expires_on: string | null; dismiss_reason: string | null; opportunity_id: string | null;
   history: { at: string; action: string; note?: string }[];
 };
-type Params = { status?: string; tipo?: string; fato?: string; regiao?: string; q?: string; p?: string; revisar?: string; empresa?: string; ok?: string; erro?: string; frente?: string; cluster?: string; desde?: string; ate?: string };
+type Params = { status?: string; tipo?: string; fato?: string; regiao?: string; q?: string; p?: string; revisar?: string; empresa?: string; ok?: string; erro?: string; frente?: string; cluster?: string; desde?: string; ate?: string; fonte?: string };
 
 const HISTORY: Record<string, string> = { accepted: "Aceito", dismissed: "Descartado", needs_review: "Enviado para revisão",
   validated: "Revisado", expired: "Expirado", checked: "Fonte conferida", feedback: "Avaliação", enrichment: "Canal de contato proposto",
@@ -47,6 +47,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<Par
   const fact = FACT_LEVELS.find((f) => f === params.fato);
   const frente = FRONTS.find((f) => f === params.frente);
   const cluster = CLUSTERS.find((c) => c === params.cluster);
+  const linkedin = params.fonte === "linkedin";
   const term = searchTerm(params.q), region = searchTerm(params.regiao);
   const desde = isoTimestamp(params.desde), ate = isoTimestamp(params.ate);
   const page = pageNumber(params.p);
@@ -61,6 +62,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<Par
   if (cluster === "A") query = query.gte("priority", 70);
   else if (cluster === "B") query = query.gte("priority", 40).lt("priority", 70);
   else if (cluster === "C") query = query.or("priority.lt.40,priority.is.null");
+  if (linkedin) query = query.ilike("source_name", "LinkedIn%");
   if (term) query = query.or(orIlike(["company_name", "description"], term));
   if (region) query = query.or(orIlike(["city", "region", "zone"], region));
   // Ver o que uma execução específica do agente trouxe (link a partir de /sinais/pesquisas).
@@ -78,8 +80,9 @@ export default async function Page({ searchParams }: { searchParams: Promise<Par
     ? (await supabase.from("companies").select("id,name").eq("workspace_id", workspace.id).eq("id", params.empresa).maybeSingle()).data
     : null;
 
-  const filters = new URLSearchParams(Object.entries({ tipo: kind, fato: fact, frente, cluster, q: params.q, regiao: params.regiao, desde, ate })
+  const baseFilters = new URLSearchParams(Object.entries({ tipo: kind, fato: fact, frente, cluster, q: params.q, regiao: params.regiao, desde, ate })
     .filter((e): e is [string, string] => Boolean(e[1])));
+  const filters = linkedin ? new URLSearchParams([...baseFilters, ["fonte", "linkedin"]]) : baseFilters;
   const link = (s: Status) => `/sinais?${new URLSearchParams([["status", s], ...filters])}`;
 
   return (
@@ -89,6 +92,12 @@ export default async function Page({ searchParams }: { searchParams: Promise<Par
         <Link className={ghostCls} href="/sinais/fontes">Fontes de coleta</Link>
       </PageHeader>
       <Flash params={params} />
+      <nav aria-label="Origem dos sinais" className="mb-3 flex flex-wrap gap-2">
+        <Link href={`/sinais?${new URLSearchParams([["status", status], ...baseFilters])}`} aria-current={!linkedin ? "page" : undefined}
+          className={!linkedin ? buttonCls : ghostCls}>Todos</Link>
+        <Link href={`/sinais?${new URLSearchParams([["status", status], ...baseFilters, ["fonte", "linkedin"]])}`} aria-current={linkedin ? "page" : undefined}
+          className={linkedin ? buttonCls : ghostCls}>Radar LinkedIn</Link>
+      </nav>
       {similar && (
         <div className="mb-4">
           <Card title={`Já existe a empresa "${similar.name}"`}>
@@ -121,6 +130,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<Par
       </nav>
       <form className="mb-4 grid gap-2 sm:grid-cols-7">
         <input type="hidden" name="status" value={status} />
+        {linkedin && <input type="hidden" name="fonte" value="linkedin" />}
         {desde && <input type="hidden" name="desde" value={desde} />}
         {ate && <input type="hidden" name="ate" value={ate} />}
         <input className={inputCls} name="q" defaultValue={params.q} aria-label="Buscar empresa ou descrição" placeholder="Empresa ou descrição" />
