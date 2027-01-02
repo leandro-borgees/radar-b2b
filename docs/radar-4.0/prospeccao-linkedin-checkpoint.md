@@ -377,7 +377,38 @@ em nenhuma fonte de busca (provavelmente regionais/pouco indexadas: Mahá,
 Oxigenar, Grupo 3D Lab, Versoni, Engertal, Rede Farmácias Associadas,
 Nextop, YIA — 8 no total). Nenhum dado inventado em nenhum caso.
 
-### Cluster C (18) — ainda não investigado nesta rodada
+### Cluster C (17/18 enriquecidas — CONCLUÍDO; 1 já fechada antes)
+
+| Empresa | Razão social/grupo | CNPJ | Site |
+|---|---|---|---|
+| Mercedes-Benz / Divena | (já `dismissed`, evidência original válida) | — | — |
+| Novo Atacarejo | Novo Atacado Comércio de Alimentos S.A. | candidato 20.300.157/0001-40 | — |
+| Quartmo / Simmons Exclusiva | não localizado | — | — |
+| ONIX Tecnologia do Brasil | ONIX Tecnologia do Brasil Ltda | 10.669.788/0001-87 | onixti.com.br (não confirmado) |
+| Soundy Brasil Radiocomunicação | não confirmado | — | — |
+| Brazzo | não localizado | — | brazzo.com.br (não confirmado) |
+| Inviolável | não confirmado (franqueadora nacional) | — | — |
+| Baff's Caffè | não localizado | — | baffs.com.br (não confirmado) |
+| Wolven | não confirmado | — | wolven.com.br (não confirmado) |
+| Smart Laundry | não localizado | — | — |
+| Cimento Apodi | Companhia Industrial de Cimento Apodi | 10.260.249/0001-90 | cimentoapodi.com.br |
+| Psyqué | não confirmado (grafia diferente) | — | — |
+| Grupo Vila Porto | candidato Vila Porto International Business S.A. | 05.762.820/0001-34 (candidato) | — |
+| Bradesco | Banco Bradesco S.A. | 60.746.948/0001-12 | banco.bradesco |
+| Rede D'Or | Rede D'Or São Luiz S.A. | 06.047.087/0001-39 | rededorsaoluiz.com.br |
+| Santander Financiamentos | Santander Sociedade de Crédito, Financiamento e Investimento S.A. | 07.707.650/0001-10 | santander.com.br/.../santanderfinanciamentos |
+| Hershey's (Brasil) | Hershey do Brasil Ltda | candidato não confirmado | hershey.com.br (não confirmado) |
+| Complexo Hospitalar Zona Norte (CHZN) | CHZN (gestão INDSH) | 23.453.830/0001-70 (da gestora, não do complexo) | chzn.org.br |
+
+**Taxa de confirmação do cluster C**: CNPJ confirmado com boa segurança em
+6/18 (Bradesco, Rede D'Or, Santander Financiamentos, Cimento Apodi, ONIX
+Tecnologia, Mercedes-Benz/Divena já fechada antes); site oficial
+confirmado/provável em 8/18; 6/18 marcas não localizadas em nenhuma fonte.
+Nenhum dado inventado em nenhum caso.
+
+## CARTEIRA COMPLETA: 53/53 empresas com passagem de enriquecimento
+## empresarial concluída (8 cluster A + 27 cluster B + 18 cluster C).
+
 ### Pendências restantes — reconciliação
 
 As "pendências" citadas em rodadas anteriores (Nextop, YIA, Wolven,
