@@ -365,6 +365,51 @@ funcionar de forma confiável nesta sessão, depois de funcionar uma vez — pod
 abordagem diferente, como ler a URL final após abrir a publicação por clique direto no título/texto
 do post em vez do menu de compartilhamento).
 
+## Quinta evolução: biblioteca canônica de 1.460 termos e correção da classificação (03/01/2027, pedido do dono)
+
+O dono forneceu um ANEXO A já escrito com 1.460 consultas prontas (16 categorias,
+IDs `DEM-001`...`PRE-080`) para importar programaticamente, sem gerar termos por IA.
+Extraído e validado por script (contagem exata por categoria, IDs únicos, sem texto
+duplicado — tudo confirmado por teste automatizado) e integrado a
+`prospecting-library.ts` como `CANONICAL_1460`, mapeado para as frentes já existentes
+(`demand_brindes`/`corporate_kits`/`packaging` → explicit; `recurring_buyers` → recurring;
+as outras 11 categorias → signal). `pickTerms`/`linkedin:suggest`/`prospect` passam a
+enxergar as novas 1.460 entradas automaticamente.
+
+Bug real exposto pela integração: como alguns dos 1.460 termos coincidem textualmente
+com termos legados já na biblioteca, a exclusão de "já pesquisado nos últimos 7 dias"
+(por texto resolvido → id) só marcava UM dos ids quando dois coincidiam — corrigido para
+agrupar por texto e excluir todos os ids daquele texto.
+
+Também corrigida (seção 11 do pedido do dono) a regra da evolução anterior que mandava
+TODA ocasião concluída para `needs_review`: agora só fica em revisão como comprador
+histórico/recorrente quando o texto tem evidência real de compra (brinde/kit/presente/
+"distribuímos"/"entregamos" etc.) — sem essa evidência (caso real: Honda Samurai/Revemar,
+Mercedes-Benz/Divena, só o evento em si) volta a ser `dismissed` de verdade.
+
+### Nova rodada de homologação (7 consultas novas do ANEXO A, fluxo assistido)
+
+Amostra aleatória de 16 categorias, 7 efetivamente pesquisadas por restrição de tempo:
+- REC-076 "nosso programa contínuo de reconhecimento de representantes" — 0 resultados.
+- REC-055 "compramos brindes para participantes de eventos" — 0 resultados.
+- DEM-082 "buscamos parceiro para produção de brindes personalizados" — 0 resultados.
+- FRA-029 "nossa franqueadora anunciou treinamento de franqueados" — 0 resultados.
+- FEI-004 "estamos preparando nosso estande" — 0 resultados.
+- CON-036 "lançaremos nossa campanha durante encontro de distribuidores" — 0 resultados.
+- RH-018 (variante "nosso programa de bem-estar") — 2 resultados (TOTVS "+Saudáveis",
+  Accerte Tecnologia "Accerte em Movimento"), ambos programas internos de saúde/bem-estar
+  sem nenhuma evidência de compra de brinde/kit — corretamente NÃO importados.
+- SAZ-014 "planejamento de campanha de Dia dos Pais" — 0 resultados (esperado: fora de
+  época, hoje é janeiro).
+- Repetição de controle "presenteamos nossos colaboradores" (já conhecida) — mesmos 3
+  resultados de rodadas anteriores (Grupo Lins Ferrão, Pontosat, Tinbol), confirmando que
+  o mecanismo de busca/filtro continua funcionando; as 6 consultas novas com zero resultado
+  não são falha de ferramenta.
+
+Nenhum sinal novo importado nesta rodada. Amostra pequena e aleatória, sem intenção de
+medir produtividade real das 1.460 entradas — apenas uma validação pontual de que a
+importação funciona ponta a ponta no fluxo assistido real.
+
 ## Pendências explícitas (não concluídas nesta rodada, por serem projetos à parte)
 
 - Referência de avaliação comercial com 30–50 publicações humanamente classificadas: a amostra real
