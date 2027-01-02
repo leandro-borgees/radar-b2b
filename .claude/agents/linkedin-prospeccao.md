@@ -257,6 +257,60 @@ nossa nova loja") — sempre a empresa falando de si mesma, nunca um terceiro de
 oportunidade nova importada (Espaço Smart), nenhuma consulta repetida mecanicamente. Produtividade
 real foi baixa nesta amostra — registrado sem forçar nenhuma meta, como pedido.
 
+## Terceira evolução: natureza da oportunidade e comprador recorrente (03/01/2027)
+
+Pedido do dono: distinguir, independente do cluster ABC, quatro naturezas de oportunidade —
+**imediata**, **comprador recorrente** (comprovado/provável), **antecipada** e **monitoramento
+comercial** — sem transformar compra passada em demanda atual fictícia. Implementado em
+`src/modules/signals/opportunity-nature.ts` (`classifySignalNature`, `detectRecurrence`,
+`classifyOpportunityNature`, 15 testes em `tests/opportunity-nature.test.ts`). Reaproveita só os
+campos já existentes do sinal (`status`, `fact_level`, `occurs_on`, `dismiss_reason`, `kind`) —
+nenhuma coluna nova, nenhuma migração. Recorrência exige **duas ou mais ocorrências independentes**
+da mesma empresa (`detectRecurrence`); uma única publicação, mesmo com linguagem de recorrência
+("tradição", "anual"), nunca passa de "recorrente_provável" sozinha.
+
+**Reauditoria dos sinais históricos nomeados pelo dono** (consulta direta ao banco, 121 sinais no
+total, todos os pipelines):
+- **Mania de Churrasco!** (franquia, 12 novas lojas em 2027, `needs_review`/`hypothesis`, sem data) →
+  classificado como **antecipada** — plano de expansão sem data/contratação confirmada, correto.
+- **Honda Samurai / Grupo Revemar** (lançamento já concluído, `dismissed`) → **monitoramento** — sem
+  nenhuma palavra de recorrência no texto, não promovido sem evidência.
+- **Mercedes-Benz / Divena** (inauguração já concluída, `dismissed`) → **monitoramento** — mesma regra.
+- **RARUS, Connect 7, Mania de Churrasco (via LinkedIn), Foco Aluguel de Carros/CVC**: RARUS foi um
+  caso `ambiguous_buyer` de uma rodada anterior à correção do `persistPending` — nunca chegou a ser
+  salvo no banco, por isso não há registro para reclassificar (o bug já descrito acima é exatamente
+  esse). Connect 7 e Foco Aluguel de Carros/CVC **não foram encontrados no banco** em nenhum pipeline
+  — não presumo nem invento evidência para eles; se o dono tiver o link ou texto original, dá para
+  reavaliar manualmente.
+
+**Biblioteca expandida** (seção 10, frentes A-D "comprador recorrente"): 16 novos termos em
+`prospecting-library.ts`, `front: "recurring"` (terceiro valor do tipo `Front`, somado a
+`explicit`/`signal` — intercalado corretamente quando não há histórico de desempenho; quando há
+(`performance` informado, o caminho real de `linkedin:suggest`/`prospect`), o ranking por
+`rankByPerformance` já trata qualquer front igual, sem mudança necessária).
+
+**Validação real desta nova frente**: consulta `"presenteamos nossos colaboradores"` (último mês) —
+3 publicações reais e recentes, todas empresas genuínas relatando presentear colaboradores
+(Grupo Lins Ferrão, Pontosat Internet, Tinbol Tintas). Importei a do Grupo Lins Ferrão pelo pipeline
+real (`npm run linkedin:ingest`): classificada pela IA como `endomarketing`, `occasion_concluded`,
+salva em `/sinais` como "Descartados" (confirma que o `persistPending` funciona também para um caso
+novo, não só em teste) — e `classifyOpportunityNature` sobre o registro real retornou
+**recorrente_provável** (o texto da IA parafraseou "tradição desde 2020", que inicialmente não batia
+nas palavras-chave — corrigido depois de achar esse caso real, nunca antes). Pontosat Internet e
+Tinbol Tintas foram vistos e lidos, mas seus links não foram capturados a tempo (mesma situação já
+registrada para o post da Marana) — ficam como pendência de busca manual futura, não inventados.
+
+**Conclusão desta frente**: a estratégia de "comprador recorrente" (seção 10/19 do pedido) é
+genuinamente produtiva nesta amostra pequena — 3 empresas reais em 1 consulta, contra 0-1 nas
+consultas de expansão/marca testadas na rodada anterior. Vale ampliar esse tipo de termo nas
+próximas rodadas.
+
+**Explicitamente não feito nesta evolução** (orçamento/tempo, pedido para priorizar a engine sobre a
+tela): wiring de `opportunity-nature` na tela `/sinais` — o módulo está pronto e testado, mas exibir
+a natureza como coluna/filtro na UI existente fica para quando houver uma rodada dedicada a isso, sem
+reconstruir o frontend sem necessidade comprovada (o dono pediu "ajustes mínimos", e a tela já mostra
+status/motivo de descarte, que já deixa o comprador recorrente visível em "Descartados" hoje).
+
 ## Pendências explícitas (não concluídas nesta rodada, por serem projetos à parte)
 
 - Referência de avaliação comercial com 30–50 publicações humanamente classificadas: a amostra real

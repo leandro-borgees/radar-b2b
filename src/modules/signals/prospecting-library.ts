@@ -6,7 +6,14 @@
  */
 const MONTHS = ["janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho", "agosto", "setembro", "outubro", "novembro", "dezembro"];
 
-export type Front = "explicit" | "signal";
+/**
+ * "recurring" (pedido do dono, evolução da inteligência comercial): não é pedido de orçamento
+ * (explicit) nem ocasião futura ainda sem compra (signal) — é a própria empresa relatando uma compra
+ * ou distribuição JÁ FEITA de brindes/kits/presentes, evidência de comportamento de compra passado,
+ * nunca de demanda aberta agora. Front só orienta a busca/ranking; a classificação de natureza real
+ * de cada sinal é feita em opportunity-nature.ts, não aqui.
+ */
+export type Front = "explicit" | "signal" | "recurring";
 export type Priority = "alta" | "media" | "baixa";
 export type LibraryTerm = { id: string; front: Front; category: string; priority: Priority; template: string };
 
@@ -258,9 +265,40 @@ const SIGNAL: [string, Priority, string][] = [
   ["lancamentos", "baixa", '"campanha com influenciadores" "{ano}"'],
 ];
 
+/**
+ * Seção 10, frentes A-D do pedido "compradores recorrentes" (01/01/2027): a própria empresa relatando,
+ * em primeira pessoa, uma compra/distribuição JÁ FEITA — evidência de comportamento de compra, nunca
+ * demanda aberta agora. Todos com "site:linkedin.com/posts" (mesmo padrão da descoberta LinkedIn já
+ * existente) porque é lá que esse tipo de relato em primeira pessoa aparece; "baixa" prioridade porque
+ * ainda não tem histórico de desempenho comercial comprovado nesta biblioteca.
+ */
+const RECURRING: [string, string][] = [
+  // A. onboarding
+  ["recorrente_onboarding", 'site:linkedin.com/posts "nossos kits de boas-vindas"'],
+  ["recorrente_onboarding", 'site:linkedin.com/posts "entregamos kits de boas-vindas"'],
+  ["recorrente_onboarding", 'site:linkedin.com/posts "kit de integração" "novos colaboradores"'],
+  ["recorrente_onboarding", 'site:linkedin.com/posts "preparando kits de boas-vindas"'],
+  ["recorrente_onboarding", 'site:linkedin.com/posts "personalizamos nossos kits" "colaboradores"'],
+  // B. brindes para eventos
+  ["recorrente_brindes_evento", 'site:linkedin.com/posts "distribuímos brindes" "{ano}"'],
+  ["recorrente_brindes_evento", 'site:linkedin.com/posts "brindes em nosso estande"'],
+  ["recorrente_brindes_evento", 'site:linkedin.com/posts "kits para os participantes" "{ano}"'],
+  ["recorrente_brindes_evento", 'site:linkedin.com/posts "entrega de brindes no evento"'],
+  // C. presentes corporativos
+  ["recorrente_presentes", 'site:linkedin.com/posts "presenteamos nossos colaboradores"'],
+  ["recorrente_presentes", 'site:linkedin.com/posts "presenteamos nossos clientes"'],
+  ["recorrente_presentes", 'site:linkedin.com/posts "kits de final de ano" "colaboradores"'],
+  ["recorrente_presentes", 'site:linkedin.com/posts "presentes de reconhecimento" "equipe"'],
+  // D. press kits / influenciadores
+  ["recorrente_press_kit", 'site:linkedin.com/posts "enviamos press kits"'],
+  ["recorrente_press_kit", 'site:linkedin.com/posts "kits personalizados para lançamento"'],
+  ["recorrente_press_kit", 'site:linkedin.com/posts "ação de lançamento da marca" "kits"'],
+];
+
 export const LIBRARY: LibraryTerm[] = [
   ...EXPLICIT.map(([category, template], i): LibraryTerm => ({ id: `explicit:${category}:${i}`, front: "explicit", category, priority: "alta", template })),
   ...SIGNAL.map(([category, priority, template], i): LibraryTerm => ({ id: `signal:${category}:${i}`, front: "signal", category, priority, template })),
+  ...RECURRING.map(([category, template], i): LibraryTerm => ({ id: `recurring:${category}:${i}`, front: "recurring", category, priority: "baixa", template })),
 ];
 
 const RANK: Record<Priority, number> = { alta: 0, media: 1, baixa: 2 };
@@ -302,13 +340,15 @@ export function pickTerms(opts: { front?: Front | "all"; budget: number; exclude
   if (opts.performance) return rankByPerformance(available, opts.performance, opts.budget).slice(0, opts.budget);
   if (opts.front !== "all" && opts.front) return [...available].sort(byPriority).slice(0, opts.budget);
 
-  // front "all": intercala as duas frentes, cada uma já ordenada por prioridade.
+  // front "all": intercala as três frentes, cada uma já ordenada por prioridade.
   const explicit = available.filter((t) => t.front === "explicit").sort(byPriority);
   const signal = available.filter((t) => t.front === "signal").sort(byPriority);
+  const recurring = available.filter((t) => t.front === "recurring").sort(byPriority);
   const out: LibraryTerm[] = [];
-  for (let i = 0; out.length < opts.budget && (i < explicit.length || i < signal.length); i++) {
+  for (let i = 0; out.length < opts.budget && (i < explicit.length || i < signal.length || i < recurring.length); i++) {
     if (i < explicit.length) out.push(explicit[i]);
     if (out.length < opts.budget && i < signal.length) out.push(signal[i]);
+    if (out.length < opts.budget && i < recurring.length) out.push(recurring[i]);
   }
   return out.slice(0, opts.budget);
 }
