@@ -971,3 +971,55 @@ congresso) — total acumulado nesta sessão: 9 consultas de 36 planejadas.
   cluster A com evento futuro confirmado).
 - Nenhuma migração, deploy, push para `main`, nova biblioteca ou envio de
   mensagem comercial foi feito nesta segunda leva.
+
+## Décima nona evolução: terceira leva — categoria "contratações" (02/01/2027)
+
+Pedido do dono após a décima oitava evolução: "continuar". Mais 1 consulta
+real (categoria "contratações", prioridade "alta" na biblioteca, ainda não
+tentada nesta sessão) — total acumulado: 10 de 36 consultas.
+
+### Achado
+
+`"estamos contratando" "nova unidade"` — **2 achados reais aproveitados,
+mais 2 vistos mas não processados por limite de tempo/robustez de
+captura** (Burger King em Caucaia/CE e Rufino Odontologia — ambos reais,
+pendentes para sessão futura, links não capturados de forma confiável
+desta vez):
+
+1. **Grupo Complexo Praieiro** (Fortaleza/CE) — vaga de Analista de
+   Marketing explicitamente para "projetos de expansão e implantação de
+   novas unidades". Comprador recorrente em potencial (grupo
+   multi-marca de alimentação). `new`/hypothesis, score 45. WhatsApp
+   fornecido diretamente no corpo do post: (85) 99142-6238 — mais 2
+   telefones institucionais enriquecidos automaticamente.
+2. **Gecomfort Odontologia** (São Luís/MA) — contratação urgente para
+   nova unidade no bairro Cohafuma, com **início previsto em janeiro de
+   2027** — abertura iminente, a oportunidade de prazo mais curto
+   encontrada em toda a sessão. `new`/confirmed, score 55. Enriquecida
+   com 2 e-mails departamentais + 1 telefone institucional.
+
+### Relatório desta terceira leva
+
+- Consultas realizadas: 1 (categoria "contratações").
+- Empresas inéditas com sinal útil: 2 (Grupo Complexo Praieiro, Gecomfort
+  Odontologia).
+- Oportunidade de prazo mais curto da sessão: Gecomfort Odontologia
+  (abertura em janeiro/2027, já no próximo mês).
+- Contatos comerciais válidos obtidos: 5 (2 telefones + WhatsApp do
+  Grupo Complexo Praieiro; 2 e-mails + 1 telefone da Gecomfort).
+- Custo acumulado da rodada de homologação completa: ~US$1,29 de um teto
+  de US$2 autorizado (~64%, ~US$0,71 ainda disponíveis).
+- CSV atualizado: 15 linhas no total.
+
+### Pendências para uma futura sessão (atualizado)
+
+- Restam 26 das 36 consultas planejadas.
+- Dois achados reais vistos mas não capturados nesta leva (requer nova
+  tentativa de captura de link): vaga de atendente do Burger King em
+  Caucaia/CE (post compartilhado dentro de um grupo do LinkedIn — fluxo
+  de captura menos confiável que um post direto); Rufino Odontologia
+  (outra clínica odontológica contratando para nova unidade, visto de
+  passagem na mesma busca).
+- Decidir em `/sinais`: Grupo Complexo Praieiro, Gecomfort Odontologia.
+- Nenhuma migração, deploy, push para `main`, nova biblioteca ou envio de
+  mensagem comercial foi feito nesta terceira leva.
