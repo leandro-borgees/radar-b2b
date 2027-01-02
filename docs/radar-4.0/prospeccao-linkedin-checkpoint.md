@@ -227,6 +227,78 @@ intermediario_externo / departamento_sem_nome / sem_contato) e
 `sugestao_abordagem`, preenchidas para todas as empresas com dado real
 levantado — nunca inventado.
 
+## Preparação da carteira para avaliação comercial (02/01/2027, pedido do dono)
+
+Sem nova rodada de pesquisa — apenas organização do que já existia, a
+pedido do dono, para ele avaliar e começar a abordagem comercial.
+
+### Correção de inconsistências
+
+- `qualidade_contato` foi refinado em 5 estados (antes eram 4):
+  `contato_comercial_verificavel`, `intermediario_externo`,
+  **`canal_institucional`** (novo — endereço/telefone de departamento,
+  sem nome de pessoa: ex. `expansao@petzcobasi.com.br`),
+  **`responsavel_sem_canal_verificavel`** (novo — nome de responsável
+  citado, mas sem perfil/e-mail/telefone confirmado como alcançável) e
+  `sem_contato`. Antes, "departamento sem nome" era tratado como
+  abordável mesmo sem endereço real; agora só `canal_institucional` (com
+  endereço real) e os dois estados com pessoa nomeada contam como
+  `pronto_para_abordagem`.
+- Corrigido 1 caso que violava essa regra: Rede Farmácias Associadas
+  tinha `status_importacao = pronto_para_abordagem` com canal vazio —
+  voltou para `pronto_para_analise`.
+- Os 6 registros do cluster `pendente` (TATÁ Sushi, Tinbol Tintas, Âncora
+  Consórcios, Oxigenar Terapia Respiratória, Vivisol Brasil, Psyqué)
+  receberam cluster A/B/C definitivo, com evidência suficiente para isso.
+
+### Campo novo: `radar_status` — o que está realmente no banco
+
+O CSV ganhou a coluna `radar_status`, que é o status real e persistido no
+Radar B2B (`signals.status`) — para não confundir com `status_importacao`,
+que é só uma classificação deste relatório e **não existe como campo no
+banco**. Na tabela real só existem `new`, `needs_review`,
+`evidence_pending`, `accepted`, `dismissed`, `expired`.
+
+Usando a função já existente do sistema (`completeEvidence`, que
+complementa a URL que faltava e devolve o sinal ao fluxo normal de
+revisão), 6 registros que já tinham URL de fonte real capturada saíram de
+`evidence_pending` e foram promovidos a `needs_review`: Cooper
+(Cooperativa, SC), Grupo 3D Lab, Femath Auto Peças, Cultura Inglesa, Sal e
+Brasa Grill Express, Grupo Vila Porto. Os outros 47 permanecem
+`evidence_pending` — correto pelo desenho do sistema, já que a maioria
+tem evidência real mas sem URL capturável (posts internos do LinkedIn).
+
+### Links de perfil do LinkedIn — limitação, não pendência
+
+Os contatos nomeados nesta rodada foram localizados por busca de texto
+(`get_page_text`), que não captura o link (`href`) do perfil — só nome,
+cargo e empresa. Por isso `url_fonte_verificavel` não tem links de perfil
+pessoal do LinkedIn, só URLs externas genuínas já capturadas (jornais,
+páginas oficiais, `lnkd.in`). Reabrir o LinkedIn para buscar esses links
+agora seria uma nova rodada de pesquisa, que o dono pediu para não fazer
+nesta preparação.
+
+### Lista priorizada (10 melhores ações comerciais)
+
+Critério: contato comercial verificável (pessoa nomeada, perfil ativo) >
+canal institucional > intermediário externo; depois cluster A > B > C;
+depois urgência alta > média > baixa.
+
+1. Firehouse Subs (Brasil) — Thamara Soares (Trade Marketing/Implantação)
+2. Hospital Alemão Oswaldo Cruz — Madelaine A Freitas (Coord. Benefícios)
+3. Cultura Inglesa — Juliana Paiva Bove (Head de Franquias)
+4. Sal e Brasa Grill Express — Fernando Ribeiro (CEO)
+5. Mahá (Grupo Ás) — Luiz Sodré (Diretor de Franquias)
+6. Tinbol Tintas — Diego Matos Dos Santos (Coord. de Vendas)
+7. Oxigenar Terapia Respiratória + Vivisol Brasil (grupo afiliado) — Ivan
+   Machado (CEO) / Karina Zanetti — uma única abordagem cobre as duas
+8. Umoe Bioenergy — Bruno Albertini (Comunicação Corporativa)
+9. Lojas Renner S.A. — Fabio Mahmud (Procurement Executive)
+10. Grupo 3D Lab — Ana Paula Miguel (Gerente de Marketing)
+
+Sugestão de abordagem individual para cada empresa (não só estas 10) está
+na coluna `sugestao_abordagem` do CSV.
+
 ## Como retomar (para uma FUTURA rodada, não esta)
 
 Esta rodada está encerrada (40/40). Para uma nova rodada de prospecção
