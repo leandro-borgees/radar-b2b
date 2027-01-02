@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  classifyOpportunityNature, classifySignalNature, detectRecurrence, hasRecurrenceEvidence, looksConcluded,
+  classifyOpportunityNature, classifySignalNature, detectRecurrence, hasConfirmedPurchaseEvidence, hasRecurrenceEvidence, looksConcluded,
   type SignalForNature,
 } from "@/modules/signals/opportunity-nature";
 
@@ -96,6 +96,17 @@ describe("classifyOpportunityNature (combina sinal + grupo da empresa)", () => {
     const concluded: SignalForNature = { ...base, status: "dismissed", factLevel: "confirmed",
       dismissReason: "Evento já realizado.", evidence: "e" };
     expect(classifyOpportunityNature(concluded)).toBe("monitoramento");
+  });
+});
+
+describe("hasConfirmedPurchaseEvidence (seção 11, 03/01/2027: evento concluído sem compra real não fica em monitoramento)", () => {
+  it("não reconhece compra num evento concluído que não menciona brinde/kit/presente (casos reais: Honda Samurai, Mercedes-Benz/Divena)", () => {
+    expect(hasConfirmedPurchaseEvidence("realização de um evento de lançamento de um novo modelo da Honda")).toBe(false);
+    expect(hasConfirmedPurchaseEvidence("celebração de inauguração da nova loja e fábrica")).toBe(false);
+  });
+  it("reconhece compra real quando o texto cita brinde, kit, presente ou o verbo de distribuição (caso real: Grupo Lins Ferrão)", () => {
+    expect(hasConfirmedPurchaseEvidence("a lancheira que presenteamos nossos colaboradores")).toBe(true);
+    expect(hasConfirmedPurchaseEvidence("distribuímos kits para os participantes")).toBe(true);
   });
 });
 

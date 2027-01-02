@@ -33,6 +33,18 @@ export const hasRecurrenceEvidence = (text: string) => RECURRENCE_WORDS.some((w)
 const CONCLUDED_WORDS = ["já realizado", "já concluíd", "já foi realizad", "evento já", "ocasião já", "já aconteceu", "em andamento na própria data"];
 export const looksConcluded = (text: string) => CONCLUDED_WORDS.some((w) => text.toLowerCase().includes(w));
 
+/**
+ * Evidência de que REALMENTE houve compra/distribuição de brinde/kit/presente (não só "o evento
+ * aconteceu") — pedido do dono (evolução de 03/01/2027, seção 11): "evento concluído, sem
+ * compra/recorrência/ocasião futura: descartar" vs "compra histórica comprovada, sem recorrência:
+ * C/monitoramento". Um lançamento ou inauguração já concluído SEM nenhuma menção a brinde/kit/presente
+ * não tem valor comercial de monitoramento — só um evento encerrado, sem comprador de brinde provado
+ * (casos reais: Honda Samurai/Revemar, Mercedes-Benz/Divena). Já "presenteamos nossos colaboradores"
+ * (Grupo Lins Ferrão) tem a palavra de ação de compra — fica para revisão como histórico.
+ */
+const PURCHASE_EVIDENCE_WORDS = ["brinde", "kit", "presente", "distribuímos", "entregamos", "presenteamos", "produzimos para", "recebemos"];
+export const hasConfirmedPurchaseEvidence = (text: string) => PURCHASE_EVIDENCE_WORDS.some((w) => text.toLowerCase().includes(w));
+
 export type SignalForNature = {
   kind: Kind; status: Status; factLevel: FactLevel; occursOn: string | null;
   dismissReason: string | null; evidence: string | null; description: string | null;

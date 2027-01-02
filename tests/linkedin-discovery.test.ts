@@ -223,24 +223,40 @@ describe("ingestLinkedInPost (pedido do dono, 01/01/2027) — reaproveita todo o
     expect(outcome.pending).toBe("ambiguous_buyer");
     expect(outcome.flagged).toBe(true);
     expect(mockedStore).toHaveBeenCalledTimes(1);
-    expect(mockedFlag).toHaveBeenCalledWith(db, "w1", "s-pending-1", null, undefined);
+    expect(mockedFlag).toHaveBeenCalledWith(db, "w1", "s-pending-1", null);
     expect(mockedDismiss).not.toHaveBeenCalled();
     expect(mockedConfirm).not.toHaveBeenCalled();
     expect(mockedDiscover).not.toHaveBeenCalled();
   });
 
-  it("sinaliza ocasião já concluída como needs_review (nunca dismissed), para não desaparecer da carteira como comprador histórico (correção 03/01/2027, pedido do dono)", async () => {
+  it("descarta (dismissed) ocasião concluída sem nenhuma evidência de compra de brinde/kit/presente (casos reais: Honda Samurai, Mercedes-Benz/Divena — seção 11, 03/01/2027)", async () => {
     const json = JSON.stringify({ kind: "inauguration", companyName: "Empresa Y", eventName: null,
       description: "Inauguração já em andamento", occursOn: null, city: null, evidence: "e", factLevel: "confirmed", score: 50,
       buyerAmbiguous: false, explicitlyConcluded: true });
     mockedStore.mockReset().mockResolvedValue({ added: 1, review: 0, consolidated: 0 });
-    mockedFlag.mockReset().mockResolvedValue(true); mockedDismiss.mockReset();
+    mockedFlag.mockReset(); mockedDismiss.mockReset().mockResolvedValue(true);
     const db = fakeDbRow({ id: "s-pending-2" });
     const outcome = await ingestLinkedInPost({ ...deps, db, ai: fakeAiDeps(json) }, post, "2027-01-01");
     if (!("pending" in outcome)) throw new Error("esperava pending");
     expect(outcome.pending).toBe("occasion_concluded");
     expect(outcome.flagged).toBe(true);
-    expect(mockedFlag).toHaveBeenCalledWith(db, "w1", "s-pending-2", null, expect.stringContaining(outcome.details));
+    expect(mockedDismiss).toHaveBeenCalledWith(db, "w1", "s-pending-2", outcome.details, null);
+    expect(mockedFlag).not.toHaveBeenCalled();
+  });
+
+  it("mantém em needs_review (nunca dismissed) ocasião concluída COM evidência real de compra de brinde/presente (caso real: Grupo Lins Ferrão — seção 1, 03/01/2027)", async () => {
+    const json = JSON.stringify({ kind: "endomarketing", companyName: "Grupo Lins Ferrão", eventName: null,
+      description: "A empresa presenteou os colaboradores no final de ano", occursOn: null, city: null,
+      evidence: "a lancheira que presenteamos nossos colaboradores", factLevel: "confirmed", score: 50,
+      buyerAmbiguous: false, explicitlyConcluded: true });
+    mockedStore.mockReset().mockResolvedValue({ added: 1, review: 0, consolidated: 0 });
+    mockedFlag.mockReset().mockResolvedValue(true); mockedDismiss.mockReset();
+    const db = fakeDbRow({ id: "s-pending-3" });
+    const outcome = await ingestLinkedInPost({ ...deps, db, ai: fakeAiDeps(json) }, post, "2027-01-01");
+    if (!("pending" in outcome)) throw new Error("esperava pending");
+    expect(outcome.pending).toBe("occasion_concluded");
+    expect(outcome.flagged).toBe(true);
+    expect(mockedFlag).toHaveBeenCalledWith(db, "w1", "s-pending-3", null, expect.stringContaining(outcome.details));
     expect(mockedDismiss).not.toHaveBeenCalled();
   });
 
