@@ -116,8 +116,12 @@ export function computeScore(input: ScoreInput, settings: ScoreSettings, rules: 
     return { key, label: CRITERION_LABEL[key], weight: w[key], points: ratio === null ? null : Math.round(ratio * w[key] * 10) / 10, reason };
   });
   const total = lines.reduce((a, l) => a + l.weight, 0);
-  const score = Math.round((lines.reduce((a, l) => a + (l.points ?? 0), 0) / total) * 100);
-  const coverage = Math.round((lines.reduce((a, l) => a + (l.points === null ? 0 : l.weight), 0) / total) * 100);
+  // Desconhecido (points null) não soma E não entra no denominador: só reduz coverage, nunca o score
+  // em si — uma oportunidade forte num único critério conhecido (ex.: intenção confirmada) não deve
+  // ser rebaixada só porque contato, ICP ou região ainda não foram apurados.
+  const covered = lines.reduce((a, l) => a + (l.points === null ? 0 : l.weight), 0);
+  const score = covered ? Math.round((lines.reduce((a, l) => a + (l.points ?? 0), 0) / covered) * 100) : 0;
+  const coverage = Math.round((covered / total) * 100);
 
   const blocks = [...input.blocks];
   if (input.viabilityNote?.startsWith("Inviável")) blocks.push("Inviável pelo parecer registrado");
@@ -130,6 +134,7 @@ export function rescoreLines(lines: Line[], raw: Record<string, unknown>): numbe
   const w = weights(raw);
   // Critério que tinha peso zero não guardou a fração: não há como recalcular com peso novo.
   if (lines.some((l) => !l.weight && w[l.key] > 0 && l.points !== null)) return null;
-  const total = lines.reduce((a, l) => a + w[l.key], 0);
-  return total ? Math.round((lines.reduce((a, l) => a + (l.weight && l.points !== null ? (l.points / l.weight) * w[l.key] : 0), 0) / total) * 100) : null;
+  // Mesma regra de computeScore: desconhecido não entra no denominador.
+  const covered = lines.reduce((a, l) => a + (l.points !== null ? w[l.key] : 0), 0);
+  return covered ? Math.round((lines.reduce((a, l) => a + (l.weight && l.points !== null ? (l.points / l.weight) * w[l.key] : 0), 0) / covered) * 100) : null;
 }

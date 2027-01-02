@@ -23,12 +23,22 @@ describe("lead score", () => {
   });
   it("desconhecido não soma, reduz a cobertura e é diferente de zero confirmado", () => {
     const unknown = computeScore(input(), {}, {}, today);
-    expect(unknown).toMatchObject({ score: 30, coverage: 30, scoreClass: "C" });
+    // Score é sobre o que é CONHECIDO (aqui só intenção, no máximo): 100, não 30 — critério sem
+    // dado não entra no denominador. Cobertura (30%) é o termômetro de "quanto falta apurar".
+    expect(unknown).toMatchObject({ score: 100, coverage: 30, scoreClass: "A" });
     expect(unknown.lines.filter((l) => l.points === null)).toHaveLength(5);
     const zero = computeScore(input({ segment: "Padaria", enrichmentStatus: "not_found" }), { segments: ["Imobiliária"] }, {}, today);
     expect(zero.lines.find((l) => l.key === "icp")?.points).toBe(0);
     expect(zero.lines.find((l) => l.key === "contact")?.points).toBe(0);
-    expect(zero).toMatchObject({ score: 30, coverage: 65 });
+    // Aqui tem zero CONFIRMADO (icp e contato não atendem) junto do conhecido: isso sim derruba o score.
+    expect(zero).toMatchObject({ score: 46, coverage: 65 });
+  });
+  it("oportunidade com intenção de compra confirmada recebe prioridade alta mesmo sem contato apurado", () => {
+    // Pedido do dono: empresa procurando fornecedores agora não pode cair para B/C só por falta
+    // de telefone/WhatsApp/e-mail — o contato ainda não pesquisado é null (ver teste acima), não zero.
+    const r = computeScore(input({ signal: "quote_received", signalQuality: "high" }), {}, {}, today);
+    expect(r.scoreClass).toBe("A");
+    expect(r.lines.find((l) => l.key === "contact")?.points).toBeNull();
   });
   it("bloqueios têm precedência sobre a pontuação", () => {
     for (const o of [{ blocks: ["Contato pediu descadastro"] }, { viabilityNote: "Inviável: sem prazo" }, { desiredDelivery: "2027-01-01" }]) {
@@ -84,7 +94,8 @@ describe("recálculo", () => {
     expect(await recalculate(pgClient(pg), ws)).toBe(2);
     const rows = (await pg.query<{ id: string; score_class: string | null; score_coverage: number; score_detail: { blocks: string[] } }>(
       "select id,score_class,score_coverage,score_detail from opportunities")).rows;
-    expect(rows.find((r) => r.id === a)).toMatchObject({ score_class: "C", score_coverage: 30 });
+    // Só intenção (qualidade média) conhecida: score sobre o conhecido dá A, não C — coverage (30%) é quem mostra que falta apurar o resto.
+    expect(rows.find((r) => r.id === a)).toMatchObject({ score_class: "A", score_coverage: 30 });
     expect(rows.find((r) => r.id === b)?.score_class).toBeNull();
     expect(rows.find((r) => r.id === b)?.score_detail.blocks[0]).toContain("supressão");
   }, 60_000);

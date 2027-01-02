@@ -17,10 +17,20 @@ export const KIND_LABEL: Record<Kind, string> = {
   inbound: "Contato recebido", repurchase: "Recompra", referral: "Indicação", partnership: "Possível parceiro",
   seasonal: "Data sazonal",
 };
-export const STATUSES = ["new", "needs_review", "accepted", "dismissed", "expired"] as const;
+export const FACT_LEVELS = ["confirmed", "hypothesis", "forecast"] as const;
+export type FactLevel = (typeof FACT_LEVELS)[number];
+export const FACT_LABEL: Record<FactLevel, string> = { confirmed: "Fato confirmado", hypothesis: "Hipótese", forecast: "Previsão" };
+
+/**
+ * "evidence_pending" (pedido do dono, 03/01/2027): achado observado no fluxo assistido (ex.: LinkedIn)
+ * cuja URL original não pôde ser capturada ainda — preserva empresa/evidência/ocasião para revisão
+ * manual, nunca como lead pronto. Fica fora de OPEN (service.ts), então acceptSignal nunca o aceita
+ * automaticamente; só volta ao fluxo normal (needs_review) depois que alguém completa a evidência.
+ */
+export const STATUSES = ["new", "needs_review", "evidence_pending", "accepted", "dismissed", "expired"] as const;
 export type Status = (typeof STATUSES)[number];
-export const STATUS_LABEL: Record<Status, string> =
-  { new: "Novos", needs_review: "Revisar", accepted: "Aceitos", dismissed: "Descartados", expired: "Expirados" };
+export const STATUS_LABEL: Record<Status, string> = { new: "Novos", needs_review: "Revisar",
+  evidence_pending: "Evidência pendente", accepted: "Aceitos", dismissed: "Descartados", expired: "Expirados" };
 
 const blank = (v: unknown) => (v == null || (typeof v === "string" && !v.trim()) ? null : v);
 const nullable = <T extends z.ZodType>(s: T) => z.preprocess(blank, s.nullable());
@@ -43,6 +53,7 @@ export const candidateSchema = z.object({
   sourceUrl: nullable(converted((v) => httpUrl(v), "Use um link começando com http ou https.")),
   evidence: nullable(z.string().trim().max(2000, "Evidência longa demais.")),
   score: nullable(z.coerce.number().int("Nota deve ser um número inteiro.").min(0, "Nota de 0 a 100.").max(100, "Nota de 0 a 100.")),
+  factLevel: nullable(z.enum(FACT_LEVELS)).optional(),
 });
 /** Candidato já normalizado, como um conector devolve. */
 export type Candidate = z.output<typeof candidateSchema>;
@@ -78,6 +89,23 @@ export function toOpportunity(kind: Kind): { signal: OpportunitySignal; inbound:
 
 export const quality = (score: number | null, hasEvidence: boolean) =>
   score === null ? (hasEvidence ? "medium" : "low") : score >= 70 ? "high" : score >= 40 ? "medium" : "low";
+
+export type Front = "explicit" | "signal" | "public_purchase";
+/**
+ * As duas frentes da prospecção (demanda explícita x sinal antecipado) e licitação pública, a
+ * partir do kind já existente — sem campo novo. kind=fair/organizer/sponsor/exhibiting/convention e
+ * as ocasiões futuras (inauguração, lançamento, franquia, expansão, aniversário, sazonal, campanha,
+ * endomarketing, matrícula, universidade, contratação em volume) são sinal antecipado: a empresa
+ * ainda não pediu nada, mas algo futuro sugere necessidade. O resto (contato direto, indicação,
+ * recompra, parceria, notícia, lead de anúncio ou outro) é tratado como demanda explícita.
+ */
+const SIGNAL_KINDS = new Set<Kind>(["fair", "organizer", "sponsor", "exhibiting", "convention", "inauguration",
+  "launch", "franchise", "expansion", "anniversary", "seasonal", "campaign", "endomarketing", "enrollment",
+  "university", "hiring"]);
+export function classifyFront(kind: Kind): Front {
+  if (kind === "public_purchase") return "public_purchase";
+  return SIGNAL_KINDS.has(kind) ? "signal" : "explicit";
+}
 
 export const reason = (s: { kind: Kind; description: string; occurs_on: string | null; source_name: string; source_url: string | null }) =>
   // Data e link vêm antes da descrição para não serem cortados.

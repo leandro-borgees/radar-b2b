@@ -13,8 +13,10 @@ import { decodeBody } from "@/modules/radar/net";
 import { isoDate } from "@/modules/radar/text";
 import { normalizeDocument, normalizeDomain } from "@/modules/radar/match";
 import { manualConnector } from "@/modules/signals/connectors";
-import { acceptBatch, acceptSignal, approveReview, BATCH_MAX, dismissSignal, flagForReview, saveSignals, storeSignals,
-  type Accepted, type Choice } from "@/modules/signals/service";
+import { confirmOccasion, discoverContacts } from "@/modules/signals/enrichment";
+import { searchDeps } from "@/modules/intel/research-deps";
+import { acceptBatch, acceptSignal, approveReview, BATCH_MAX, completeEvidence as completeEvidenceService, dismissSignal, FEEDBACK_LABELS, flagForReview,
+  previewConfirmation, previewContacts, recordFeedback, saveSignals, storeSignals, type Accepted, type Choice } from "@/modules/signals/service";
 import { KINDS } from "@/modules/signals/signal";
 
 const back = "/sinais";
@@ -135,6 +137,94 @@ export async function dismiss(form: FormData) {
   if (!ok) return fail(back, "Não foi possível descartar o sinal.");
   revalidatePath(back);
   done(back, "Sinal descartado.");
+}
+
+export async function feedback(form: FormData) {
+  const { supabase, workspace, user } = await requireContext(COMMERCIAL);
+  const id = uuid(form.get("id"));
+  const label = z.enum(FEEDBACK_LABELS).safeParse(form.get("label")).data;
+  const note = String(form.get("note") ?? "").trim().slice(0, 200);
+  if (!id) return fail(back, "Sinal inválido.");
+  if (!label) return fail(back, "Escolha uma avaliação.");
+  let ok = false;
+  try { ok = await recordFeedback(supabase, workspace.id, id, user.id, label, note || undefined); }
+  catch (e) { console.error(e); }
+  if (!ok) return fail(back, "Não foi possível registrar a avaliação.");
+  revalidatePath(back);
+  done(back, "Avaliação registrada.");
+}
+
+/**
+ * Propõe canal(is) de contato público antes de aceitar o sinal — não cria empresa nem contato no
+ * CRM (só na aceitação, via acceptSignal). Usa o mesmo orçamento/reserva de IA das outras buscas.
+ */
+export async function enrichContact(form: FormData) {
+  const { supabase, workspace, user } = await requireContext(COMMERCIAL);
+  const id = uuid(form.get("id"));
+  if (!id) return fail(back, "Sinal inválido.");
+  const signal = await supabase.from("signals").select("company_name,company_domain,city,kind,description,evidence")
+    .eq("workspace_id", workspace.id).eq("id", id).maybeSingle();
+  if (signal.error || !signal.data) return fail(back, "Sinal não encontrado.");
+  const settings = await supabase.from("radar_settings").select("ai_monthly_token_limit").eq("workspace_id", workspace.id).maybeSingle();
+  const limit = settings.data?.ai_monthly_token_limit ?? null;
+  let outcome;
+  try {
+    // economy (Haiku) tenta primeiro; standard (Sonnet) só entra se vier vazio/ambíguo — isolado, não muda o padrão do Radar.
+    outcome = await discoverContacts({
+      economy: searchDeps(workspace.id, { agent: "signal_contact", limit, tier: "economy" }),
+      standard: searchDeps(workspace.id, { agent: "signal_contact", limit, tier: "standard" }),
+    }, { name: signal.data.company_name, domain: signal.data.company_domain, city: signal.data.city, kind: signal.data.kind,
+      storedText: `${signal.data.description ?? ""} ${signal.data.evidence ?? ""}` });
+  } catch (e) { console.error(e); return fail(back, "Não foi possível buscar contato agora."); }
+  if ("error" in outcome) return fail(back, outcome.error);
+  await previewContacts(supabase, workspace.id, id, user.id, outcome.candidates);
+  revalidatePath(back);
+  done(back, outcome.candidates.length
+    ? `${outcome.candidates.length} canal(is) possível(is) encontrado(s) (não verificado).`
+    : "Nenhum canal de contato confiável encontrado para esta empresa.");
+}
+
+/**
+ * Investigação complementar (pedido do dono, 03/01/2027): antes de tratar um sinal promissor como B
+ * definitivo, confirma com uma busca extra participação/data/identidade/papel/necessidade/canal.
+ * Só registra o texto no histórico — não muda status nem cluster sozinha.
+ */
+export async function investigate(form: FormData) {
+  const { supabase, workspace, user } = await requireContext(COMMERCIAL);
+  const id = uuid(form.get("id"));
+  if (!id) return fail(back, "Sinal inválido.");
+  const signal = await supabase.from("signals").select("company_name,kind,description,occurs_on,city")
+    .eq("workspace_id", workspace.id).eq("id", id).maybeSingle();
+  if (signal.error || !signal.data) return fail(back, "Sinal não encontrado.");
+  const settings = await supabase.from("radar_settings").select("ai_monthly_token_limit").eq("workspace_id", workspace.id).maybeSingle();
+  let outcome;
+  try {
+    outcome = await confirmOccasion(searchDeps(workspace.id, { agent: "signal_confirmation", limit: settings.data?.ai_monthly_token_limit ?? null }),
+      { companyName: signal.data.company_name, kind: signal.data.kind, description: signal.data.description,
+        occursOn: signal.data.occurs_on, city: signal.data.city });
+  } catch (e) { console.error(e); return fail(back, "Não foi possível investigar agora."); }
+  if ("error" in outcome) return fail(back, outcome.error);
+  await previewConfirmation(supabase, workspace.id, id, user.id, outcome.summary);
+  revalidatePath(back);
+  done(back, "Investigação complementar registrada no histórico do sinal.");
+}
+
+/**
+ * Complementa a URL de um achado registrado como "evidência pendente" (pedido do dono, 03/01/2027) —
+ * devolve o sinal à revisão normal (needs_review), nunca aceita automaticamente.
+ */
+export async function completeEvidence(form: FormData) {
+  const { supabase, workspace, user } = await requireContext(COMMERCIAL);
+  const id = uuid(form.get("id"));
+  const url = z.url({ error: "Use um link começando com http ou https." }).safeParse(form.get("url")).data;
+  if (!id) return fail(back, "Sinal inválido.");
+  if (!url) return fail(back, "Informe uma URL válida.");
+  let ok = false;
+  try { ok = await completeEvidenceService(supabase, workspace.id, id, user.id, url); }
+  catch (e) { console.error(e); }
+  if (!ok) return fail(back, "Não foi possível complementar a evidência (sinal não está com evidência pendente).");
+  revalidatePath(back);
+  done(back, "Evidência complementada: sinal enviado para revisão.");
 }
 
 export async function review(form: FormData) {

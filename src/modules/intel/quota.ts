@@ -52,12 +52,21 @@ export async function reserveSearch(db: SupabaseClient, workspaceId: string, day
   return { release: async () => { await free(db, workspaceId, daily); await free(db, workspaceId, month); } };
 }
 
-/** Cota usada por toda chamada paga de pesquisa. Sem a tabela de histórico, bloqueia. */
-export const searchQuota = (db: SupabaseClient, workspaceId: string, day: () => string, limits: Limits = {}): Quota => async () => {
+/**
+ * Cota usada por toda chamada paga de pesquisa. Sem a tabela de histórico, bloqueia.
+ * `dailyOverride`, quando informado, é consultado a cada reserva (nunca fixado na criação) e vale
+ * só para este workspace: pedido do dono para ampliar a cota diária de um workspace específico, sem
+ * tocar no padrão global nem nos demais tenants (01/01/2027).
+ */
+export const searchQuota = (
+  db: SupabaseClient, workspaceId: string, day: () => string, limits: Limits = {},
+  dailyOverride?: () => Promise<number | undefined>,
+): Quota => async () => {
   const runs = await db.from("research_runs").select("id").eq("workspace_id", workspaceId).limit(1);
   if (runs.error) {
     if (missingTable(runs.error)) return { error: NO_RUNS_TABLE };
     throw new Error(runs.error.message);
   }
-  return reserveSearch(db, workspaceId, day(), limits);
+  const daily = (await dailyOverride?.()) ?? limits.daily;
+  return reserveSearch(db, workspaceId, day(), { ...limits, daily });
 };

@@ -7,9 +7,9 @@ import { runSignalSource } from "@/modules/intel/collect";
 import { extractCandidates, feedItems } from "@/modules/intel/extract";
 import { rowsToSignals } from "@/modules/intel/import";
 import { schedule } from "@/modules/intel/jobs";
-import { ambiguity, deadlines, priority } from "@/modules/intel/rules";
+import { ambiguity, deadlines, findSimilar, hasSufficientEvidence, priority } from "@/modules/intel/rules";
 import { BlockedError } from "@/modules/radar/net";
-import { acceptBatch, acceptSignal, approveReview, dismissSignal, refreshSignals, saveSignals, storeSignals, type NewSignal } from "@/modules/signals/service";
+import { acceptBatch, acceptSignal, approveReview, dismissSignal, previewConfirmation, previewContacts, reclassifyAfterConfirmation, recentFeedback, recordFeedback, refreshSignals, saveSignals, storeSignals, type NewSignal } from "@/modules/signals/service";
 import { dedupeKey } from "@/modules/signals/signal";
 import { freshDb, seedWorkspace } from "./db-harness";
 import { pgClient } from "./pg-client";
@@ -37,6 +37,53 @@ describe("prazos e prioridade", () => {
     expect(now).toBeGreaterThan(priority({ ...base, kind: "inauguration", occursOn: "2027-01-01" }, "2027-01-05"));
     expect(priority({ ...base, kind: "inauguration", occursOn: "2027-02-10", zone: "leste" }, "2027-01-05", {}, { priority_zones: ["Zona leste"] })).toBe(now + 5);
   });
+  it("sem evidência suficiente (fato confirmado + link da fonte), a nota não chega a virar cluster A", () => {
+    // Pedido do dono: pontuação alta sozinha não basta para A sem evidência real.
+    const strong = { kind: "ad_lead" as const, occursOn: "2027-01-06", factLevel: "hypothesis" as const, sourceUrl: null, score: 100, confidence: 100, zone: "leste" };
+    const strategy = { priority_zones: ["Zona leste"] };
+    expect(priority(strong, "2027-01-05", {}, strategy)).toBeLessThan(70); // sem fato confirmado + fonte, trava abaixo de A mesmo com nota/intenção máximas
+    const withEvidence = priority({ ...strong, factLevel: "confirmed", sourceUrl: "https://exemplo.invalid/fonte" }, "2027-01-05", {}, strategy);
+    expect(withEvidence).toBeGreaterThanOrEqual(70); // com evidência real, pode virar A
+  });
+  it("ocasião comprovada (factLevel confirmed) chega a A mesmo sem intenção de compra declarada nem produto identificado", () => {
+    // Pedido do dono (03/01/2027): factLevel é sobre o FATO/ocasião, não sobre ter dito que vai comprar brindes.
+    const exhibiting = { kind: "exhibiting" as const, occursOn: "2027-02-20", factLevel: "confirmed" as const,
+      sourceUrl: "https://exemplo.invalid/feira", score: 85, confidence: null };
+    expect(priority(exhibiting, "2027-01-05")).toBeGreaterThanOrEqual(70);
+  });
+  it("compatibilidade de produto (score) nunca é requisito nem penalidade — mesma ocasião, nota igual com qualquer score", () => {
+    // Revisão completa da classificação ABC (pedido do dono, 03/01/2027): remove compatibilidade de
+    // produto como requisito obrigatório ou componente negativo. Antes, score baixo travava abaixo de A
+    // (ex. Fibrasa); agora o score não entra na conta de jeito nenhum, nem para cima nem para baixo.
+    const base = { kind: "exhibiting" as const, occursOn: "2027-02-20", factLevel: "confirmed" as const,
+      sourceUrl: "https://exemplo.invalid/feira", confidence: null };
+    const comScoreAlto = priority({ ...base, score: 85 }, "2027-01-05");
+    const comScoreBaixo = priority({ ...base, score: 20 }, "2027-01-05");
+    const semScore = priority({ ...base, score: null }, "2027-01-05");
+    expect(comScoreAlto).toBe(comScoreBaixo);
+    expect(comScoreAlto).toBe(semScore);
+    expect(comScoreBaixo).toBeGreaterThanOrEqual(70); // ocasião confirmada + fonte já basta para A
+  });
+  it("hasSufficientEvidence não depende de score: só fato confirmado + fonte (licitação também exige prazo)", () => {
+    expect(hasSufficientEvidence({ kind: "sponsor", occursOn: null, factLevel: "confirmed", sourceUrl: "https://exemplo.invalid/x" })).toBe(true);
+    expect(hasSufficientEvidence({ kind: "sponsor", occursOn: null, factLevel: "hypothesis", sourceUrl: "https://exemplo.invalid/x" })).toBe(false);
+    expect(hasSufficientEvidence({ kind: "sponsor", occursOn: null, factLevel: "confirmed", sourceUrl: null })).toBe(false);
+  });
+  it("licitação (public_purchase) sem prazo de propostas confirmado não é oportunidade pronta, mesmo com fato+fonte", () => {
+    // Pedido do dono (03/01/2027): licitação sem occursOn (fim das propostas) não pode virar A.
+    const semPrazo = { kind: "public_purchase" as const, occursOn: null, factLevel: "confirmed" as const, sourceUrl: "https://exemplo.invalid/edital", score: null, confidence: null };
+    expect(hasSufficientEvidence(semPrazo)).toBe(false);
+    expect(priority(semPrazo, "2027-01-05")).toBeLessThan(70);
+    const comPrazo = { ...semPrazo, occursOn: "2027-03-01" };
+    expect(hasSufficientEvidence(comPrazo)).toBe(true);
+    expect(priority(comPrazo, "2027-01-05")).toBeGreaterThanOrEqual(70);
+  });
+  it("recorrência: ocasião que tende a se repetir (patrocínio, feira, franquia) pontua mais que evento de uma vez só", () => {
+    const base = { occursOn: "2027-02-20", factLevel: "confirmed" as const, sourceUrl: "https://exemplo.invalid/x", score: null, confidence: null };
+    const recorrente = priority({ ...base, kind: "sponsor" }, "2027-01-05");
+    const unico = priority({ ...base, kind: "anniversary" }, "2027-01-05");
+    expect(recorrente).toBeGreaterThan(unico);
+  });
   it("marca como ambíguo o parecido na mesma ocasião, sem juntar", () => {
     const known = [{ kind: "inauguration", company_name: "Padaria Alfa", company_document: null, occurs_on: "2099-06-20", dedupe_key: dedupeKey(signal()) }];
     expect(ambiguity(signal(), known)).toBeNull(); // mesmo sinal: o índice único resolve
@@ -44,6 +91,12 @@ describe("prazos e prioridade", () => {
     expect(ambiguity(signal({ companyName: "Padaria Alfa Matriz" }), known)).not.toBeNull();
     expect(ambiguity(signal({ occursOn: "2099-09-01" }), known)).toBeNull();
     expect(ambiguity(signal({ kind: "launch" }), known)).toBeNull();
+  });
+  it("findSimilar devolve o registro batido (para juntar evidências de fontes diferentes), não só um aviso", () => {
+    const known = [{ kind: "inauguration", company_name: "Padaria Alfa", company_document: null, occurs_on: "2099-06-20", dedupe_key: dedupeKey(signal()) }];
+    expect(findSimilar(signal(), known)).toBeNull(); // mesma chave: é o mesmo sinal, não "similar"
+    expect(findSimilar(signal({ occursOn: "2099-06-22" }), known)).toEqual(known[0]);
+    expect(findSimilar(signal({ occursOn: "2099-09-01" }), known)).toBeNull();
   });
 });
 
@@ -129,14 +182,98 @@ describe("fonte -> sinal -> dedupe -> aceite (PGlite)", () => {
     expect((await q("select health,last_error from signal_sources where id=$1", [id]))[0]).toEqual({ health: "ok", last_error: null });
   });
 
+  it("parecido com fonte diferente consolida na mesma oportunidade, sem criar um segundo sinal (pedido do dono, 03/01/2027)", async () => {
+    const db = pgClient(pg);
+    await saveSignals(db, ws, [signal({ companyName: "Havan", occursOn: "2099-08-10", sourceUrl: "https://a.com.br/havan1", evidence: "Matéria A" })]);
+    const result = await storeSignals(db, ws, [signal({ companyName: "Havan", occursOn: "2099-08-12", sourceUrl: "https://b.com.br/havan2", evidence: "Matéria B" })]);
+    expect(result).toEqual({ added: 0, review: 0, consolidated: 1 }); // não cria segundo sinal
+    const rows = await q<{ evidence: string; history: { action: string }[] }>(
+      "select evidence,history from signals where company_name='Havan'");
+    expect(rows).toHaveLength(1); // uma única oportunidade, não duas
+    expect(rows[0].evidence).toContain("Matéria A");
+    expect(rows[0].evidence).toContain("Matéria B");
+    expect(rows[0].evidence).toContain("https://b.com.br/havan2"); // evidência nova cita a própria fonte
+    expect(rows[0].history.some((h) => h.action === "consolidation")).toBe(true);
+  });
+  it("não consolida em cima de decisão comercial manual já tomada (aceito/descartado)", async () => {
+    const db = pgClient(pg);
+    await saveSignals(db, ws, [signal({ companyName: "Havan Decidida", occursOn: "2099-08-10", sourceUrl: "https://a.com.br/havan1", evidence: "Matéria A" })]);
+    const [first] = await q<{ id: string }>("select id from signals where company_name='Havan Decidida'");
+    await dismissSignal(db, ws, first.id, "Fora do perfil", user);
+    const result = await storeSignals(db, ws, [signal({ companyName: "Havan Decidida", occursOn: "2099-08-12", sourceUrl: "https://b.com.br/havan2", evidence: "Matéria B" })]);
+    expect(result.consolidated).toBe(0); // decisão manual não é sobrescrita
+    const old = (await q<{ evidence: string; status: string }>("select evidence,status from signals where id=$1", [first.id]))[0];
+    expect(old).toEqual({ evidence: "Matéria A", status: "dismissed" }); // intocada
+  });
+  it("reclassifica quando a investigação complementar confirma a ocasião, preservando a classificação anterior no histórico", async () => {
+    const db = pgClient(pg);
+    await saveSignals(db, ws, [signal({ companyName: "Confirma SA", factLevel: "hypothesis", score: null, sourceUrl: null, evidence: "Boato inicial" })]);
+    const [before] = await q<{ id: string; fact_level: string; priority: number }>(
+      "select id,fact_level,priority from signals where company_name='Confirma SA'");
+    const result = await reclassifyAfterConfirmation(db, ws, before.id, user, { summary: "Confirmado no site oficial do evento.",
+      occasionConfirmed: true, occursOn: "2099-09-01", sourceUrl: "https://evento.com.br/oficial" });
+    expect(result.reclassified).toBe(true);
+    expect(result.before).toMatchObject({ factLevel: "hypothesis" });
+    const [after] = await q<{ fact_level: string; priority: number; occurs_on: string | Date; source_url: string; evidence: string;
+      history: { action: string; note?: string }[] }>("select fact_level,priority,occurs_on,source_url,evidence,history from signals where id=$1", [before.id]);
+    expect(after.fact_level).toBe("confirmed");
+    expect(after.source_url).toBe("https://evento.com.br/oficial");
+    expect(new Date(after.occurs_on).toISOString().slice(0, 10)).toBe("2099-09-01");
+    expect(after.evidence).toContain("Boato inicial");
+    expect(after.evidence).toContain("Confirmado no site oficial");
+    expect(after.priority).toBeGreaterThan(before.priority);
+    expect(after.history.some((h) => h.action === "reclassification" && h.note?.includes("hypothesis"))).toBe(true);
+  });
+  it("investigação que não confirma a ocasião só registra no histórico, não reclassifica", async () => {
+    const db = pgClient(pg);
+    await saveSignals(db, ws, [signal({ companyName: "Sem Confirmação SA" })]);
+    const [before] = await q<{ id: string; fact_level: string }>("select id,fact_level from signals where company_name='Sem Confirmação SA'");
+    const result = await reclassifyAfterConfirmation(db, ws, before.id, user, { summary: "Não encontrei nenhuma fonte oficial.", occasionConfirmed: false });
+    expect(result.reclassified).toBe(false);
+    const [after] = await q<{ fact_level: string }>("select fact_level from signals where id=$1", [before.id]);
+    expect(after.fact_level).toBe(before.fact_level);
+  });
+  it("não reclassifica sinal com decisão comercial manual já tomada", async () => {
+    const db = pgClient(pg);
+    await saveSignals(db, ws, [signal({ companyName: "Já Decidida SA" })]);
+    const [row] = await q<{ id: string }>("select id from signals where company_name='Já Decidida SA'");
+    await dismissSignal(db, ws, row.id, "Fora do perfil", user);
+    const result = await reclassifyAfterConfirmation(db, ws, row.id, user, { summary: "Confirmado.", occasionConfirmed: true, occursOn: "2099-09-01", sourceUrl: "https://x.com.br" });
+    expect(result.reclassified).toBe(false);
+    const [after] = await q<{ fact_level: string; status: string }>("select fact_level,status from signals where id=$1", [row.id]);
+    expect(after.status).toBe("dismissed");
+  });
   it("parecido vai para revisão, descartado não volta, vencido expira e antigo é revalidado", async () => {
     const db = pgClient(pg);
     expect(await saveSignals(db, ws, [signal(), signal()])).toBe(1);
-    expect(await storeSignals(db, ws, [signal({ occursOn: "2099-06-21" })])).toEqual({ added: 1, review: 1 });
+    expect(await storeSignals(db, ws, [signal({ occursOn: "2099-06-21" })])).toEqual({ added: 1, review: 1, consolidated: 0 });
     const [first] = await q<{ id: string }>("select id from signals where dedupe_key=$1", [dedupeKey(signal())]);
     expect(await dismissSignal(db, ws, first.id, "Fora do perfil", user)).toBe(true);
     expect(await saveSignals(db, ws, [signal()])).toBe(0);
     expect((await q("select status,dismiss_reason from signals where id=$1", [first.id]))[0]).toEqual({ status: "dismissed", dismiss_reason: "Fora do perfil" });
+    // Feedback do dono: registra no histórico, nunca muda o status (aqui "dismissed" continua "dismissed").
+    expect(await recordFeedback(db, ws, first.id, user, "Classificação incorreta", "era concorrente")).toBe(true);
+    const [withFeedback] = await q<{ status: string; history: { action: string; note?: string }[] }>(
+      "select status,history from signals where id=$1", [first.id]);
+    expect(withFeedback.status).toBe("dismissed");
+    expect(withFeedback.history.at(-1)).toMatchObject({ action: "feedback", note: "Classificação incorreta: era concorrente" });
+    expect(await recentFeedback(db, ws, 5)).toMatchObject([{ note: "Classificação incorreta: era concorrente" }]);
+
+    // Enriquecimento preliminar: só registra no histórico, nunca cria empresa/contato nem muda status.
+    expect(await previewContacts(db, ws, first.id, user,
+      [{ channel: "site", value: "https://www.exemplo.com.br", verified: false }])).toBe(true);
+    const [withPreview] = await q<{ status: string; company_id: string | null; history: { action: string; note?: string }[] }>(
+      "select status,company_id,history from signals where id=$1", [first.id]);
+    expect(withPreview.status).toBe("dismissed");
+    expect(withPreview.company_id).toBeNull();
+    expect(JSON.parse(withPreview.history.at(-1)!.note!)).toEqual([{ channel: "site", value: "https://www.exemplo.com.br", verified: false }]);
+
+    // Investigação complementar: também só registra no histórico, nunca muda status nem cluster sozinha.
+    expect(await previewConfirmation(db, ws, first.id, user, "Participação confirmada no site do evento.")).toBe(true);
+    const [withConfirmation] = await q<{ status: string; history: { action: string; note?: string }[] }>(
+      "select status,history from signals where id=$1", [first.id]);
+    expect(withConfirmation.status).toBe("dismissed");
+    expect(withConfirmation.history.at(-1)).toMatchObject({ action: "confirmation", note: "Participação confirmada no site do evento." });
 
     await saveSignals(db, ws, [signal({ companyName: "Vencida", occursOn: "2020-01-01" }),
       signal({ companyName: "Antiga", kind: "news", occursOn: null }), signal({ companyName: "Cliente", kind: "inbound", occursOn: "2020-01-01" })]);

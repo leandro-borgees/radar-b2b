@@ -225,6 +225,32 @@ describe("ciclo do diretor", () => {
     expect(await reserve("research.web", 60_000)).toBeFalsy();
   });
 
+  it("acerto acima da reserva nunca subestima o gasto, nem deixa a próxima reserva passar de novo", async () => {
+    const { ws } = await operation("orcamento-estouro", { agents: [] });
+    const limit = 100_000;
+    const r1 = await db.rpc("reserve_ai_tokens", { p_ws: ws, p_purpose: "research.web", p_estimate: 60_000, p_limit: limit });
+    expect(r1.data).toBeTruthy();
+    // A pesquisa real custou mais que a reserva (conteúdo de página pesquisada entra como entrada): o
+    // acerto grava o valor real, mesmo maior que o estimado — nunca um valor menor que o gasto real.
+    await db.from("ai_usage").update({ tokens: 90_000 }).eq("id", r1.data);
+    // Uma segunda reserva concorrente, do mesmo tamanho, já não cabe: 90.000 + 60.000 > 100.000.
+    const r2 = await db.rpc("reserve_ai_tokens", { p_ws: ws, p_purpose: "research.web", p_estimate: 60_000, p_limit: limit });
+    expect(r2.data).toBeFalsy();
+    // Mas ainda cabe uma reserva pequena dentro do que sobrou (10.000).
+    const r3 = await db.rpc("reserve_ai_tokens", { p_ws: ws, p_purpose: "research.web", p_estimate: 10_000, p_limit: limit });
+    expect(r3.data).toBeTruthy();
+  });
+
+  it("duas reservas concorrentes da mesma operação nunca somam mais que o limite (trava por advisory lock)", async () => {
+    const { ws } = await operation("orcamento-concorrencia", { agents: [] });
+    const limit = 100_000;
+    const reserveOnce = () => db.rpc("reserve_ai_tokens", { p_ws: ws, p_purpose: "research.web", p_estimate: 60_000, p_limit: limit });
+    const [a, b] = await Promise.all([reserveOnce(), reserveOnce()]);
+    // 60.000 + 60.000 > 100.000: no máximo uma das duas pode ter passado, nunca as duas.
+    const passed = [a.data, b.data].filter(Boolean);
+    expect(passed).toHaveLength(1);
+  });
+
   it("teto diário entra como limite da IA e o estouro é explícito", async () => {
     const { ws, user } = await operation("orcamento", { agents: ["research"] });
     await q("insert into ai_usage (workspace_id, purpose, tokens) values ($1,'x',500)", [ws]);
