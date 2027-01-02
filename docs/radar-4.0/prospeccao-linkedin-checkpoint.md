@@ -174,6 +174,59 @@ Engertal Construtora — e os clusters C completos (históricos) e os 6
 registros antigos ainda não recuperados (TATÁ Sushi, Tinbol Tintas,
 Âncora Consórcios, Oxigenar, Vivisol Brasil, Psyqué).
 
+## Qualificação final dos 30 registros restantes (02/01/2027)
+
+Concluída a qualificação de todos os 30 registros que ainda tinham
+evidência pendente (cluster B completo + cluster C histórico + as 6
+pendências antigas de rodadas anteriores). Nenhuma busca nova na
+biblioteca de 1.460 termos — só qualificação/enriquecimento do que já
+existia, com agente único, sem subagentes.
+
+### Correção de rigor nesta etapa
+
+A pedido do dono: diferenciar "responsável identificado" de "contato
+comercial verificável". Nem todo nome citado num post é um canal real —
+verificamos, um a um, se a pessoa tem perfil atual e localizável no
+LinkedIn como funcionária da empresa. Achados relevantes:
+- **Deborah Pardim** (IPR Blefaroplastia) é recrutadora **externa** da
+  Pardim Consultoria, não funcionária interna — rebaixada para
+  intermediária, não contato direto.
+- **Júlio César Pessanha** (Versoni Consultoria) tem cargo "anterior" no
+  LinkedIn (perfil desatualizado); o sócio ativo e correto é **Gustavo
+  Jordão da Silva**.
+- **Fernanda Pinheiro** (Engertal) e **Daniel B.** (Brazzo) são
+  consultora/agência externa contratada, não funcionários.
+- Os demais contatos nomeados (Ana Paula Miguel, Bruno Albertini, Thamara
+  Soares, Juliana Paiva Bove, Madelaine A Freitas, Fabio Mahmud, Tamuny
+  Melo, Fernando Ribeiro, Luiz Sodré, Kerolaine Ost, Jéssica Souza, Diego
+  Matos Dos Santos, Ivan Machado, Karina Stryjer, Fernando Veiga, Tábata
+  Fidelis) foram confirmados com perfil ativo e atual na empresa —
+  canal comercial verificável de fato.
+
+### Reclassificação ABC sem presumir recorrência só por histórico
+
+Conforme pedido, compradores históricos (Bradesco, Rede D'Or — citados
+apenas em publicação de marketing de UM fornecedor concorrente, sem data
+nem ocasião) NÃO foram promovidos de cluster nem tiveram prioridade
+elevada: mantidos como hipótese de baixa prioridade. Mesmo critério para
+Grupo Vila Porto (empresa sinaliza cautela de investimento para 2027,
+apesar do porte) e Baff's Caffè/Cimento Apodi/Smart Laundry (compra real
+mas só histórica, sem necessidade futura identificada).
+
+### Resultado: 3 registros que não foi possível recuperar nesta rodada
+
+Nextop, YIA e Wolven — os termos de busca retornam apenas homônimos não
+relacionados. Mantidos como `evidence_pending`, sem dado inventado.
+
+### CSV ampliado com novas colunas
+
+`evidencia_resumo`, `url_fonte_verificavel`, `nome_responsavel`,
+`cargo_responsavel`, `departamento`, `canal_comercial`,
+`qualidade_contato` (contato_comercial_verificavel /
+intermediario_externo / departamento_sem_nome / sem_contato) e
+`sugestao_abordagem`, preenchidas para todas as empresas com dado real
+levantado — nunca inventado.
+
 ## Como retomar (para uma FUTURA rodada, não esta)
 
 Esta rodada está encerrada (40/40). Para uma nova rodada de prospecção
