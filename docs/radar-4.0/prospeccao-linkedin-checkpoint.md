@@ -339,7 +339,24 @@ seguem sem link do post em si). CNPJ não confirmado com segurança em
 6 das 8 — risco real de homonímia/múltiplas razões sociais por unidade
 (franquias), por isso não foi inventado nenhum número definitivo.
 
-### Cluster B (27) — ainda não investigado nesta rodada
+### Cluster B (6/27 enriquecidas nesta rodada)
+
+| Empresa | Razão social/grupo | CNPJ | Site | Segmento |
+|---|---|---|---|---|
+| Lojas Renner S.A. | Lojas Renner S.A. (capital aberto, LREN3) | 92.754.738/0001-62 | lojasrenner.com.br | Varejo de moda |
+| Tinbol Tintas | Tinbol Tintas Ltda | 27.067.909/0001-13 | não localizado | Comércio de tintas |
+| Farmácia Artesanal | Grupo Farmácia Artesanal (GO) | não confirmado | não localizado | Varejo farmacêutico (franquia) |
+| TATÁ Sushi | não confirmado | não confirmado | não localizado | Restaurante japonês |
+| Mahá (Grupo Ás - MT) | não localizado | não localizado | não localizado | marca pouco indexada |
+| Oxigenar Terapia Respiratória | não localizado | não localizado | não localizado | marca pouco indexada |
+
+**Restam 21/27 do cluster B não investigadas nesta rodada**: Grupo 3D Lab,
+Assaí, Grupo Petz Cobasi, Grupo Tonhão Maxi, Lojas Avenida, Eletromidia,
+Skystone Brasil, Pontosat Internet, Nextop, Femath Auto Peças, SESI Ceará,
+Panini, Versoni Consultoria, Engertal Construtora, Solenis, Golapu
+Malharia, Rede Farmácias Associadas, ConectCar Empresas, YIA, Âncora
+Consórcios, Vivisol Brasil.
+
 ### Cluster C (18) — ainda não investigado nesta rodada
 ### Pendências restantes (7) — ainda não retentadas nesta rodada
 
