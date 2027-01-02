@@ -299,6 +299,50 @@ depois urgência alta > média > baixa.
 Sugestão de abordagem individual para cada empresa (não só estas 10) está
 na coluna `sugestao_abordagem` do CSV.
 
+## Qualificação completa da carteira (pedido do dono, 02/01/2027) — checkpoint persistente
+
+**Ordem obrigatória**: cluster A (8) → cluster B (27) → cluster C (18) →
+pendências com fundamento comercial. Total: 53. Descartes comerciais
+válidos (ex.: Mercedes-Benz/Divena) são preservados, não reabertos.
+
+Critério de "qualificada integralmente" (por empresa): identificação
+empresarial + segmento/ramo + evidência rastreável + link original do
+LinkedIn + cluster ABC fundamentado + departamento recomendado +
+canais comerciais investigados + sugestão de abordagem + registro
+atualizado no Radar. Falta de link original NÃO bloqueia o resto — vira
+"qualificada parcialmente" com a limitação anotada.
+
+**Limitação permanente já registrada**: a captura do link original do
+LinkedIn depende de navegação na sessão autenticada do dono (regra do
+projeto — a IA nunca acessa o LinkedIn sozinha). Esta rodada, sem essa
+navegação assistida em tempo real, fez o enriquecimento empresarial via
+pesquisa web autorizada para todas as empresas abaixo; a recuperação de
+novos links do LinkedIn em si segue pendente de uma sessão com o dono
+conduzindo a navegação.
+
+### Cluster A (8/8 enriquecidas nesta rodada — qualificação parcial, sem novo link do LinkedIn)
+
+| Empresa | Razão social/grupo | CNPJ | Site | Segmento | Status |
+|---|---|---|---|---|---|
+| Pratique Fitness | não confirmado (várias razões sociais por unidade) | não confirmado | não localizado | Fitness/academias | parcial |
+| Cooper (Cooperativa, SC) | Rede Cooper | não confirmado | não localizado | Varejo alimentar (cooperativa) | parcial |
+| Firehouse Subs (Brasil) | Firehouse Subs Brasil (FHB)/RBI | não confirmado | não localizado | Food service (franquia) | parcial |
+| IPR Blefaroplastia | Instituto Pedro Ruiz | não confirmado | não localizado | Saúde/estética (franquia) | parcial |
+| Hospital Alemão Oswaldo Cruz | Instituto Social Hospital Alemão Oswaldo Cruz | 60.726.502/0001-26 | não localizado | Saúde (hospital) | parcial |
+| Cultura Inglesa | grupo Spot Educação (CNPJ exato não confirmado) | não confirmado | franquia.culturainglesa.com.br | Educação/idiomas | parcial |
+| Sal e Brasa Grill Express | Grupo Sal e Brasa (candidato não confirmado) | 05.956.940/0001-72 (candidato) | não localizado | Food service (franquia) | parcial |
+| Umoe Bioenergy | Grupo Umoe | 03.445.208/xxxx (raiz, não confirmado) | não localizado | Agroindústria (açúcar/etanol) | parcial |
+
+Nenhuma das 8 teve link original novo recuperado nesta rodada (2 já
+tinham URL de fonte terceira válida: Cooper, Sal e Brasa; as outras 6
+seguem sem link do post em si). CNPJ não confirmado com segurança em
+6 das 8 — risco real de homonímia/múltiplas razões sociais por unidade
+(franquias), por isso não foi inventado nenhum número definitivo.
+
+### Cluster B (27) — ainda não investigado nesta rodada
+### Cluster C (18) — ainda não investigado nesta rodada
+### Pendências restantes (7) — ainda não retentadas nesta rodada
+
 ## Como retomar (para uma FUTURA rodada, não esta)
 
 Esta rodada está encerrada (40/40). Para uma nova rodada de prospecção
