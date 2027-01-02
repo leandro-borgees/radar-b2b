@@ -1,5 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { describe, expect, it, vi } from "vitest";
+import * as formatModule from "@/lib/format";
 import type { Job } from "@/lib/jobs";
 import * as discoverModule from "@/modules/prospecting/discover";
 import { dailyKey, jobs, KIND } from "@/modules/prospecting/jobs";
@@ -51,5 +52,30 @@ describe("job de captação automática", () => {
 
   it("dedupeKey é por workspace e dia", () => {
     expect(dailyKey("w1", "2026-12-29")).toBe("prospect:w1:2026-12-29");
+  });
+
+  it("não agenda antes das 07h", async () => {
+    vi.spyOn(formatModule, "hour").mockReturnValue(6);
+    let fromCalled = false;
+    const db = { from: () => { fromCalled = true; return {}; } } as unknown as SupabaseClient;
+
+    await jobs.schedule?.(db);
+
+    expect(fromCalled).toBe(false);
+  });
+
+  it("agenda a partir das 07h", async () => {
+    vi.spyOn(formatModule, "hour").mockReturnValue(7);
+    let fromCalled = false;
+    const db = {
+      from: () => {
+        fromCalled = true;
+        return { select: () => ({ eq: () => Promise.resolve({ data: [], error: null }) }) };
+      },
+    } as unknown as SupabaseClient;
+
+    await jobs.schedule?.(db);
+
+    expect(fromCalled).toBe(true);
   });
 });

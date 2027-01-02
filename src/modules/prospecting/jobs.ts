@@ -1,5 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { today } from "@/lib/format";
+import { hour, today } from "@/lib/format";
 import { enqueue, type ModuleJobs } from "@/lib/jobs";
 import { pausedWorkspaces } from "@/modules/maintenance/pause";
 import { discoverDaily, type Target } from "./discover";
@@ -7,8 +7,10 @@ import { discoverDaily, type Target } from "./discover";
 export const KIND = "prospecting.discover";
 export const dailyKey = (workspaceId: string, day: string) => `prospect:${workspaceId}:${day}`;
 const DAILY_CAP = 30;
+const START_HOUR = 7;
 
 async function schedule(db: SupabaseClient) {
+  if (hour() < START_HOUR) return;
   const { data, error } = await db.from("prospect_targets").select("workspace_id").eq("active", true);
   if (error) throw new Error(error.message);
   const workspaceIds = new Set((data ?? []).map((r) => r.workspace_id as string));

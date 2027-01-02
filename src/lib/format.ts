@@ -19,6 +19,10 @@ export const date = (d: string | null | undefined, timeZone = "America/Sao_Paulo
 export const today = (timeZone = "America/Sao_Paulo", now = new Date()) =>
   new Intl.DateTimeFormat("en-CA", { timeZone }).format(now);
 
+/** Hora atual (0-23) no fuso da operação. */
+export const hour = (timeZone = "America/Sao_Paulo", now = new Date()) =>
+  Number(new Intl.DateTimeFormat("en-US", { timeZone, hour: "numeric", hour12: false }).format(now)) % 24;
+
 /** Telefone brasileiro em E.164 sem "+": 5511999998888. */
 export function phoneE164(input: string): string | null {
   let d = input.replace(/\D/g, "");
