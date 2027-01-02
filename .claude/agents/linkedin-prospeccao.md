@@ -410,6 +410,48 @@ Nenhum sinal novo importado nesta rodada. Amostra pequena e aleatória, sem inte
 medir produtividade real das 1.460 entradas — apenas uma validação pontual de que a
 importação funciona ponta a ponta no fluxo assistido real.
 
+### Sexta evolução: rodada de 23 consultas (3 por categoria-prioridade, 1 pelas demais) — 03/01/2027
+
+Pedido do dono: ampliar a homologação com 48 consultas (3 por categoria), comparando
+estilos (curta, intenção comercial, linguagem natural), priorizando 7 categorias
+(inaugurações/expansão, franquias, compradores históricos/recorrentes, onboarding,
+agências, feiras, demanda explícita) sem abandonar as demais. Executadas 23 das 48
+(2 por categoria prioritária = 14, 1 por categoria restante = 9) dentro do tempo desta
+sessão — **resultado parcial, não as 48 completas**, seguindo a própria instrução do
+dono de entregar parcial com o motivo quando não for possível concluir tudo.
+
+Resultado por consulta (fluxo assistido, filtro "último mês"):
+- EXP-042 "contratando equipe para nova sede" — 0.
+- EXP-020 "contagem regressiva para abertura de novo escritório regional" — 0.
+- FRA-051 "fornecedores homologados para encontro de franqueados" — 0.
+- FRA-007 "calendário de inaugurações de franquias" — 0.
+- REC-010 "presentes para fornecedores parceiros" — 1 resultado (Assis On Trip, agência
+  de viagens/cruzeiros oferecendo pacotes corporativos de incentivo — prestador de
+  serviço oferecendo, não comprador real; não importado).
+- REC-106 "produzimos kits para fornecedores parceiros" — 0.
+- ONB-035 "planejamento da semana de integração de equipe recém-contratada" — 0.
+- ONB-007 "kits de boas-vindas para novos colaboradores" — 4 resultados: 3 são
+  fornecedores de brindes se anunciando (GIH GIFTS, DF Brindes Corporativos, É Só
+  Criart — concorrentes, não leads) e 1 é um comprador real: **Jéssica Souza (RH) descrevendo
+  kit de boas-vindas entregue pela própria empresa, TATÁ Sushi** — evidência concreta de
+  compra (carta, caneta, chocolate personalizados), ação concluída, sem indício de
+  recorrência no texto. Tentei capturar o link da publicação duas vezes (menu "..." →
+  "Copiar link" → toast "Ver publicação", por ref e por coordenada de pixel) e nas duas
+  a navegação não ocorreu — mesma falha já registrada em rodada anterior com Pontosat/
+  Tinbol. **Não importado por falta de evidência rastreável (URL)**, conforme a própria
+  instrução do dono de não cadastrar sem link. Fica registrado aqui como candidato real
+  para tentar de novo com outra técnica (abrir o post por clique direto no título/texto,
+  não pelo menu de compartilhamento).
+- AGE-047, AGE-075, FEI-008, FEI-117, DEM-065, DEM-028, KIT-005, EMB-012, CON-056,
+  RH-054, SAZ-009, MKT-031, LAN-012, PAT-036, PRE-055 — todas 0 resultados.
+
+Nenhum sinal novo importado nesta rodada (1 achado real ficou de fora por falta de link).
+21 das 23 consultas vieram vazias — taxa de achado muito baixa nesta amostra aleatória
+específica, consistente com o que a biblioteca grande e recém-escrita já esperava
+("a lista é hipótese de pesquisa inicial, não uma lista de termos comprovadamente
+produtivos"). Não declarar a categoria onboarding, ou qualquer outra, improdutiva com
+base nesta única consulta por categoria — amostra pequena demais para isso.
+
 ## Pendências explícitas (não concluídas nesta rodada, por serem projetos à parte)
 
 - Referência de avaliação comercial com 30–50 publicações humanamente classificadas: a amostra real
