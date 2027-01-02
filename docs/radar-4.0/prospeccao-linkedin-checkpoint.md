@@ -894,3 +894,80 @@ recorrentes, sem concentrar tudo em histórico):
   Goiano, Corps Siderurgia).
 - Nenhuma migração, deploy, push para `main`, nova biblioteca ou envio de
   mensagem comercial foi feito nesta continuação.
+
+## Décima oitava evolução: segunda leva da continuação (02/01/2027)
+
+Pedido do dono após a décima sétima evolução: "continuar agora". Mais 4
+consultas reais (busca direta UFit Academia, inauguração de unidade
+industrial, kits para influenciadores, patrocinadora oficial de
+congresso) — total acumulado nesta sessão: 9 consultas de 36 planejadas.
+
+### Achados
+
+1. **Busca direta "UFit Academia"** (origem: achado de passagem na
+   consulta de franquias anterior) — rede catarinense de academias, 25+
+   unidades, plano confirmado de **6 novas aberturas em 2027** no interior
+   de SC. Investigação complementar confirmou a ocasião e reclassificou o
+   sinal automaticamente (`occasion_confirmada=true`, `reclassificado=true`).
+   Score 70 (cluster A). 1 telefone institucional enriquecido.
+2. `"inauguração da nova unidade industrial"` — **sem achado útil**: os 3
+   resultados eram eventos já ocorridos há 1 a 3+ anos (SICIT no México,
+   projeto em Portugal, aniversário de 3 anos da Pellegrin) — nenhum
+   comprador brasileiro recente/futuro identificável.
+3. `"kits para influenciadores"` — **achado forte**: Henkell Freixenet
+   Brasil (marca real, grupo multinacional de bebidas) — press kit
+   exclusivo para 150 influenciadores/jornalistas no lançamento do
+   Freixenet Solare. Ocasião já concluída (lançamento já aconteceu),
+   `needs_review`, mas confirma comprador real de brindes de marca em
+   escala.
+4. `"patrocinadora oficial" "congresso" "2027"` — **2 achados fortes, os
+   melhores desta sessão**: Hammer Serviços Navais, patrocinadora
+   confirmada do XXX COPINAVAL 2027 (congresso futuro, 20–24/set/2027,
+   Belém/PA); Vyzko, patrocinadora confirmada do CybersecGO 2027
+   (congresso futuro, 06–07/mai/2027, Goiânia/GO). Ambos `new`/confirmed,
+   **score 70 (cluster A)** — patrocínios de eventos ainda não
+   realizados, com alta probabilidade de demanda de material
+   institucional/brindes para o evento. Hammer enriquecida com 1 e-mail
+   (domínio `ardc.com.br`, distinto do nome da empresa — **verificar
+   manualmente em `/sinais` se é agência terceirizada ou e-mail correto**
+   antes de abordar); Vyzko enriquecida com 2 e-mails institucionais
+   (`vyzko.app`).
+
+### Sinais desta segunda leva (4 novos)
+
+| Empresa | Kind | Status | Fact level | Score (cluster) | Contatos |
+|---|---|---|---|---|---|
+| UFit Academia | expansion | new | forecast→confirmed | 70 (A) | 1 telefone |
+| Henkell Freixenet Brasil | launch | needs_review | confirmed | 40 (B) | — |
+| Hammer Serviços Navais | sponsor | new | confirmed | 70 (A) | 1 e-mail (verificar domínio) |
+| Vyzko | sponsor | new | confirmed | 70 (A) | 2 e-mails institucionais |
+
+### Relatório desta segunda leva
+
+- Consultas realizadas: 4 (mais 1 busca direta de nome = 5 chamadas de
+  busca, mas 4 termos de categoria novos).
+- Empresas inéditas com sinal útil: 4 (UFit Academia, Henkell Freixenet,
+  Hammer Serviços Navais, Vyzko).
+- **3 sinais em cluster A** (score 70) — a melhor produtividade de
+  classificação alta desta homologação até agora.
+- Oportunidades com prazo futuro real (evento ainda não realizado):
+  2 (Hammer/COPINAVAL em set/2027, Vyzko/CybersecGO em mai/2027) — estas
+  são as mais próximas de "oportunidade imediata" encontradas na sessão,
+  pois o patrocínio já está confirmado mas o evento (e a eventual
+  demanda de brindes/material) ainda não aconteceu.
+- Contatos comerciais válidos obtidos: 4 (1 telefone UFit + 1 e-mail
+  Hammer a verificar + 2 e-mails Vyzko).
+- Custo acumulado da rodada de homologação completa: ~US$1,07 de um teto
+  de US$2 autorizado (~53%, ~US$0,93 ainda disponíveis).
+- CSV atualizado: 13 linhas (9 da leva anterior + 4 desta leva).
+
+### Pendências para uma futura sessão (atualizado)
+
+- Restam 27 das 36 consultas planejadas.
+- Verificar manualmente se o e-mail enriquecido da Hammer Serviços Navais
+  (`rafael@ardc.com.br`) é da própria empresa ou de uma agência terceira.
+- Decidir em `/sinais`: UFit Academia, Henkell Freixenet Brasil, Hammer
+  Serviços Navais, Vyzko (estes dois últimos como prioridade, por serem
+  cluster A com evento futuro confirmado).
+- Nenhuma migração, deploy, push para `main`, nova biblioteca ou envio de
+  mensagem comercial foi feito nesta segunda leva.
