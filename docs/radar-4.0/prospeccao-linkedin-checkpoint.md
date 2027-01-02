@@ -113,6 +113,67 @@ Status: `feito` (tentada, com ou sem achado). Todas as 40 estão `feito`.
 - Custo de IA acumulado: R$0 (nenhuma chamada de IA — só busca manual + SQL)
 - CSV consolidado: `docs/radar-4.0/prospeccao-linkedin-oportunidades-02-01-2027.csv`
 
+## Qualificação comercial (02/01/2027, continuação do pedido do dono)
+
+Depois das 40 consultas, o dono pediu duas rodadas de qualificação
+comercial (não mais busca de achados novos): primeiro os 10 melhores
+achados, depois 14 do cluster B (das 26 que ainda tinham evidência
+pendente). Estados usados, nunca tratados como equivalentes:
+- `evidencia_verificada = sim` com `pronto_para_analise`: evidência
+  confirmada na fonte original (ou por 2+ fontes independentes), comprador
+  real identificado — mas SEM canal comercial verificável.
+- `pronto_para_abordagem`: além do acima, existe um contato nomeado ou
+  canal comercial verificável (e-mail, WhatsApp B2B, página oficial com
+  responsável identificado) — pronto para uma tentativa de contato real.
+- URL externa citada num post (quando existe) é marcada como
+  `url_externa_citada`, nunca como `sim` simples — é a URL de uma fonte
+  terceira, não o link permanente do próprio post do LinkedIn (que segue
+  não capturável nesta ferramenta).
+
+### 10 + 14 = 24 empresas qualificadas nesta etapa
+
+Prontas para abordagem (contato ou canal comercial real identificado):
+Grupo 3D Lab (Ana Paula Miguel), Rede Farmácias Associadas (Gerência de
+Marketing POA), Umoe Bioenergy (Bruno Albertini), Grupo Petz Cobasi
+(e-mail expansao@petzcobasi.com.br), Firehouse Subs (Thamara Soares), IPR
+Blefaroplastia (Deborah Pardim), Hospital Alemão Oswaldo Cruz (Madelaine
+A Freitas), Panini (Tábata Fidelis), Versoni Consultoria (sócios
+nomeados), Cultura Inglesa (Juliana Paiva Bove).
+
+Prontas para análise (evidência confirmada, sem contato ainda): Pratique
+Fitness, Cooper, Solenis, Golapu Malharia, ConectCar Empresas, Assaí,
+Lojas Avenida, Novo Atacarejo, Quartmo/Simmons, Eletromidia, SESI Ceará,
+CHZN.
+
+Rebaixadas ou contestadas: Santander Financiamentos (sem evidência nova
+de brinde), Hershey's (alegação de "primeira vez" contestada; segunda
+alegação, participação em 2027, segue em aberto sem confirmação nem
+refutação).
+
+### Correções de fato encontradas nesta etapa
+
+- Cooper: achado ampliado — negociando aquisição do Grupo Top (24→54
+  lojas). Divergência de mês (jan x fev 2027) entre fontes, mantida.
+- Grupo 3D Lab: loja de BH já tinha sido inaugurada (24/11/2026); a
+  oportunidade real é a loja de SP, ainda sem data.
+- Hershey's: contestada a alegação de "primeira participação" em 2027 —
+  evidência direta mostra presença já em 2026 (collab Italac).
+- ConectCar: é cliente ativo de um concorrente (Magma Design), não um
+  lead sem fornecedor — abordagem deve considerar isso.
+- Assaí, Lojas Avenida, Novo Atacarejo, Grupo Petz Cobasi: datas
+  específicas de inauguração já citadas nos posts tinham passado; mantido
+  o padrão de expansão contínua, sem fixar uma data futura inexistente.
+- Panini, CHZN: eventos específicos (CCXP26, Novembro Azul) já concluídos
+  — mantidos como histórico com padrão recorrente esperado, não como
+  oportunidade aberta com data.
+
+### Ainda restam no cluster B com evidência pendente (não qualificadas nesta etapa)
+
+Skystone Brasil, Nextop, Femath Auto Peças, Grupo Vila Porto, YIA,
+Engertal Construtora — e os clusters C completos (históricos) e os 6
+registros antigos ainda não recuperados (TATÁ Sushi, Tinbol Tintas,
+Âncora Consórcios, Oxigenar, Vivisol Brasil, Psyqué).
+
 ## Como retomar (para uma FUTURA rodada, não esta)
 
 Esta rodada está encerrada (40/40). Para uma nova rodada de prospecção
