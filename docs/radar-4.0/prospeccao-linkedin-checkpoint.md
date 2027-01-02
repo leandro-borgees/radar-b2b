@@ -740,3 +740,157 @@ mesmo pipeline, mesma disciplina de nunca inventar link/contato/CNPJ.
   "Não identificada" (corrigir para Corps Siderurgia).
 - Nenhuma migração, deploy, push para `main`, nova biblioteca ou envio de
   mensagem comercial foi feito nesta rodada.
+
+## Décima sétima evolução: reavaliação de comprador + continuação da homologação (02/01/2027)
+
+Pedido do dono: reavaliar a identidade do comprador em 3 casos ambíguos
+(AMMAC, Uniodonto Sul Goiano, Corps Siderurgia), aproveitar melhor as
+empresas já conhecidas, ampliar o volume de oportunidades em categorias
+ainda pouco exploradas, e avaliar o consumo real de tokens por etapa do
+pipeline — sempre dentro do teto de US$2 já autorizado.
+
+### Avaliação de consumo por etapa (pedido do dono)
+
+Custo real por `purpose` em `ai_usage`, rodada anterior (4 consultas,
+AMMAC/Uniodonto/Mediatorie/Corps Siderurgia):
+
+| Etapa (purpose)                       | Chamadas | Tokens  | Custo (US$) | Custo médio/chamada |
+|----------------------------------------|----------|---------|-------------|----------------------|
+| `linkedin_post_interpretation`         | 4        | 21.209  | 0,0568      | ~0,0142              |
+| `signal_occasion_confirmation` (investigação complementar) | 1 | 63.527 | 0,1829 | 0,1829 |
+| `signal_contact_enrichment`             | 1        | 21.891  | 0,0227      | 0,0227               |
+
+**Achado principal:** a investigação complementar (`confirmOccasion`, usada
+quando a ocasião ainda não está confirmada) custa sozinha ~3x mais que as
+4 interpretações de post somadas — é de longe a etapa mais cara do
+pipeline, porque roda em camada "standard" com mais contexto de busca.
+Recomendação (não aplicada nesta rodada, por exigir validação comparativa
+antes de qualquer mudança de modelo, conforme pedido do dono): medir se a
+camada usada em `confirmOccasion` pode cair para "mini/haiku" sem perda de
+qualidade comercial, em uma rodada de teste A/B dedicada — não decidido
+aqui.
+
+### Reavaliação de comprador (AMMAC, Uniodonto Sul Goiano, Corps Siderurgia)
+
+- **Uniodonto Sul Goiano**: pesquisa web confirmou ser cooperativa
+  odontológica real, sediada em Itumbiara/GO (fundada em 1991), distinta da
+  "Uniodonto Goiânia" (CNPJ diferente). Ação de SIPAT/kits de saúde em
+  empresa-cliente é prática comercial padrão de cooperativas odontológicas
+  — hipótese mais provável: a própria Uniodonto Sul Goiano é a
+  compradora/distribuidora dos kits, não a empresa anfitriã (Usina Bom
+  Sucesso). CNPJ exato não confirmado. Status mantido `needs_review`
+  (não promovido automaticamente).
+- **Corps Siderurgia** (antes "Não identificada"): nome da empresa
+  corrigido no registro a partir da própria bio profissional do autor do
+  post (Gustavo Honorato Ramos) — fonte legítima, não inventada. Busca web
+  não encontrou site/CNPJ oficial da "Corps Siderurgia"; duas empresas
+  parecidas foram encontradas e explicitamente descartadas por falta de
+  confirmação (CSS Siderúrgica Setelagoana Ltda., CNPJ 07.613.875/0001-08;
+  Gelf Siderurgia SA, CNPJ 20.388.757/0001-01 — ambas em Sete Lagoas/MG,
+  nenhuma confirmada como a mesma empresa). Nome resolvido com razoável
+  confiança; CNPJ/site seguem como pendência.
+- **AMMAC**: investigação web não encontrou fonte que confirme se a própria
+  AMMAC ou o organizador do evento "Natal Zona Geek" (ação natalina em
+  shopping de Manaus/AM — não relacionada à cidade de Natal/RN, correção
+  registrada para não confundir em sessão futura) comprou os kits
+  distribuídos. Investigação genuinamente insuficiente — registro
+  permanece ambíguo, conforme instrução explícita do dono de só manter
+  ambiguidade quando a investigação disponível não for suficiente.
+
+### Continuação das consultas (5 de 36 restantes rodadas nesta sessão)
+
+Categorias priorizadas pelo dono (oportunidades imediatas + compradores
+recorrentes, sem concentrar tudo em histórico):
+
+1. `"procuro fornecedor de brindes personalizados"` (demanda explícita) —
+   **sem resultado**. Achado estrutural, não falha de busca: a biblioteca
+   de termos voltados a LinkedIn (146 termos) não tem nenhum termo de
+   demanda explícita com `site:linkedin.com/posts` — essa frente foi
+   desenhada para busca web indexada (`npm run prospect`), não para busca
+   manual assistida no LinkedIn. Relatado como limitação de desenho, não
+   como pendência a "consertar".
+2. `"convenção de vendas" "2027"` — **3 achados reais**: Nauterra Brasil,
+   Renner Coatings (via parceira ASTEC), COBRA Correntes — todas
+   convenções de vendas corporativas reais e recentes (dezembro/2026).
+   Nauterra e COBRA foram corretamente marcadas como `occasion_concluded`
+   (convenção já ocorrida, sem demanda aberta) pelo pipeline; Nauterra foi
+   descartada (`dismissed`, sem evidência de compra) e COBRA ficou
+   `needs_review`. Renner Coatings entrou como `new`/confirmed (score 55)
+   com 5 contatos institucionais reais (e-mails/telefones).
+3. `"nova unidade" "expansão" "2027"` — **2 achados reais**: Convex Joias
+   (franquia de joalheria, 39 anos de mercado, 5 novas lojas em 2026,
+   expansão confirmada para 2027) e Ponto 33 Café (nova franquia de
+   cafeteria autônoma da holding BÊÀBÁ dos Negócios, que já opera 250+
+   unidades — expansão explícita para 2027).
+   **Alerta de qualidade encontrado e corrigido**: o enriquecimento
+   automático da Convex Joias retornou contatos de empresas de tecnologia
+   completamente não relacionadas (convexlabs.io, convexpower.com,
+   convexresearchbr.com) — falso positivo causado pelo nome genérico de
+   uma palavra só ("Convex") usado na busca de enriquecimento. Corrigido
+   no registro: `company_name` ajustado para "Convex Joias" e nota de
+   evidência deixando explícito que os 9 contatos retornados **não devem
+   ser usados** — novo enriquecimento com o nome completo fica pendente.
+   Ponto 33 Café teve enriquecimento plausível (e-mail/telefone do próprio
+   franqueador André Jácomo), com um link de ruído (PR do GitHub) que deve
+   ser ignorado.
+4. `"campanha de valorização" "colaboradores"` (RH/endomarketing) — **sem
+   achado comercial**. Termo traz só conteúdo teórico de consultoria de RH
+   (ex.: série "Biblioteca RH"), não relatos de ação/compra real — achado
+   de qualidade de termo, não de busca.
+5. `"estaremos presentes" "estande" "2027"` (feiras futuras) — **sem
+   achado relevante**. Os 3 resultados reais são feiras internacionais
+   (FIMEC Brasil com expositor chinês, SIGEP World na Itália, WHX Dubai)
+   — nenhum comprador brasileiro de brindes/kits identificável.
+
+### Sinais desta continuação (5 processados, 3 novos úteis)
+
+| Empresa | Kind | Status | Fact level | Score (cluster) | Contatos |
+|---|---|---|---|---|---|
+| Nauterra Brasil | convention | dismissed | confirmed | 25 (C) | — |
+| Renner Coatings | convention | new | confirmed | 55 (B) | 5 (e-mail/telefone institucional) |
+| COBRA Correntes | convention | needs_review | confirmed | 30 (C) | — |
+| Convex Joias | franchise | new | forecast | 55 (B) | 9 retornados, **todos inválidos** (ver alerta acima) |
+| Ponto 33 Café | expansion | new | forecast | 65 (B) | 4 (e-mail/telefone do franqueador) |
+
+### Relatório final desta continuação
+
+- Consultas realizadas nesta continuação: 5 de 36 restantes (mais 3
+  reavaliações de comprador, sem nova consulta de busca).
+- Empresas inéditas com sinal utilizável: 3 (Renner Coatings, Convex
+  Joias, Ponto 33 Café) — Nauterra e COBRA Correntes encontradas mas sem
+  demanda aberta (ocasião já concluída).
+- Oportunidades imediatas: 0 (todas as novas são recorrência/expansão
+  futura, nenhuma com prazo fechado de compra).
+- Compradores recorrentes confirmados: Renner Coatings, COBRA Correntes
+  (convenção anual), reforçando o padrão já visto em Nauterra.
+- Contatos comerciais válidos obtidos: 9 (5 Renner Coatings + 4 Ponto 33
+  Café) — os 9 da Convex Joias foram descartados por falso positivo.
+- Distribuição ABC desta leva: 0 A, 3 B (Renner Coatings, Convex Joias,
+  Ponto 33 Café), 2 C (Nauterra dismissed, COBRA Correntes needs_review).
+- Sinais importados no Radar B2B: 5 (Nauterra, Renner Coatings, COBRA
+  Correntes, Convex Joias, Ponto 33 Café), mais 3 registros corrigidos
+  (AMMAC, Uniodonto Sul Goiano, Corps Siderurgia).
+- Custo desta continuação (reavaliação + 5 consultas + enriquecimento):
+  ~US$0,48 (US$0,844 acumulado nesta rodada de homologação − US$0,369
+  acumulado antes dela começar).
+- Custo acumulado da rodada de homologação completa (desde a reposição de
+  crédito): ~US$0,844 de um teto de US$2 autorizado — ~42% do teto usado,
+  ~US$1,16 ainda disponíveis.
+- CSV atualizado: `docs/radar-4.0/prospeccao-linkedin-nova-rodada-02-01-2027.csv`
+  (9 linhas agora, 4 da rodada anterior + 5 desta continuação).
+
+### Pendências para uma futura sessão
+
+- Restam 31 das 36 consultas planejadas (36 − 5 rodadas nesta
+  continuação) — lista por categoria reconstituível sem custo via
+  `suggestLinkedInSearches`; categorias ainda não tentadas nesta leva:
+  mais inaugurações/expansão, convenções/marketing adicionais, franquias
+  adicionais (ex.: UFit Academia, achada de passagem nesta rodada mas não
+  processada por foco de tempo).
+- Novo enriquecimento da Convex Joias com o nome completo ("Convex
+  Joias", não "Convex"), para obter contatos reais.
+- Decidir em `/sinais`: Renner Coatings, COBRA Correntes, Convex Joias,
+  Ponto 33 Café, e os 3 registros reavaliados (AMMAC, Uniodonto Sul
+  Goiano, Corps Siderurgia).
+- Nenhuma migração, deploy, push para `main`, nova biblioteca ou envio de
+  mensagem comercial foi feito nesta continuação.
