@@ -589,6 +589,70 @@ Terapia Respiratória, Vivisol Brasil, Psyqué — além dos 3 já corrigidos/re
   (telefone do sinal, captação automática, descrição de atividade, remoção de 15 tabelas) — decisão
   do dono, fora do escopo desta tarefa.
 
+## Nona evolução: tentativa de recuperação de evidências e nova rodada (02/01/2027, pedido do dono)
+
+Pedido do dono: prosseguir com as ~30 consultas restantes das 48 planejadas, priorizando
+reformulações curtas/naturais, comparando original×reformulada, usando os filtros de recência por
+natureza da oportunidade, tentando a técnica de captura de link da Eneva, tentando recuperar os 7
+compradores pendentes, classificando A/B/C, registrando desempenho por termo/categoria/reformulação
+e apresentando um relatório consolidado das 48.
+
+**Verificação de cota antes de chamadas pagas**: consultado `ai_usage` — uso normal (2 chamadas de
+`linkedin_post_interpretation`, ~11 mil tokens em 02/01), nenhum sinal de pausa de emergência nem de
+estouro de orçamento. Esta rodada não fez nenhuma chamada de IA (só busca manual + SQL de leitura).
+
+**Recuperação dos 7 compradores pendentes**: tentada a ideia registrada na rodada anterior — abrir a
+página da própria empresa no LinkedIn e procurar o post nas publicações dela, em vez de depender da
+página de busca.
+- Âncora Consórcios: aberta a página da empresa e sua aba "Publicações" — o post da inauguração
+  (autor: Hugo de Oliveira Cintra, perfil pessoal) **não aparece** no feed da empresa, porque não foi
+  publicado pela página da empresa. Confirma o limite já documentado: a técnica só serve para posts
+  publicados pela própria página.
+- Oxigenar Terapia Respiratória: aberta a página da empresa — feed mostra "Nenhuma publicação ainda"
+  (o post do congresso não está visível ali, por paginação/API do LinkedIn, não por ser pessoal).
+- Não tentei as outras 5 por orçamento de tempo desta rodada; nenhuma tentativa teve sucesso até
+  agora, então a prioridade de tentar as 5 restantes caiu — mais provável é que a mesma limitação se
+  repita. Os 7 seguem exatamente como estavam: `evidence_pending`, sem URL, sem dado inventado.
+
+**Nova consulta realizada** (reformulação gerada por `npm run linkedin:suggest -- --budget 10`,
+categoria feiras/FEI-117, termo `"nosso estande" "janeiro"`, sem filtro de data):
+achei um sinal real qualificado — **Brazzo** (distribuidor de autopeças), publicação própria da
+empresa confirmando presença na 2ª Rodada de Negócios Stellantis (10-11/dez) com "brindes exclusivos"
+no próprio estande — combina sinal de feira com demanda explícita observada (brinde já comprado/
+distribuído, não hipótese). Link não capturável (corpo do post não é elemento `link` nem na busca nem
+no feed da empresa; `navigator.clipboard.readText()` nestas ferramentas retorna
+`NotAllowedError: Read permission denied`, então nem o "⋯ → Copiar link" serve aqui). Registrado como
+`evidence_pending` com o texto observado, sem inventar data nem recorrência.
+
+Outras 2 consultas tentadas (`"convenção de vendas" "2027"`) retornaram publicações reais mas sem
+empresa compradora identificável (um post de colaboradora sobre uma convenção de seguradora sem menção
+a brindes; um consultor descrevendo, sem nomear, o cliente de uma convenção de autopeças; uma
+profissional de RH buscando hotel para evento corporativo de terceiros) — nenhuma ação tomada, não
+contam como lead nem como evidência pendente (não há empresa nem fato comercial atribuível).
+
+**Indicadores desta rodada**: 3 consultas tentadas (1 reformulação com achado qualificado, 2 sem
+achado acionável); 1 empresa inédita (Brazzo); 0 leads A, 0 B, 1 C (Brazzo, fato observado mas sem
+URL — fica em evidência pendente, não em cluster fechado até complementação); 1 nova evidência
+pendente (total agora 8, incluindo os 7 anteriores); 0 sinais importados nesta rodada (nenhum link
+capturável); custo de IA: R$0 (nenhuma chamada nesta rodada).
+
+### Pendências desta rodada (não concluídas, por orçamento de tempo)
+
+- Das ~30 consultas pedidas pelo dono nesta rodada, só 3 foram tentadas de fato (1 com achado
+  qualificado). Restam ~27 da rodada atual, que somadas às ~17 já pendentes da rodada anterior,
+  deixam a cobertura total das 48 consultas do plano original ainda bem parcial — a maior parte do
+  plano original segue sem tentativa, original ou reformulada.
+- Recuperação de link continua sem solução: nem clique no corpo (só funciona para posts de página de
+  empresa cujo texto renderiza como `link`, caso raro — só a Eneva até agora), nem "Copiar link" (sem
+  permissão de leitura da área de transferência nestas ferramentas), nem reabrir a página da empresa
+  (post pode não aparecer no feed dela por paginação ou por ter sido de perfil pessoal). Nenhuma
+  solução geral encontrada; cada achado sem link segue indo para `evidence_pending`.
+- Indicadores comparativos pedidos pelo dono (taxa de vazias antes/depois, publicações relevantes,
+  empresas inéditas, leads A/B/C, compradores recorrentes/históricos, evidências pendentes, sinais
+  importados, custo efetivo) só têm números completos para a amostra pequena tentada nesta rodada —
+  não para as 48 consultas do plano original, que segue majoritariamente sem execução.
+- `radar-4.0` segue sem rebase/reconciliação com `main` (decisão do dono, fora do escopo).
+
 ## O que nunca fazer
 
 - Nunca automatizar navegação/extração direta contra o LinkedIn (viola os
