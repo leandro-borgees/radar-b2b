@@ -994,6 +994,98 @@ Identificar contatos ficou registrado apenas como texto no campo
 (qualificação de leads inbound via WhatsApp) e não devem ser usadas pelo
 agente de prospecção, para não misturar arquiteturas.
 
+## Décima terceira evolução: consolidação permanente do pipeline completo (02/01/2027, pedido do dono)
+
+O dono pediu para não precisar mais solicitar cada etapa separadamente:
+a partir desta evolução, **qualquer pedido de execução do agente
+(ex.: "rode o agente de leads", "execute a prospecção") já aciona o
+pipeline completo abaixo, do início ao fim, sem esperar por instruções
+intermediárias** — exceto nos pontos explicitamente marcados como
+dependentes de intervenção humana.
+
+### Pipeline completo (13 etapas)
+
+1. **Seleção de consultas** na biblioteca de 1.460 termos
+   (`prospecting-library.ts`) — automática, respeita orçamento/cota.
+2. **Reformulação das pesquisas** quando uma consulta não retorna achado
+   útil (variar termo, janela de recência, sinônimos) — automática,
+   dentro do mesmo orçamento.
+3. **Descoberta pelo LinkedIn** — **depende de intervenção humana**: o
+   acesso direto ao LinkedIn é sempre conduzido pelo dono, uma consulta
+   por vez, nunca em loop e nunca pela IA sozinha (ver "Prospecção
+   assistida pelo LinkedIn" acima). O agente pode preparar a lista de
+   termos a buscar, mas não navega o LinkedIn autenticado.
+4. **Captura da publicação original** (link permanente do post) —
+   depende do fluxo assistido do item 3; nunca é substituída por página
+   institucional, perfil de empresa ou matéria que não comprove o mesmo
+   fato. Sem essa captura, o achado fica em `evidence_pending`
+   (evidência pendente), nunca em `needs_review`/`accepted`.
+5. **Identificação da empresa compradora** — automática, a partir do
+   texto da publicação e de pesquisa web autorizada.
+6. **Enriquecimento empresarial** (CNPJ, razão social, site, segmento,
+   porte, unidades) por pesquisa web autorizada — automática.
+7. **Busca de contatos comerciais** (WhatsApp, telefone, e-mail,
+   portal de fornecedores) por pesquisa web autorizada, com a taxonomia
+   de qualidade abaixo — automática.
+8. **Identificação de responsáveis** (nome, cargo, perfil profissional
+   verificável, diferenciando funcionário interno de
+   intermediário/agência externa) — automática.
+9. **Classificação ABC** — automática, reaproveitando o ABC real do
+   Radar (nunca promovida a A só por porte/contato/histórico; nunca
+   transforma ocasião passada em demanda futura; nunca rebaixada
+   automaticamente por falta de contato).
+10. **Deduplicação** contra achados e sinais já existentes — automática.
+11. **Importação no Radar B2B** (`signals`, status `needs_review` ou
+    `evidence_pending`, nunca `accepted` automaticamente) — automática,
+    **depende de orçamento/cota disponível** (`ai_usage`, limite diário).
+12. **Registro do desempenho** (consumo, custo, taxa de achado por
+    termo) no checkpoint e no relatório final — automático.
+13. **Aprendizado com feedback humano** — **depende de intervenção
+    humana**: o dono revisa/aceita/descarta em `/sinais`; o que ele
+    decide ali (dismiss, aceite, correção de cluster) deve ser
+    respeitado e nunca reaberto automaticamente na próxima execução
+    (ver checkpoint de cada rodada).
+
+### Etapas que dependem de intervenção humana, permissão, cota ou orçamento
+
+| Etapa | Depende de |
+|---|---|
+| 3. Descoberta pelo LinkedIn | Dono conduz pessoalmente (ToS do LinkedIn) |
+| 4. Captura da publicação original | Decorre da etapa 3 |
+| 6/7. Pesquisas web de enriquecimento/contato | Orçamento de pesquisa (`ALLOW_LIVE_*`, limite diário) já autorizado pelo dono; não aumentar sem novo pedido |
+| 11. Importação/consumo de IA | Cota de `ai_usage` e limite financeiro diário — motivo real de parada se excedido |
+| 13. Aceite/descarte definitivo do sinal | Sempre do dono, em `/sinais` — nunca automático |
+| Envio de mensagem comercial | Sempre do dono — o agente só produz sugestão de abordagem, nunca envia |
+| Migração, deploy, push para `main`, aumento de limite financeiro | Sempre pedido explícito do dono |
+
+### Taxonomia de qualidade de contato (corrigida em 02/01/2027)
+
+Ao registrar um canal encontrado, classificar sempre com um destes
+rótulos — nunca misturar categorias:
+
+- **VERIFICADO**: confirmado em página oficial da empresa ou documento
+  público primário (ex.: edital, guia de fornecedor publicado pela
+  própria empresa).
+- **CONFIRMADO** (só para WhatsApp): número real, publicado como canal
+  oficial de WhatsApp pela própria empresa — nunca um telefone comum
+  presumido como WhatsApp.
+- **ENCONTRADO (não verificado)**: veio de diretório/agregador de
+  terceiros ou fonte indireta; preservar como candidato, nunca
+  apresentar como confirmado.
+- **Nunca contar como contato comercial**: ouvidoria, canal de
+  denúncia, SAC ao consumidor, e-mail de faturamento/financeiro/DPO, ou
+  menção a "chatbot de WhatsApp" sem o número. Esses canais podem ser
+  citados como referência, mas não entram na contagem de "contato
+  comercial verificável" nem fazem a empresa sair da lista de "sem
+  contato localizado".
+- **Nunca contar portal de fornecedores** uma URL que retornou erro
+  (404 ou similar) — registrar a tentativa, não o resultado como
+  disponível.
+- Uma empresa só sai da lista de "sem contato algum" quando tem **pelo
+  menos um canal verificado/confirmado/encontrado OU um responsável
+  profissional nomeado** (mesmo sem canal verificável) — essas duas
+  coisas nunca devem ser confundidas nem contadas em dobro.
+
 ## O que nunca fazer
 
 - Nunca automatizar navegação/extração direta contra o LinkedIn (viola os
@@ -1004,6 +1096,15 @@ agente de prospecção, para não misturar arquiteturas.
   tarefa.
 - Nunca inventar números: se o comando falhar, reportar o erro real, nunca
   simular um relatório de sucesso.
+- Nunca contar ouvidoria, canal de denúncia, SAC ao consumidor ou e-mail de
+  faturamento/financeiro/DPO como contato comercial.
+- Nunca contar uma menção a WhatsApp sem número, ou uma URL de fornecedores
+  que retornou erro, como canal disponível.
+- Nunca apresentar um telefone/e-mail de diretório de terceiros como
+  "verificado" — só página oficial ou documento público primário justifica
+  esse rótulo.
+- Nunca reabrir automaticamente um sinal que o dono já descartou
+  (`dismissed`) em `/sinais` na próxima execução.
 - Nunca usar a página institucional da empresa como substituta do link da
   publicação original (regra 1 da metodologia definitiva acima).
 - Nunca classificar canal de atendimento ao consumidor ou assessoria de

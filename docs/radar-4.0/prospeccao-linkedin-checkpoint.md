@@ -418,33 +418,71 @@ busca (Mercedes-Benz/Divena já estava `dismissed` com evidência válida,
 não precisava). Nenhum e-mail foi inventado por padrão de domínio;
 nenhum telefone foi presumido como WhatsApp sem confirmação.
 
-Resultado agregado:
-- **WhatsApp empresarial confirmado/candidato**: 5/53 (Pratique Fitness,
-  Sal e Brasa, Eletromidia [chatbot, sem número], Âncora Consórcios,
-  Santander Financiamentos [único oficial confirmado sem ressalva]).
-- **Telefone comercial/candidato**: 18/53.
-- **E-mail comercial/departamental**: 10/53 — **3 com boa confiança**
-  (Lojas Renner: cadastro.revenda@/sourcing@lojasrenner.com.br; Bradesco:
-  comprasgf@bradesco.com.br; Santander Financiamentos: parcerias/franquias/
-  compras — todos de página oficial); os demais são candidatos não
-  confirmados (financeiro/faturamento, não comercial, ou fonte de
-  terceiros).
-- **Portal de fornecedores confirmado**: 3/53 (Lojas Renner, Bradesco;
-  Hospital Alemão Oswaldo Cruz teve a URL testada e retornou 404).
-- **Empresas com pelo menos um canal ou responsável já conhecido**:
-  38/53 (conta tanto os novos achados quanto os responsáveis já
-  identificados no LinkedIn em rodadas anteriores).
-- **Empresas sem nenhum contato localizado em nenhuma rodada**: 15/53 -
-  majoritariamente marcas pequenas/regionais não indexadas (Grupo 3D Lab,
-  Versoni Consultoria, Engertal Construtora, Quartmo/Simmons, Smart
-  Laundry, Mahá, Oxigenar, Rede Farmácias Associadas, Nextop, YIA,
-  Psyqué, Soundy Brasil, Baff's Caffè [site sem contato direto], Grupo
-  Vila Porto [vínculo não confirmado], Cooper SC).
+### Correção de qualidade (pedido do dono, 02/01/2027 — homologação final)
+
+Os números abaixo substituem o resultado agregado da rodada anterior,
+corrigido para não contar ouvidoria/denúncia/faturamento como contato
+comercial, não contar WhatsApp sem número, não contar portal com 404, e
+para diferenciar telefone/e-mail **VERIFICADO** (página oficial ou
+documento público primário) de **ENCONTRADO (não verificado)**
+(diretório de terceiros). 3 empresas tiveram a `qualidade_contato`
+reclassificada por terem canal real que estava incorretamente marcado
+como "sem_contato": **Bradesco** e **Santander Financiamentos** →
+`contato_comercial_verificavel`; **ONIX Tecnologia do Brasil** →
+`canal_institucional`. Reverso também feito: o WhatsApp sem número da
+**Eletromidia** e o portal com 404 do **Hospital Alemão Oswaldo Cruz**
+foram removidos da contagem de canais disponíveis.
+
+Resultado agregado corrigido:
+- **WhatsApp CONFIRMADO** (número oficial divulgado pela empresa): 1/53
+  (Santander Financiamentos).
+- **WhatsApp ENCONTRADO, não verificado** (candidato de fonte
+  indireta): 3/53 (Pratique Fitness, Sal e Brasa, Âncora Consórcios).
+- **Telefone VERIFICADO**: 1/53 (ONIX Tecnologia do Brasil, fonte:
+  documento público de licitação).
+- **Telefone ENCONTRADO comercial, não verificado**: 16/53.
+- **Telefone encontrado mas NÃO comercial** (ouvidoria/denúncia,
+  descartado da contagem comercial): 1/53 (Bradesco).
+- **E-mail VERIFICADO** (página oficial): 4/53 (Lojas Renner, Bradesco,
+  Santander Financiamentos, ONIX Tecnologia do Brasil).
+- **E-mail ENCONTRADO, não verificado ou não comercial** (financeiro/
+  faturamento/candidato de domínio): 6/53.
+- **Portal de fornecedores disponível e confirmado**: 2/53 (Lojas
+  Renner, Bradesco).
+- **`qualidade_contato` = `contato_comercial_verificavel`**: 20/53.
+- **`qualidade_contato` = `canal_institucional`**: 4/53.
+- **`qualidade_contato` = `responsavel_sem_canal_verificavel`**:
+  4/53 (responsável nomeado, sem canal verificável).
+- **`qualidade_contato` = `intermediario_externo`**: 3/53.
+- **Empresas sem nenhum canal E sem responsável nomeado** (indicador
+  correto de "sem contato algum", reconciliado): **21/53** — Pratique
+  Fitness, Cooper (SC), Grupo Tonhão Maxi, Lojas Avenida, Novo
+  Atacarejo, Eletromidia, Pontosat Internet, Nextop, CHZN, Solenis,
+  Golapu Malharia, Baff's Caffè, Wolven, Rede Farmácias Associadas,
+  Smart Laundry, ConectCar Empresas, Rede D'Or, YIA, Hershey's (Brasil),
+  Cimento Apodi, Âncora Consórcios.
 
 Detalhe completo, com URL da fonte, ressalva e data de verificação, está
-em `signals.evidence` de cada empresa (tag `[contato comercial
-02/01/2027]`) e nas 4 colunas novas do CSV (`whatsapp_empresarial`,
-`telefone_comercial`, `email_comercial`, `portal_fornecedores`).
+em `signals.evidence` de cada empresa (tags `[contato comercial
+02/01/2027]` e `[correção de qualidade 02/01/2027]`) e nas 4 colunas do
+CSV (`whatsapp_empresarial`, `telefone_comercial`, `email_comercial`,
+`portal_fornecedores`, cada uma já prefixada com VERIFICADO/CONFIRMADO/
+ENCONTRADO/não disponível).
+
+### Pipeline permanente consolidado
+
+A partir de 02/01/2027, o pipeline completo de 13 etapas (seleção de
+termos → reformulação → descoberta assistida pelo LinkedIn → captura da
+publicação original → identificação da compradora → enriquecimento
+empresarial → contatos comerciais → responsáveis → classificação ABC →
+deduplicação → importação → registro de desempenho → aprendizado com
+feedback) está documentado de forma permanente em
+`.claude/agents/linkedin-prospeccao.md`, seção "Décima terceira
+evolução". Um novo pedido de execução não precisa mais detalhar cada
+etapa — o agente já segue essa sequência, respeitando os pontos que
+dependem do dono (descoberta no LinkedIn, captura do link original,
+aceite/descarte final em `/sinais`, orçamento/cota, qualquer envio de
+mensagem).
 
 ### Pendências restantes — reconciliação
 
