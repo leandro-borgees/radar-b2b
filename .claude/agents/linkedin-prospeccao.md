@@ -502,6 +502,93 @@ um chocolate." — Jéssica Souza, Analista de Recursos Humanos Sênior (2º gra
 "kits de boas-vindas para novos colaboradores" (ONB-007), 03/01/2027; link de origem não capturado
 (falha do toast "Ver publicação" do LinkedIn, mesma falha já documentada com Pontosat/Tinbol).
 
+## Oitava evolução: migração em produção e rodada com reformulação real (04/01/2027, pedido do dono)
+
+**Migração 0065→0070**: ao pedir autorização para aplicar a migração do status "evidência
+pendente" em produção, descobri que `main` (já com deploy real) havia avançado muito além do que
+`radar-4.0`/CLAUDE.md registravam — `main` está em 0069 (telefone no sinal, captação automática por
+CNAE/cidade, descrição de atividade da empresa, e uma limpeza grande removendo 15 tabelas de módulos
+cortados), nenhuma dessas migrações presente em `radar-4.0`. O número 0065 já estava ocupado em
+produção por "remove_cut_modules" (não relacionada). Verificado antes de aplicar: 0060-0064 são
+idênticas entre as branches; nenhuma das 0065-0069 de `main` toca `public.signals`; a constraint viva
+em produção era exatamente a de 0012. Renomeei o arquivo para `0070_evidence_pending_status.sql`
+(drop+add num único ALTER TABLE, atômico) e apliquei só essa, via MCP do Supabase, confirmando ao
+vivo: constraint ampliada corretamente, as 123 linhas existentes preservadas sem alteração. **Fica
+registrado para o dono**: `radar-4.0` está bem atrás de `main` em funcionalidade (telefone do sinal,
+captação automática, descrição de atividade) e `main` removeu tabelas que talvez ainda existam no
+código de `radar-4.0` — avaliar isso antes de qualquer decisão futura de merge.
+
+**TATÁ Sushi, Pontosat Internet, Tinbol Tintas**: TATÁ já estava salva no banco real (tentativa
+anterior, que falhou só na transição por falta da constraint) — corrigida para `evidence_pending`
+sem recriar o registro. Pontosat e Tinbol, nunca salvas antes, registradas agora como
+`evidence_pending` com o que de fato foi observado (mesma consulta "presenteamos nossos
+colaboradores", tema presente de fim de ano aos colaboradores) — sem inventar data, URL ou trecho de
+publicação que não tínhamos.
+
+**Reformulação integrada de verdade**: `suggestLinkedInSearches` (usado por `npm run
+linkedin:suggest`, o comando real que o dono usa) agora anexa `alternatives` — variações mais
+curtas/naturais de `query-reformulation.ts` — quando a consulta tem 5+ palavras (heurística de
+"excessivamente específica"). Testado no comando real, não só em unidade: o output já mostra "↳ se
+vier vazia, tentar (...)" junto de cada sugestão longa. 3 testes novos confirmam a integração.
+
+**Rodada real com reformulação** (8 termos que vieram vazios na rodada anterior, 1 por categoria
+priorizada: onboarding, expansão, franquias, compradores recorrentes, campanhas internas/RH, feiras,
+agências, demanda explícita) — todas as 8 consultas ORIGINAIS continuam vazias (confirmado em rodada
+anterior); testei a variante reduzida/palavras-chave de cada uma:
+
+| Categoria | Original (vazia) | Reformulação testada | Resultado |
+|---|---|---|---|
+| onboarding (ONB-035) | "planejamento da semana de integração..." | "integração novos colaboradores" | 3 posts reais sobre processo de integração, nenhum menciona kit/brinde — não qualificado |
+| expansão (EXP-042) | "contratando equipe para nova sede" | "equipe nova sede" | **Eneva** (inauguração de COI) e **Âncora Consórcios** (nova sede) — achados reais qualificáveis |
+| franquias (FRA-051) | "fornecedores homologados para encontro de franqueados" | "homologados encontro franqueados" | posts de consultoria/operação de franquia, não compradores de brinde — não qualificado |
+| compradores recorrentes (REC-106) | "produzimos kits para fornecedores parceiros..." | "parceiros empresa cliente" | posts de fim de ano genéricos (SaaS/parcerias), sem ligação com brindes — não qualificado |
+| campanhas internas/RH (RH-054) | "calendário de endomarketing inclui semana da saúde" | "inclui semana saúde" | fornecedor de bem-estar corporativo se promovendo — não é comprador |
+| feiras (FEI-117) | "agenda de reuniões no nosso estande no congresso médico" | "estande congresso médico" | **Oxigenar Terapia Respiratória**, **Vivisol Brasil**, **Psyqué** — três empresas reais confirmando estande próprio em congresso |
+| agências (AGE-047) | "cotação de kits para clientes de feiras de clientes" | "kits para clientes de feiras de clientes" | posts genéricos de fim de ano, sem ligação com brindes — não qualificado |
+| demanda explícita (DEM-065) | "homologação de fornecedores de brindes para clientes" | "fornecedores brindes clientes" | sorteio interno de brindes (Trivium Packaging, fraco), post sobre o mercado de brindes em si, alerta anti-pedido-a-fornecedor — não qualificado |
+
+**Captura de link — técnica nova funcionou parcialmente**: clicar diretamente no texto do post (em
+vez do menu "Copiar link" que falhava) navegou para a URL real e permanente quando o post foi
+publicado pela PRÓPRIA PÁGINA DA EMPRESA (funcionou para Eneva). Quando o post é de um perfil pessoal
+(Âncora Consórcios, Oxigenar, Vivisol, Psyqué — publicados por pessoas, não páginas), o texto não é
+um link clicável na tela de busca — a limitação documentada antes (TATÁ Sushi, Pontosat, Tinbol)
+continua valendo para esse tipo de post. Registro útil para a próxima rodada: tentar abrir o perfil
+da página da empresa primeiro, quando ela existe, em vez de insistir na tela de busca.
+
+**Importado de verdade**: Eneva — via `npm run linkedin:ingest` com a URL real capturada — classificado
+pela IA como `inauguration`/ocasião concluída, salvo em "Revisar" (comprador histórico/recorrente, não
+demanda em aberto). **Evidência pendente** (observado, real, sem URL): Âncora Consórcios, Oxigenar
+Terapia Respiratória, Vivisol Brasil, Psyqué — além dos 3 já corrigidos/registrados acima.
+
+### Indicadores desta rodada
+
+- Taxa de consultas vazias: **8/8 (100%) antes** da reformulação → **0/8 (0%) depois** (todas as 8
+  reformulações trouxeram alguma publicação; só 2 das 8 trouxeram achado comercialmente qualificável).
+- Publicações relevantes (tema bate com a categoria, mesmo sem qualificar como lead): ~9, de
+  aproximadamente 24 publicações lidas nesta rodada.
+- Empresas inéditas encontradas: 5 (Eneva, Âncora Consórcios, Oxigenar Terapia Respiratória, Vivisol
+  Brasil, Psyqué) — nenhuma vista em rodadas anteriores.
+- Leads A: 0. Leads B (promissor, precisa confirmação): Eneva (importado, em revisão). Leads C: 0
+  novos nesta rodada.
+- Compradores recorrentes/históricos: Eneva entra como candidato a histórico (ocasião concluída).
+- Evidências pendentes (novo total no banco): **7** — TATÁ Sushi, Pontosat Internet, Tinbol Tintas
+  (corrigidos/registrados nesta rodada), Âncora Consórcios, Oxigenar Terapia Respiratória, Vivisol
+  Brasil, Psyqué.
+- Sinais importados/gravados no banco nesta rodada: 8 (1 via pipeline normal + 7 evidência pendente).
+- Custo efetivo: 2 chamadas de IA, 10.935 tokens — dentro da cota diária normal, nenhum aumento de
+  orçamento solicitado ou usado.
+
+### Pendências desta rodada (não concluídas, por orçamento de tempo)
+
+- Restam ~17 das 48 consultas do plano original (Request S) ainda não tentadas nem com o termo
+  original nem com reformulação — nenhuma das categorias foi abandonada sem pelo menos 1 tentativa
+  nas 8 priorizadas, mas a cobertura continua parcial.
+- Não tentei a técnica de "abrir o perfil da página da empresa" para recuperar os 4 links pendentes
+  desta rodada — fica como próximo passo concreto, não só ideia.
+- `radar-4.0` não foi atualizada/rebaseada para incorporar o que `main` já tem em produção
+  (telefone do sinal, captação automática, descrição de atividade, remoção de 15 tabelas) — decisão
+  do dono, fora do escopo desta tarefa.
+
 ## O que nunca fazer
 
 - Nunca automatizar navegação/extração direta contra o LinkedIn (viola os

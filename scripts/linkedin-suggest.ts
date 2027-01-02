@@ -42,7 +42,11 @@ async function main() {
   if (!suggestions.length && !eventAware.length) { console.log("Nenhum termo direcionado ao LinkedIn disponível na biblioteca."); return; }
   if (suggestions.length) {
     console.log(`${suggestions.length} pesquisa(s) sugerida(s) para fazer manualmente no LinkedIn (uma por vez):`);
-    for (const s of suggestions) console.log(`  - [${s.term.category}] ${s.query}`);
+    for (const s of suggestions) {
+      console.log(`  - [${s.term.category}] ${s.query}`);
+      // Reformulações (pedido do dono, 03/01/2027): se a original vier vazia, tentar uma destas antes de desistir da categoria.
+      for (const alt of s.alternatives) console.log(`      ↳ se vier vazia, tentar (${alt.label}): ${alt.text}`);
+    }
   }
   if (eventAware.length) {
     console.log(`\n${eventAware.length} pesquisa(s) sobre eventos futuros já conhecidos pelo Radar (estratégia F):`);

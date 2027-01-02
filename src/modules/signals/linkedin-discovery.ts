@@ -17,6 +17,7 @@ import { OFFSET_UNITS, resolveOccasionTemporal, type OccasionStatus, type Relati
 import { hasConfirmedPurchaseEvidence } from "./opportunity-nature";
 import type { SearchDeps } from "@/modules/intel/web-search";
 import { LIBRARY, pickTerms, resolveTerm, type LibraryTerm, type TermScore } from "./prospecting-library";
+import { reformulations, stripQuotes, type Reformulation } from "./query-reformulation";
 import { dismissSignal, flagEvidencePending, flagForReview, previewContacts, reclassifyAfterConfirmation, storeSignals } from "./service";
 import { classifyFront, dedupeKey, type Candidate, type FactLevel, type Kind } from "./signal";
 
@@ -28,18 +29,30 @@ export function toLinkedInQuery(template: string): string {
   return template.replace(/site:linkedin\.com(?:\/posts)?\s*/i, "").trim();
 }
 
-export type SuggestedSearch = { term: LibraryTerm; query: string };
+export type SuggestedSearch = { term: LibraryTerm; query: string; alternatives: Reformulation[] };
+
+/** Quantas palavras (fora aspas/operadores) tornam uma consulta "excessivamente específica" o bastante para valer sugerir uma forma mais curta/natural junto (pedido do dono, 03/01/2027). */
+const VERBOSE_QUERY_WORDS = 5;
 
 /**
  * Sugere as pesquisas mais prioritárias para fazer manualmente no LinkedIn (pedido do dono,
  * 01/01/2027): reaproveita o MESMO ranking por desempenho real de prospecting-library.ts — aqui só
  * filtra o resultado para os termos que miram o LinkedIn, nunca reimplementa a ordenação.
+ *
+ * Reformulações (pedido do dono, 03/01/2027): quando a consulta original é longa/composta — sinal de
+ * frase excessivamente específica, pouco comum no texto real de uma publicação — vêm junto variações
+ * mais curtas e naturais (`query-reformulation.ts`), vinculadas ao mesmo termo canônico. Nunca somam
+ * à biblioteca dos 1.460: é só uma sugestão complementar para a pessoa tentar se a original vier vazia.
  */
 export function suggestLinkedInSearches(opts: { budget: number; exclude?: Set<string>; performance?: Map<string, TermScore> },
   today: string): SuggestedSearch[] {
   const ranked = pickTerms({ front: "all", budget: LIBRARY.length, exclude: opts.exclude, performance: opts.performance });
-  return ranked.filter(isLinkedInTerm).slice(0, opts.budget)
-    .map((term) => ({ term, query: toLinkedInQuery(resolveTerm(term, today)) }));
+  return ranked.filter(isLinkedInTerm).slice(0, opts.budget).map((term) => {
+    const query = toLinkedInQuery(resolveTerm(term, today));
+    const verbose = stripQuotes(query).split(/\s+/).filter(Boolean).length >= VERBOSE_QUERY_WORDS;
+    const alternatives = verbose ? reformulations(term).filter((r) => r.label !== "original") : [];
+    return { term, query, alternatives };
+  });
 }
 
 /**
@@ -74,6 +87,7 @@ export function suggestEventAwareSearches(knownEvents: KnownFutureEvent[]): Sugg
         term: { id: `event-aware:${eventName}:${suffix}`, front: "signal", category: "eventos_conhecidos", priority: "alta",
           template: `site:linkedin.com/posts "${eventName}" ${suffix}` },
         query: `"${eventName}" ${suffix}`,
+        alternatives: [],
       });
     }
   }

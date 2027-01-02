@@ -43,6 +43,24 @@ describe("suggestLinkedInSearches (pedido do dono, 01/01/2027)", () => {
     const suggestions = suggestLinkedInSearches({ budget: 999 }, "2027-01-01");
     expect(suggestions).toHaveLength(totalLinkedIn);
   });
+
+  it("anexa reformulações (mais curtas/naturais) quando a consulta original é longa — pedido do dono, 03/01/2027", () => {
+    const suggestions = suggestLinkedInSearches({ budget: 999 }, "2027-01-01");
+    const verbose = suggestions.find((s) => s.query.split(/\s+/).length >= 5);
+    expect(verbose).toBeDefined();
+    expect(verbose!.alternatives.length).toBeGreaterThan(0);
+    for (const alt of verbose!.alternatives) {
+      expect(alt.termId).toBe(verbose!.term.id);
+      expect(alt.label).not.toBe("original");
+    }
+  });
+
+  it("não anexa reformulação quando a consulta já é curta", () => {
+    const suggestions = suggestLinkedInSearches({ budget: 999 }, "2027-01-01");
+    const short = suggestions.find((s) => s.query.split(/\s+/).length <= 2);
+    expect(short).toBeDefined();
+    expect(short!.alternatives).toEqual([]);
+  });
 });
 
 function fakeAiDeps(json: string): AiDeps {
